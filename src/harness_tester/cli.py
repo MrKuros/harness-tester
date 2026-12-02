@@ -51,7 +51,9 @@ def _explore(args) -> int:
           "NO (the harness is nondeterministic, or its parallel requests arrived further apart than --window)"))
     print("history:")
     _print_events(shrunk.events)
-    print(f"repro written to {args.out}; rerun with: harness-tester replay {args.out}")
+    print(f"repro written to {args.out}; rerun with: harness-tester replay {args.out}\n"
+          "(it records the command, not your environment: set variables the harness needs with "
+          "`env VAR=value` after --)")
     return 1
 
 
