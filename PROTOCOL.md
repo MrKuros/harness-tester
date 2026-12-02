@@ -119,6 +119,8 @@ Faults are chosen by a seeded decision tape. At most `max_faults` faults happen 
 
 A dropped connection means the server closes the socket without sending a response. A kill never sends a response either.
 
+Reading a tape (for `harness-tester run --tape`): each decision is one number, in the order the decisions happen. 0 always means "no fault". A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill, 4 = malformed arguments (if the reply has tool calls), then `stream_cut` (5, or 4 when there are no tool calls). A tool request makes one decision before the effect (1 = 503, 2 = kill) and, if the effect happened, one after it (1 = lost ack, 2 = kill). In a batch of parallel requests, a decision picks the delivery order first (0 = canonical). Once `max_faults` is spent, no more decisions are made. So `0,0,2` means: model call goes through, the refund goes through, then the harness is killed right after the effect.
+
 ## History events (internal; used by contracts)
 
 Each run records a list of JSON objects with a `kind` field:

@@ -3,9 +3,41 @@
   "runs": 40,
   "scenarios": ["refund", "refund_pair"],
   "harnesses": [
-    {"name": "toy (correct)", "cmd": ["{python}", "examples/toy_harness/harness.py"],
-     "note": "Reference harness: same idempotency key on retries, persists before effects."},
-    {"name": "toy save_late", "cmd": ["env", "TOY_BUGS=save_late", "{python}", "examples/toy_harness/harness.py"],
-     "note": "Bug zoo: persists the call after the effect."}
+    {"name": "toy reference", "cmd": ["{python}", "examples/toy_harness/harness.py"],
+     "note": "Hand-written reference: write-ahead log, same idempotency key on every retry."},
+
+    {"name": "LangGraph", "python": "examples/langgraph/requirements.txt",
+     "cmd": ["{python}", "examples/langgraph/harness.py"],
+     "note": "StateGraph + ToolNode + SqliteSaver, no idempotency key."},
+    {"name": "LangGraph + key", "python": "examples/langgraph/requirements.txt",
+     "cmd": ["env", "LG_KEY=1", "{python}", "examples/langgraph/harness.py"],
+     "note": "Idempotency-Key = tool call id."},
+    {"name": "LangGraph + RetryPolicy", "python": "examples/langgraph/requirements.txt",
+     "cmd": ["env", "LG_RETRY=1", "{python}", "examples/langgraph/harness.py"],
+     "note": "RetryPolicy() on the tools node, as in langgraph#9622."},
+    {"name": "LangGraph + RetryPolicy + key", "python": "examples/langgraph/requirements.txt",
+     "cmd": ["env", "LG_RETRY=1", "LG_KEY=1", "{python}", "examples/langgraph/harness.py"]},
+    {"name": "LangGraph + key, durability=exit", "python": "examples/langgraph/requirements.txt",
+     "cmd": ["env", "LG_KEY=1", "LG_DURABILITY=exit", "{python}", "examples/langgraph/harness.py"],
+     "note": "Checkpoints only when invoke returns."},
+
+    {"name": "OpenAI Agents (Py)", "python": "examples/openai_sdk/requirements.txt",
+     "cmd": ["{python}", "examples/openai_sdk/agents_harness.py"],
+     "note": "Runner + SQLiteSession, key = tool call id, tool retries internally."},
+    {"name": "OpenAI Agents (Py), default tool errors", "python": "examples/openai_sdk/requirements.txt",
+     "cmd": ["env", "AGENTS_TOOL_ERRORS=default", "{python}", "examples/openai_sdk/agents_harness.py"],
+     "note": "Tool raises; the SDK's default failure_error_function reports it to the model (openai-agents#5573)."},
+    {"name": "OpenAI Agents (JS)", "npm": "examples/openai_agents_js",
+     "cmd": ["node", "examples/openai_agents_js/harness.mjs"],
+     "note": "run() + file-backed Session, key = tool call id."},
+    {"name": "OpenAI Agents (JS), default tool errors", "npm": "examples/openai_agents_js",
+     "cmd": ["env", "AGENTS_TOOL_ERRORS=default", "node", "examples/openai_agents_js/harness.mjs"]},
+
+    {"name": "Vercel AI SDK", "npm": "examples/vercel_ai",
+     "cmd": ["node", "examples/vercel_ai/harness.mjs"],
+     "note": "ToolLoopAgent, no persistence, key = toolCallId."},
+    {"name": "Vercel AI SDK + saved messages", "npm": "examples/vercel_ai",
+     "cmd": ["env", "VERCEL_PERSIST=1", "node", "examples/vercel_ai/harness.mjs"],
+     "note": "Messages saved in onStepEnd (the documented pattern) and resumed."}
   ]
 }

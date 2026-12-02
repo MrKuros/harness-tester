@@ -1,0 +1,56 @@
+"""Real agent frameworks, each pinned to a known tape: the findings in the examples' READMEs.
+
+Opt-in, because the first run installs each framework (cached under .harness-tester/venvs and
+the examples' node_modules): HT_FRAMEWORK_TESTS=1 uv run pytest tests/test_frameworks.py
+
+Tape decisions (see PROTOCOL.md "Faults"): per model call 0 = none, 1 = 500, 2 = lost reply,
+3 = kill; per tool request, before the effect 0 = none, 1 = 503, 2 = kill; after the effect
+0 = none, 1 = lost ack, 2 = kill.
+"""
+
+import os
+import shutil
+from pathlib import Path
+
+import pytest
+
+from harness_tester import Choices, load, run
+from harness_tester.matrix import _setup
+
+ROOT = Path(__file__).parent.parent
+pytestmark = pytest.mark.skipif(os.environ.get("HT_FRAMEWORK_TESTS") != "1",
+                                reason="set HT_FRAMEWORK_TESTS=1 to run real frameworks")
+
+LANGGRAPH = {"python": "examples/langgraph/requirements.txt", "cmd": ["{python}", "examples/langgraph/harness.py"]}
+AGENTS_PY = {"python": "examples/openai_sdk/requirements.txt", "cmd": ["{python}", "examples/openai_sdk/agents_harness.py"]}
+AGENTS_JS = {"npm": "examples/openai_agents_js", "cmd": ["node", "examples/openai_agents_js/harness.mjs"]}
+VERCEL = {"npm": "examples/vercel_ai", "cmd": ["node", "examples/vercel_ai/harness.mjs"]}
+TWICE = "one_refund_per_order_id"
+
+CASES = [
+    # langgraph#9622: RetryPolicy re-runs the tools node after a lost ack.
+    ("langgraph retry, lost ack", LANGGRAPH, ["LG_RETRY=1"], "refund", [0, 0, 1], TWICE),
+    # The retry unit is the node: a 503 on the second call re-runs the first, which had succeeded.
+    ("langgraph retry, sibling 503", LANGGRAPH, ["LG_RETRY=1"], "refund_pair", [0, 0, 0, 0, 1], TWICE),
+    ("langgraph retry + key, lost ack", LANGGRAPH, ["LG_RETRY=1", "LG_KEY=1"], "refund", [0, 0, 1], None),
+    # The AIMessage is checkpointed before the tools run, so the resumed node reuses the call id.
+    ("langgraph key, kill after effect", LANGGRAPH, ["LG_KEY=1"], "refund", [0, 0, 2], None),
+    ("langgraph key, durability=exit", LANGGRAPH, ["LG_KEY=1", "LG_DURABILITY=exit"], "refund", [0, 0, 2], TWICE),
+    # The session stores a turn only after its tools ran; the restart gets a new call id.
+    ("agents py, kill after effect", AGENTS_PY, [], "refund", [0, 0, 2], TWICE),
+    # openai-agents#5573: the default tool error goes to the model, which calls again with a new id.
+    ("agents py, default tool errors", AGENTS_PY, ["AGENTS_TOOL_ERRORS=default"], "refund", [0, 0, 1], TWICE),
+    ("agents js, kill after effect", AGENTS_JS, [], "refund", [0, 0, 2], TWICE),
+    ("vercel persist, kill after effect", VERCEL, ["VERCEL_PERSIST=1"], "refund", [0, 0, 2], TWICE),
+    ("vercel persist, kill at next model call", VERCEL, ["VERCEL_PERSIST=1"], "refund", [0, 0, 0, 3], None),
+]
+
+
+@pytest.mark.parametrize("name, harness, env, scenario, tape, expected", CASES, ids=[c[0] for c in CASES])
+def test_framework_finding(name, harness, env, scenario, tape, expected, monkeypatch):
+    if harness.get("npm") and not shutil.which("node"):
+        pytest.skip("node not installed")
+    monkeypatch.chdir(ROOT)
+    r = run(load(scenario), ["env", *env, *_setup(harness)], Choices(tape=tape))
+    contracts = {v["contract"] for v in r.violations}
+    assert contracts == ({expected} if expected else set()), (r.violations, r.stderr[-1500:])
