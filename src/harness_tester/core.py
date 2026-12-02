@@ -352,6 +352,7 @@ class Result:
     stderr: str = ""
     overlap: bool = False
     order: list[int] = field(default_factory=list)
+    parallel: bool = False  # started with the wide arrival window; replay must do the same
 
 
 def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool = False) -> Result:
@@ -411,7 +412,7 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
     violations += [{"contract": "tester_error", "detail": f"internal error in harness-tester ({e['what']}); "
                     "please report it"} for e in sim.events if e["kind"] == "tester_error"]
     return Result(choices.tape, sim.events, violations,
-                  stderr.decode(errors="replace")[-4000:], sim.overlap, choices.order)
+                  stderr.decode(errors="replace")[-4000:], sim.overlap, choices.order, parallel)
 
 
 def trim(tape: list[int]) -> list[int]:
@@ -439,7 +440,7 @@ def _smaller(seq: list[int]) -> list[list[int]]:
 
 
 def shrink(scenario: ModuleType, cmd: list[str], failing: Result, budget: int = 200,
-           contract: str | None = None, parallel: bool = False) -> Result:
+           contract: str | None = None) -> Result:
     """Greedy shrink: zero out or delete single decisions (faults and orders) while the same
     failure still happens. `contract` picks which violation to keep (default: the first)."""
     target = _failure(next(v for v in failing.violations if contract in (None, v["contract"])))
@@ -453,7 +454,7 @@ def shrink(scenario: ModuleType, cmd: list[str], failing: Result, budget: int = 
             if budget <= 0:
                 break
             budget -= 1
-            r = run(scenario, cmd, Choices(tape=tape, order=order), parallel)
+            r = run(scenario, cmd, Choices(tape=tape, order=order), failing.parallel)
             if target in map(_failure, r.violations) and _size(r) < _size(best):
                 best, improved = r, True
                 break
@@ -473,8 +474,9 @@ def signature(r: Result) -> tuple:
     return trim(r.tape), trim(r.order), [norm(e) for e in r.events], sorted(map(_failure, r.violations))
 
 
-def replay(scenario: ModuleType, cmd: list[str], r: Result, parallel: bool = False) -> Result:
-    return run(scenario, cmd, Choices(tape=trim(r.tape), order=trim(r.order)), parallel)
+def replay(scenario: ModuleType, cmd: list[str], r: Result) -> Result:
+    """Run `r`'s decisions again under the same conditions."""
+    return run(scenario, cmd, Choices(tape=trim(r.tape), order=trim(r.order)), r.parallel)
 
 
 @dataclass
@@ -514,8 +516,8 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
             first = dict([next(iter(first.items()))])
             break
     for name, r in first.items():
-        shrunk = shrink(scenario, cmd, r, budget, contract=name, parallel=out.overlap)
-        again = replay(scenario, cmd, shrunk, out.overlap)
+        shrunk = shrink(scenario, cmd, r, budget, contract=name)
+        again = replay(scenario, cmd, shrunk)
         out.findings[name] = Finding(r, shrunk, signature(again) == signature(shrunk))
     return out
 
@@ -537,8 +539,12 @@ def explore(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0
     return Report(s.runs, s.coverage, f and f.first, f and f.shrunk, f and f.deterministic, s.overlap)
 
 
-def repro(scenario: ModuleType, cmd: list[str], r: Result, parallel: bool) -> dict:
-    """A replayable record of a run (`harness-tester replay`)."""
-    return {"scenario": scenario.spec, "harness": cmd, "window": ARRIVAL_WINDOW, "parallel": parallel,
+REPRO_VERSION = 2  # 2: delivery order has its own decision stream (`order`)
+
+
+def repro(scenario: ModuleType, cmd: list[str], r: Result) -> dict:
+    """A replayable record of a run (`harness-tester replay`), run from the same directory."""
+    return {"version": REPRO_VERSION, "scenario": scenario.spec, "harness": cmd, "window": ARRIVAL_WINDOW,
+            "parallel": r.parallel,
             "tape": trim(r.tape), "order": trim(r.order), "violations": r.violations, "events": r.events,
             "stderr": r.stderr}

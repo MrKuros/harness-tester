@@ -1,8 +1,14 @@
 """Conformance matrix: one survey per (harness, scenario), a table, and replayable repros."""
 
 import json
+import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
+
+import pytest
+
+from harness_tester import load
 
 from harness_tester.cli import main
 from harness_tester.matrix import run_matrix
@@ -39,3 +45,75 @@ def test_run_with_a_hand_written_tape(capsys):
     assert main(["run", "--tape", "0,0,2", "--", *late]) == 1
     assert "one_refund_per_order_id" in capsys.readouterr().out
     assert main(["run", "--", *late]) == 0
+
+
+def test_out_is_relative_to_the_caller_and_cwd_is_restored(tmp_path, monkeypatch):
+    (tmp_path / "cfg").mkdir()
+    (tmp_path / "cfg" / "m.json").write_text(json.dumps(
+        {"root": "..", "runs": 1, "p": 0.0, "scenarios": ["refund"], "harnesses": [{"name": "good", "cmd": [sys.executable, TOY]}]}))
+    monkeypatch.chdir(tmp_path / "cfg")
+    assert run_matrix("m.json", "here") == 0
+    assert (tmp_path / "cfg" / "here" / "MATRIX.md").exists() and Path.cwd() == tmp_path / "cfg"
+
+
+def test_config_errors_and_broken_cells(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    cfg = {"runs": 1, "p": 0.0, "scenarios": ["refund"], "harnesses": [
+        {"name": "good", "cmd": [sys.executable, TOY]}, {"name": "missing", "cmd": ["/nonexistent/harness"]}]}
+    (tmp_path / "m.json").write_text(json.dumps(cfg))
+    assert main(["matrix", str(tmp_path / "m.json"), "--only", "nothing-matches"]) == 2
+    assert "no harnesses" in capsys.readouterr().err
+    assert run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out")) == 1  # the broken cell, not a crash
+    table = (tmp_path / "out" / "MATRIX.md").read_text()
+    assert "| missing | error |" in table and "| good | ✓ |" in table
+
+
+def test_failed_setup_is_redone(tmp_path, monkeypatch):
+    from harness_tester import matrix
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "req.txt").write_text("")
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd[:2])
+        if len(calls) == 2:  # the first install fails after the venv exists
+            raise subprocess.CalledProcessError(1, cmd)
+        if cmd[1] == "venv":
+            Path(cmd[-1], "bin").mkdir(parents=True, exist_ok=True)
+            Path(cmd[-1], "bin", "python").touch()
+
+    monkeypatch.setattr(matrix.subprocess, "run", fake_run)
+    monkeypatch.setattr(matrix.shutil, "which", lambda _: "/usr/bin/uv")
+    with pytest.raises(subprocess.CalledProcessError):
+        matrix._venv(Path("req.txt"))
+    matrix._venv(Path("req.txt"))
+    assert calls == [["uv", "venv"], ["uv", "pip"], ["uv", "venv"], ["uv", "pip"]]
+    matrix._venv(Path("req.txt"))
+    assert len(calls) == 4  # done: cached
+
+
+def test_at_most_once_needs_both_post_effect_faults_of_its_own_tool():
+    from harness_tester.core import Survey
+    from harness_tester.matrix import tested
+    scenario = load({"name": "two", "task": "t", "script": [], "tools": [
+        {"name": "a", "description": "", "input_schema": {}, "once_per": ["x"]},
+        {"name": "b", "description": "", "input_schema": {}, "once_per": ["x"]}]})
+    s = Survey(runs=5, contracts=[], coverage=Counter({"tool:a:lost_ack": 3, "tool:a:crash_after_effect": 1,
+                                                       "tool:b:lost_ack": 2}))
+    assert tested("one_a_per_x", s, scenario) and not tested("one_b_per_x", s, scenario)
+
+
+def test_bad_tapes_are_rejected(capsys):
+    for bad in ("-1", "0,,2", "x"):
+        with pytest.raises(SystemExit):
+            main(["run", f"--tape={bad}", "--", sys.executable, TOY])
+    assert "expected comma-separated integers" in capsys.readouterr().err
+
+
+def test_old_repro_warns(tmp_path, capsys):
+    late = ["env", "TOY_BUGS=save_late", sys.executable, TOY]
+    repro = {"scenario": load("refund").spec, "harness": late, "tape": [0, 0, 2],
+             "violations": [{"contract": "one_refund_per_order_id", "detail": "effect ('refund', '42') happened 2 times"}]}
+    (tmp_path / "old.json").write_text(json.dumps(repro))
+    assert main(["replay", str(tmp_path / "old.json")]) == 1
+    assert "older harness-tester" in capsys.readouterr().err

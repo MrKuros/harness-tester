@@ -8,6 +8,7 @@ import sys
 
 from harness_tester import core
 from harness_tester.core import Choices, explore, run, trim
+from harness_tester.matrix import ConfigError
 from harness_tester.scenario import builtin_names, load
 
 
@@ -40,7 +41,7 @@ def _explore(args) -> int:
         print("PASS: no contract violations")
         return 0
     shrunk = report.shrunk
-    repro = core.repro(scenario, args.harness, shrunk, report.overlap)
+    repro = core.repro(scenario, args.harness, shrunk)
     with open(args.out, "w") as f:
         json.dump(repro, f, indent=2)
     print("FAIL")
@@ -57,9 +58,26 @@ def _explore(args) -> int:
     return 1
 
 
+def _decisions(text: str) -> list[int]:
+    """argparse type for --tape/--order: comma-separated non-negative integers, e.g. 0,0,2."""
+    if not text.strip():
+        return []
+    try:
+        values = [int(x) for x in text.split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r}: expected comma-separated integers, e.g. 0,0,2") from None
+    if any(v < 0 for v in values):
+        raise argparse.ArgumentTypeError(f"{text!r}: decisions are 0 or more")
+    return values
+
+
 def _replay(args) -> int:
     with open(args.repro) as f:
         repro = json.load(f)
+    if repro.get("version", 1) < core.REPRO_VERSION:
+        print("WARNING: this repro was written by an older harness-tester, which mixed the delivery order of "
+              "parallel requests into the fault tape; for a harness that sends parallel requests it may not "
+              "replay as recorded.", file=sys.stderr)
     _set_window(repro.get("window", core.ARRIVAL_WINDOW))
     r = run(load(repro["scenario"]), repro["harness"], Choices(tape=repro["tape"], order=repro.get("order", [])),
             repro.get("parallel", False))
@@ -83,8 +101,7 @@ def _replay(args) -> int:
 def _run(args) -> int:
     scenario = load(args.scenario)
     _set_window(args.window)
-    ints = lambda text: [int(x) for x in text.split(",") if x.strip()]  # noqa: E731
-    r = run(scenario, args.harness, Choices(tape=ints(args.tape), order=ints(args.order)))
+    r = run(scenario, args.harness, Choices(tape=args.tape, order=args.order))
     _print_events(r.events)
     if r.stderr.strip():
         print("harness stderr (tail):\n" + r.stderr.strip()[-1500:])
@@ -115,12 +132,13 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--out", default="conformance-results")
     m.add_argument("--runs", type=int, help="seeds per cell (default: the config's runs)")
     m.add_argument("--only", help="only harnesses whose name contains this")
-    m.add_argument("--jobs", type=int, default=4, help="cells run in parallel")
+    m.add_argument("--jobs", type=lambda v: max(1, int(v)), default=4, help="cells run in parallel")
     m.add_argument("--shrink-budget", type=int, default=100)
     t = sub.add_parser("run", help="run once with a hand-written tape (comma-separated decisions)")
     t.add_argument("--scenario", default="refund")
-    t.add_argument("--tape", default="", help="fault decisions, e.g. 0,0,2; missing ones are 0 (no fault)")
-    t.add_argument("--order", default="", help="delivery-order decisions for concurrent requests (0 = canonical)")
+    t.add_argument("--tape", type=_decisions, default=[], help="fault decisions, e.g. 0,0,2; missing ones are 0 (no fault)")
+    t.add_argument("--order", type=_decisions, default=[],
+                   help="delivery-order decisions for concurrent requests (0 = canonical)")
     t.add_argument("--window", type=float, default=core.ARRIVAL_WINDOW)
     t.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
     r = sub.add_parser("replay", help="replay a repro file exactly")
@@ -131,11 +149,21 @@ def main(argv: list[str] | None = None) -> int:
             args.harness = args.harness[1:]
         if not args.harness:
             parser.error("give the harness command after --, e.g. -- python my_harness.py")
-        return _explore(args) if args.command == "explore" else _run(args)
-    if args.command == "matrix":
-        from harness_tester.matrix import run_matrix
-        return run_matrix(args.config, args.out, args.runs, args.only, args.jobs, args.shrink_budget)
-    return _replay(args)
+    try:
+        if args.command == "explore":
+            return _explore(args)
+        if args.command == "run":
+            return _run(args)
+        if args.command == "matrix":
+            from harness_tester.matrix import run_matrix  # noqa: PLC0415
+            return run_matrix(args.config, args.out, args.runs, args.only, args.jobs, args.shrink_budget)
+        return _replay(args)
+    except (FileNotFoundError, json.JSONDecodeError, ConfigError) as e:  # missing binary/repro/config, bad config
+        print(f"harness-tester: {e}", file=sys.stderr)
+        if args.command == "replay" and isinstance(e, FileNotFoundError):
+            print("A repro must be replayed from the directory it was recorded in (for matrix repros: the "
+                  "config's root, after the matrix has set up the environments).", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

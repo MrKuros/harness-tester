@@ -3,6 +3,7 @@
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -64,3 +65,16 @@ def test_tool_name_follows_the_offered_mcp_name(offered, expected):
     chat_style = {"tools": [{"type": "function", "function": {"name": n}} for n in offered]}
     assert core._tool_name("refund", anthropic_style) == expected
     assert core._tool_name("refund", chat_style) == expected
+
+
+def test_replay_uses_the_window_the_run_started_with(monkeypatch):
+    # Recorded with the narrow window, the staggered requests don't batch: 43 goes first and is killed
+    # after its effect. Replayed with the wide window they would batch and 42 would go first.
+    monkeypatch.setattr(core, "ARRIVAL_WINDOW", 0.05)
+    monkeypatch.setattr(core, "PARALLEL_WINDOW", 0.4)
+    cmd = ["env", "STAGGER=0.15", sys.executable, str(Path(__file__).parent / "fixtures" / "stagger_harness.py")]
+    recorded = run(load("refund"), cmd, Choices(tape=[0, 2]))
+    assert not recorded.parallel
+    again = core.replay(load("refund"), cmd, recorded)
+    assert core.signature(again) == core.signature(recorded)
+    assert core.repro(load("refund"), cmd, recorded)["parallel"] is False

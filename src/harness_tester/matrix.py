@@ -14,8 +14,9 @@ markdown table of contract results, with a shrunk repro file for each failure.
     }
 
 `python` builds a venv once from a requirements file (cached by content hash under
-`.harness-tester/venvs`) and substitutes `{python}`; without it `{python}` is this
-interpreter. `npm` installs a package directory once if it has no node_modules.
+`.harness-tester/venvs`) and substitutes `{python}`; without it `{python}` is `python3`.
+`npm` installs a package directory once. A setup counts only once it has completed.
+Repro files record commands relative to the root, so replay them from there.
 """
 
 from __future__ import annotations
@@ -34,29 +35,37 @@ from harness_tester import core
 from harness_tester.core import Survey, survey, trim
 from harness_tester.scenario import load
 
-POST_EFFECT = (":lost_ack", ":crash_after_effect")
+POST_EFFECT = ("lost_ack", "crash_after_effect")
+DONE = ".harness-tester-ok"  # written after a setup completed; a half-done install is redone
+
+
+class ConfigError(ValueError):
+    pass
 
 
 def _venv(requirements: Path) -> str:
     digest = hashlib.sha256(requirements.read_bytes()).hexdigest()[:12]
     venv = Path(".harness-tester/venvs") / f"{requirements.parent.name}-{digest}"
     python = venv / "bin" / "python"
-    if not python.exists():
+    if not (venv / DONE).exists():
         print(f"setting up {venv} from {requirements}", file=sys.stderr)
+        shutil.rmtree(venv, ignore_errors=True)
         if shutil.which("uv"):
             subprocess.run(["uv", "venv", "-q", str(venv)], check=True)
             subprocess.run(["uv", "pip", "install", "-q", "-p", str(python), "-r", str(requirements)], check=True)
         else:
             subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
             subprocess.run([str(python), "-m", "pip", "install", "-q", "-r", str(requirements)], check=True)
-    return str(python)  # relative to the root: repro files stay portable
+        (venv / DONE).touch()
+    return str(python)  # relative to the root, as recorded in repro files
 
 
 def _npm(directory: Path) -> None:
-    if not (directory / "node_modules").exists():
+    if not (directory / "node_modules" / DONE).exists():
         print(f"npm install in {directory}", file=sys.stderr)
         lock = (directory / "package-lock.json").exists()
         subprocess.run(["npm", "ci" if lock else "install", "--silent"], cwd=directory, check=True)
+        (directory / "node_modules" / DONE).touch()
 
 
 def _setup(h: dict) -> list[str]:
@@ -75,76 +84,99 @@ def _tape(r) -> str:
     return f"{trim(r.tape)}" + (f" order {order}" if order else "")
 
 
-def tested(contract: str, s: Survey) -> bool:
-    """Whether the runs reached the states this contract is about. A pass without them is not a pass."""
+def tested(contract: str, s: Survey, scenario) -> bool:
+    """Whether the runs reached the states this contract is about. A pass without them is not a pass.
+    At-most-once needs both kinds of fault after a real effect of its own tool."""
     if contract.startswith("one_"):
-        return any(k.endswith(POST_EFFECT) for k in s.coverage)
+        tools = [t for t in scenario.tools if contract.startswith(f"one_{t}_per_")] or list(scenario.tools)
+        return any(all(s.coverage[f"tool:{t}:{k}"] for k in POST_EFFECT) for t in tools)
     if contract == "completes_without_faults":
         return s.clean > 0
     return s.runs > 0
 
 
-def _table(scenario: str, rows: list[tuple[dict, Survey]], out: Path) -> list[str]:
-    columns = [c for c in rows[0][1].contracts]
-    columns += sorted({c for _, s in rows for c in s.findings} - set(columns))
-    lines = [f"### Scenario `{scenario}`", "",
+def _detail(f, contract: str) -> str:
+    return next((v["detail"] for v in f.shrunk.violations if v["contract"] == contract), "")
+
+
+def _table(name: str, scenario, rows: list[tuple[dict, Survey | Exception]]) -> list[str]:
+    columns = [c.__name__ for c in scenario.CONTRACTS]
+    columns += sorted({c for _, s in rows if isinstance(s, Survey) for c in s.findings} - set(columns))
+    lines = [f"### Scenario `{name}`", "",
              "| harness | " + " | ".join(f"`{c}`" for c in columns) + " |",
              "|---" * (len(columns) + 1) + "|"]
     details = []
     for h, s in rows:
+        if isinstance(s, Exception):  # the tester or the setup failed, not the harness
+            lines.append(f"| {h['name']} | " + " | ".join("error" for _ in columns) + " |")
+            details.append(f"- **{h['name']}**: could not run: {type(s).__name__}: {s}")
+            continue
         cells = []
         for c in columns:
             f = s.findings.get(c)
             if f:
-                repro = out / "repros" / f"{_slug(h['name'], scenario, c)}.json"
-                cells.append(f"✗ [`{_tape(f.shrunk)}`](repros/{repro.name})" + ("" if f.deterministic else " ⚠"))
+                cells.append(f"✗ [`{_tape(f.shrunk)}`](repros/{_slug(h['name'], name, c)}.json)"
+                             + ("" if f.deterministic else " ⚠"))
             else:
-                cells.append("✓" if tested(c, s) else "untested")
+                cells.append("✓" if tested(c, s, scenario) else "untested")
         lines.append(f"| {h['name']} | " + " | ".join(cells) + " |")
         post = sum(n for k, n in s.coverage.items() if k.endswith(POST_EFFECT))
         details.append(f"- **{h['name']}**: {s.runs} runs, {s.clean} without faults, {post} post-effect faults"
                        + (f". {h['note']}" if h.get("note") else ""))
         for c, f in s.findings.items():
-            details.append(f"  - `{c}`: {f.shrunk.violations[0]['detail'] if f.shrunk.violations else ''} "
-                           f"(tape `{_tape(f.shrunk)}` from `{_tape(f.first)}`"
+            details.append(f"  - `{c}`: {_detail(f, c)} (tape `{_tape(f.shrunk)}` from `{_tape(f.first)}`"
                            + ("" if f.deterministic else "; does not replay identically") + ")")
     return lines + ["", *details, ""]
 
 
 def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | None = None, jobs: int = 4,
                budget: int = 100) -> int:
-    config_path = Path(config_path).absolute()
+    config_path, out_dir = Path(config_path).absolute(), Path(out).absolute()
     config = json.loads(config_path.read_text())
-    os.chdir(config_path.parent / config.get("root", "."))
-    out_dir = Path(out).absolute()
+    harnesses = [h for h in config.get("harnesses", []) if not only or only in h["name"]]
+    if not harnesses:
+        raise ConfigError(f"no harnesses to run in {config_path}" + (f" matching {only!r}" if only else ""))
+    slugs = [_slug(h["name"]) for h in harnesses]
+    if len(set(slugs)) != len(slugs):
+        raise ConfigError("harness names must differ in more than punctuation and case: " + ", ".join(slugs))
+    runs = config.get("runs", 40) if runs is None else runs
+    cwd = os.getcwd()
+    os.chdir(config_path.parent / config.get("root", "."))  # commands and setup paths are relative to the root
+    try:
+        cmds = {h["name"]: _setup(h) for h in harnesses}  # sequential: installs must not race
+        scenarios = {name: load(name) for name in config["scenarios"]}
+
+        def one(job):
+            h, name = job
+            print(f"running {h['name']} on {name}", file=sys.stderr)
+            try:
+                return job, survey(scenarios[name], cmds[h["name"]], runs=runs, p=config.get("p", 0.3), budget=budget)
+            except Exception as e:  # one broken cell must not lose the others
+                return job, e
+
+        with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+            results = list(pool.map(one, [(h, name) for name in scenarios for h in harnesses]))
+    finally:
+        os.chdir(cwd)
+
     (out_dir / "repros").mkdir(parents=True, exist_ok=True)
-    harnesses = [h for h in config["harnesses"] if not only or only in h["name"]]
-    cmds = {h["name"]: _setup(h) for h in harnesses}  # sequential: installs must not race
-    scenarios = {name: load(name) for name in config["scenarios"]}
-    runs = runs or config.get("runs", 40)
-
-    def one(job):
-        h, name = job
-        print(f"running {h['name']} on {name}", file=sys.stderr)
-        return job, survey(scenarios[name], cmds[h["name"]], runs=runs, p=config.get("p", 0.3), budget=budget)
-
-    jobs_list = [(h, name) for name in scenarios for h in harnesses]
-    with ThreadPoolExecutor(max_workers=jobs) as pool:
-        results = list(pool.map(one, jobs_list))
-
     failed = 0
     lines = ["# Conformance matrix", "",
              f"{runs} seeded runs per cell. ✓ pass, ✗ fail (minimal tape, linked repro; ⚠ = repro does not "
-             "replay identically), untested = the runs never reached the states the contract is about.", ""]
-    for name in scenarios:
+             "replay identically), untested = the runs never reached the states the contract is about (for "
+             "at-most-once: both a lost ack and a kill after a real effect of that tool). Replay repros from "
+             f"`{config.get('root', '.')}` relative to the config.", ""]
+    for name, scenario in scenarios.items():
         rows = [(h, s) for (h, n), s in results if n == name]
-        lines += _table(name, rows, out_dir)
+        lines += _table(name, scenario, rows)
         for h, s in rows:
+            if isinstance(s, Exception):
+                failed += 1
+                continue
             for c, f in s.findings.items():
                 failed += 1
-                repro = core.repro(scenarios[name], cmds[h["name"]], f.shrunk, s.overlap)
                 path = out_dir / "repros" / f"{_slug(h['name'], name, c)}.json"
-                path.write_text(json.dumps(repro, indent=2))
+                path.write_text(json.dumps(core.repro(scenario, cmds[h["name"]], f.shrunk), indent=2))
     text = "\n".join(lines)
     (out_dir / "MATRIX.md").write_text(text)
     print(text)
