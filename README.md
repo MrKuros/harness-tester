@@ -21,11 +21,14 @@ It works with a harness in **any language**: the harness only needs to talk HTTP
 | [examples/anthropic_sdk](examples/anthropic_sdk) | `anthropic` for Python and Node |
 | [examples/mcp_harness](examples/mcp_harness) | the official MCP clients for Python and TypeScript |
 | [examples/langgraph](examples/langgraph) | LangGraph: `StateGraph` + `ToolNode` + `SqliteSaver`, with and without `RetryPolicy` |
+| [examples/vercel_ai](examples/vercel_ai) | the Vercel AI SDK (`ai` 7, `ToolLoopAgent`), with and without saved messages |
+| [examples/claude_agent_sdk](examples/claude_agent_sdk) | the Claude Agent SDK for Python, which drives the Claude Code CLI |
 
 What it has found in real SDK-based harnesses:
 - An OpenAI Agents SDK agent (`Runner` + `SQLiteSession`) refunds twice when it is killed after a tool's effect and before the SDK saves the turn. The tool call is stored only after the tool runs, so the restarted agent re-asks the model and gets a new call id.
 - A LangGraph agent with `RetryPolicy()` on its `ToolNode` refunds twice when a refund's ack is lost ([langgraph#9622](https://github.com/langchain-ai/langgraph/issues/9622)), and also when a *sibling* tool call in the same node fails with a `503` before any effect: the retry unit is the whole node.
 - Harnesses that catch only the SDK's API errors crash on a cut stream, because the OpenAI Node SDK and both Anthropic SDKs raise a different error type for it.
+- A Claude Agent SDK agent whose tool keys refunds on the tool_use id refunds twice when it is killed after the effect. On resume, the Claude Code CLI marks the call's outcome as unknown, the model asks again, and the new call has a new id.
 
 ## Try it
 

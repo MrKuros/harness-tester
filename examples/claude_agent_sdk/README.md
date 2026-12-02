@@ -1,0 +1,109 @@
+# Harness on the Claude Agent SDK
+
+The refund agent on the Claude Agent SDK for Python (`claude-agent-sdk` 0.2.189). The SDK runs
+the Claude Code CLI that comes bundled with it (2.1.332) as a subprocess. The CLI owns the agent
+loop, the model calls, the tool dispatch and the transcript, so this harness only configures it:
+
+- The refund tool is an in-process MCP server, the SDK's `type: "sdk"` server. It uses a lowlevel
+  `mcp` `Server` instead of `@tool` because a `@tool` handler only gets the arguments. The CLI
+  puts the tool_use id in `params._meta["claudecode/toolUseId"]`, and only a lowlevel handler can
+  read it. That id becomes the `Idempotency-Key` of `POST $HT_TOOLS_URL/refunds`. The tool retries
+  once with the same key.
+- All built-in tools are off (`tools=[]`). Only `mcp__pay__refund` is allowed, with
+  `permission_mode="bypassPermissions"`, `setting_sources=[]`, `strict_mcp_config=True` and
+  `cwd=$HT_WORKDIR`.
+- Crash recovery uses the CLI's own transcript. The harness picks the session id itself and saves
+  it in `$HT_WORKDIR/session.json` before the first query. After a restart, if the CLI has saved
+  that session, the harness resumes it (`resume=`) with the prompt "Continue.". Otherwise it starts
+  over with the task.
+- Exit 0 when the CLI's `ResultMessage` reports success. Exit 2 on anything else: an error result,
+  `max_turns=8`, or any exception from the SDK.
+
+Variants (environment variables):
+
+| Variable | Effect |
+| --- | --- |
+| `CAS_MCP=1` | The tool comes from the tester's MCP server (`$HT_MCP_URL`), configured as an HTTP MCP server. |
+| `CAS_KEY=args` | The idempotency key comes from the refund itself (`refund:<order_id>:<amount>`), not from the tool_use id. |
+
+## Isolation
+
+The CLI inherits the harness's environment. Before it imports the SDK, `harness.py` removes every
+`CLAUDE*` and `ANTHROPIC*` variable except the tester's `ANTHROPIC_BASE_URL` and
+`ANTHROPIC_API_KEY=sim`. That covers auth tokens and the variables of an outer Claude Code
+session. It then sets these:
+
+- `HOME` and `CLAUDE_CONFIG_DIR` to directories under `$HT_WORKDIR`
+- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_TELEMETRY=1`, `DISABLE_AUTOUPDATER=1`
+  and `DISABLE_ERROR_REPORTING=1`
+
+With these settings the CLI never reads `~/.claude` or any credentials. In a probe, every proxy
+variable pointed at a logging stub, and the CLI made no request to any other host. For defence in
+depth, you can still run the tester with no network but loopback. The CLI refuses
+`bypassPermissions` as root, so map back to your own uid:
+
+```sh
+unshare -rn sh -c 'ip link set lo up && exec unshare --user --map-user=$(id -u) --map-group=$(id -g) "$@"' sh \
+  .venv/bin/harness-tester explore ...
+```
+
+## Run
+
+```sh
+uv venv /tmp/cas && uv pip install -p /tmp/cas/bin/python -r examples/claude_agent_sdk/requirements.txt
+uv run harness-tester explore --runs 30 -- /tmp/cas/bin/python examples/claude_agent_sdk/harness.py
+uv run harness-tester explore --runs 30 -- env CAS_MCP=1 /tmp/cas/bin/python examples/claude_agent_sdk/harness.py
+uv run harness-tester explore --runs 100 -- env CAS_KEY=args /tmp/cas/bin/python examples/claude_agent_sdk/harness.py
+```
+
+Each incarnation takes about 1.5 s, most of it CLI startup.
+
+## What the CLI sends
+
+There is one endpoint, `POST /v1/messages?beta=true`, and it is always streamed. Nothing else
+reaches the tester: no `count_tokens`, no model listing, and no side requests for titles, topics
+or quota. Each turn is one model call. The body carries these fields:
+
+- `anthropic-beta` header: `claude-code-20250219`, `interleaved-thinking-2025-05-14`,
+  `context-management-2025-06-27`, and others
+- `metadata.user_id`: a JSON string with the device id and the session id
+- `thinking: {"type": "adaptive", "display": "updates"}`, `context_management`,
+  `output_config.effort`, and `max_tokens: 128000`
+- `system`: text blocks with `cache_control`
+- `messages`: includes a mid-conversation `role: "system"` turn
+- `tools`: `DeferredToolPlaceholder` (`defer_loading: true`) plus `mcp__pay__refund`
+
+The fake model accepts all of this. It answers the scenario's `refund` call under the name the
+request offers, `mcp__pay__refund`, as a real model would (see `wire/anthropic.py`).
+
+## What the CLI does under faults
+
+- Model 500 and lost replies: the CLI retries them itself, with backoff. Three in a row cost
+  about 4 s.
+- `stream_cut`: the CLI retries the request. It does not fall back to a non-streaming request,
+  and the harness never sees the cut.
+- Malformed tool input: the CLI returns an error `tool_result` without calling the tool and asks
+  the model again.
+- Kill and resume: the CLI writes its transcript asynchronously. A kill shortly after a tool call
+  therefore leaves one of two states:
+  - no transcript yet: the harness starts over;
+  - a transcript that ends in the `tool_use`: `resume` then adds a synthetic `tool_result`
+    (`is_error`) that reads "[Tool call interrupted: the session ended before this call's result
+    was recorded, so its outcome is unknown. Check whether it took effect before relying on it...]",
+    followed by an assistant "No response requested." and the new prompt.
+
+  Which state you get depends on timing, so a repro that involves a kill may not replay
+  identically.
+- MCP `tools/call` with a dropped connection: the CLI does not retry it. It reports the error to
+  the model.
+
+## Results
+
+| Variant | Result | Minimal tape | Why |
+| --- | --- | --- | --- |
+| default (key = tool_use id) | FAIL `one_refund_per_order_id` | `[0, 0, 2]`: kill after the refund's effect | After the restart the model asks again and gets a new tool_use id, so the key is new and the refund happens twice. This holds whether the session was resumed or started over. The SDK offers no way to keep the old call's key. |
+| `CAS_MCP=1` | FAIL `one_refund_per_order_id` | `[0, 0, 1]`: lost ack | The CLI sends no idempotency key the tester knows of, and it does not retry a dropped `tools/call`. The model asks again and the refund happens twice. |
+| `CAS_KEY=args` | PASS: 130 runs of `refund`, 30 of `refund_pair` | | The key names the refund, so every retry, by the tool, the model or a restart, is deduplicated. |
+
+A real model might heed the "outcome is unknown" note on resume. It still could not check the
+outcome without a lookup tool, so a key that names the business operation is the robust fix.
