@@ -30,6 +30,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from harness_tester import core
 from harness_tester.core import Survey, survey, trim
 from harness_tester.scenario import load
 
@@ -69,6 +70,11 @@ def _slug(*parts: str) -> str:
     return "-".join(re.sub(r"[^a-z0-9]+", "_", p.lower()).strip("_") for p in parts)
 
 
+def _tape(r) -> str:
+    order = trim(r.order)
+    return f"{trim(r.tape)}" + (f" order {order}" if order else "")
+
+
 def tested(contract: str, s: Survey) -> bool:
     """Whether the runs reached the states this contract is about. A pass without them is not a pass."""
     if contract.startswith("one_"):
@@ -91,7 +97,7 @@ def _table(scenario: str, rows: list[tuple[dict, Survey]], out: Path) -> list[st
             f = s.findings.get(c)
             if f:
                 repro = out / "repros" / f"{_slug(h['name'], scenario, c)}.json"
-                cells.append(f"✗ [`{trim(f.shrunk.tape)}`](repros/{repro.name})" + ("" if f.deterministic else " ⚠"))
+                cells.append(f"✗ [`{_tape(f.shrunk)}`](repros/{repro.name})" + ("" if f.deterministic else " ⚠"))
             else:
                 cells.append("✓" if tested(c, s) else "untested")
         lines.append(f"| {h['name']} | " + " | ".join(cells) + " |")
@@ -100,7 +106,7 @@ def _table(scenario: str, rows: list[tuple[dict, Survey]], out: Path) -> list[st
                        + (f". {h['note']}" if h.get("note") else ""))
         for c, f in s.findings.items():
             details.append(f"  - `{c}`: {f.shrunk.violations[0]['detail'] if f.shrunk.violations else ''} "
-                           f"(tape `{trim(f.shrunk.tape)}` from `{trim(f.first.tape)}`"
+                           f"(tape `{_tape(f.shrunk)}` from `{_tape(f.first)}`"
                            + ("" if f.deterministic else "; does not replay identically") + ")")
     return lines + ["", *details, ""]
 
@@ -136,8 +142,7 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
         for h, s in rows:
             for c, f in s.findings.items():
                 failed += 1
-                repro = {"scenario": scenarios[name].spec, "harness": cmds[h["name"]], "tape": trim(f.shrunk.tape),
-                         "violations": f.shrunk.violations, "events": f.shrunk.events, "stderr": f.shrunk.stderr}
+                repro = core.repro(scenarios[name], cmds[h["name"]], f.shrunk, s.overlap)
                 path = out_dir / "repros" / f"{_slug(h['name'], name, c)}.json"
                 path.write_text(json.dumps(repro, indent=2))
     text = "\n".join(lines)

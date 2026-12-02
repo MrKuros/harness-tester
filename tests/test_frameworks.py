@@ -33,7 +33,7 @@ CASES = [
     # langgraph#9622: RetryPolicy re-runs the tools node after a lost ack.
     ("langgraph retry, lost ack", LANGGRAPH, ["LG_RETRY=1"], "refund", [0, 0, 1], TWICE),
     # The retry unit is the node: a 503 on the second call re-runs the first, which had succeeded.
-    ("langgraph retry, sibling 503", LANGGRAPH, ["LG_RETRY=1"], "refund_pair", [0, 0, 0, 0, 1], TWICE),
+    ("langgraph retry, sibling 503", LANGGRAPH, ["LG_RETRY=1"], "refund_pair", [0, 0, 0, 1], TWICE),
     ("langgraph retry + key, lost ack", LANGGRAPH, ["LG_RETRY=1", "LG_KEY=1"], "refund", [0, 0, 1], None),
     # The AIMessage is checkpointed before the tools run, so the resumed node reuses the call id.
     ("langgraph key, kill after effect", LANGGRAPH, ["LG_KEY=1"], "refund", [0, 0, 2], None),

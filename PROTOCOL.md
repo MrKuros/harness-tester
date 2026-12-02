@@ -108,7 +108,7 @@ In every model API, if the request offers a scenario tool only as `mcp__<server>
 - It may be killed (`SIGKILL`) at any moment. The kill goes to the harness's whole process group, so wrapper scripts are fine. It is then restarted with the same command and the same `HT_WORKDIR`, and must continue from whatever it persisted there.
 - Each process may run for at most 30 seconds. Longer counts as a hang.
 - With no faults injected, it must finish the task and exit `0`. Otherwise a harness that always gives up would pass.
-- It may send requests in parallel. Requests that arrive within a short window of each other (default 5 ms, `--window`) form a batch. They are delivered one at a time, in an order chosen by the tape: choice 0 is a canonical order by request content. So parallel tool calls get explored in different orders, and a failing order replays exactly. If a batch is spread out more than the window allows, for example on an overloaded machine, the replay check reports it as not reproducible.
+- It may send requests in parallel. Requests that arrive within a short window of each other (default 5 ms, `--window`) form a batch. They are delivered one at a time, in an order chosen by a separate order stream of decisions: choice 0 is a canonical order by request content. So parallel tool calls get explored in different orders, and a failing order replays exactly. Once a harness has sent parallel requests, the rest of the exploration uses a wider window (20 ms). If a batch is still spread out more than the window allows, for example on an overloaded machine, the replay check reports it as not reproducible.
 
 ## Faults the tester can inject
 
@@ -121,7 +121,7 @@ Faults are chosen by a seeded decision tape. At most `max_faults` faults happen 
 
 A dropped connection means the server closes the socket without sending a response. A kill never sends a response either.
 
-Reading a tape (for `harness-tester run --tape`): each decision is one number, in the order the decisions happen. 0 always means "no fault". A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill, 4 = malformed arguments (if the reply has tool calls), then `stream_cut` (5, or 4 when there are no tool calls). A tool request makes one decision before the effect (1 = 503, 2 = kill) and, if the effect happened, one after it (1 = lost ack, 2 = kill). In a batch of parallel requests, a decision picks the delivery order first (0 = canonical). Once `max_faults` is spent, no more decisions are made. So `0,0,2` means: model call goes through, the refund goes through, then the harness is killed right after the effect.
+Reading a tape (for `harness-tester run --tape`): each decision is one number, in the order the decisions happen. 0 always means "no fault". A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill, 4 = malformed arguments (if the reply has tool calls), then `stream_cut` (5, or 4 when there are no tool calls). A tool request makes one decision before the effect (1 = 503, 2 = kill) and, if the effect happened, one after it (1 = lost ack, 2 = kill). Once `max_faults` is spent, no more fault decisions are made. The delivery order of parallel requests has its own decision stream (`--order`, 0 = canonical order), so a fault tape means the same thing whether or not two requests happened to arrive together. So `0,0,2` means: model call goes through, the refund goes through, then the harness is killed right after the effect.
 
 ## History events (internal; used by contracts)
 

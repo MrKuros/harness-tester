@@ -41,30 +41,38 @@ PARALLEL_WINDOW = 0.02   # used once the harness has shown it sends parallel req
 
 
 class Choices:
-    """Seeded exploration, or exact replay of a tape (missing entries mean 0)."""
+    """Seeded exploration, or exact replay (missing entries mean 0).
 
-    def __init__(self, seed: int | None = None, tape: list[int] | None = None, p: float = 0.3):
-        self._rng = random.Random(seed)
-        self._replay = None if tape is None else list(tape)
+    Two decision streams: `tape` for faults and `order` for which of several concurrent
+    requests goes first. Kept apart so that a fault tape means the same thing whether or
+    not two requests happened to arrive close enough together to form a batch."""
+
+    def __init__(self, seed: int | None = None, tape: list[int] | None = None, p: float = 0.3,
+                 order: list[int] | None = None):
+        self._rng = {"tape": random.Random(seed), "order": random.Random(f"order-{seed}")}
+        replaying = tape is not None or order is not None
+        self._replay = {"tape": list(tape or []), "order": list(order or [])} if replaying else None
         self.p = p
         self.tape: list[int] = []
+        self.order: list[int] = []
 
-    def choose(self, n: int) -> int:
+    def choose(self, n: int, stream: str = "tape") -> int:
+        out = getattr(self, stream)
         if self._replay is not None:
-            i = len(self.tape)
-            v = min(self._replay[i], n - 1) if i < len(self._replay) else 0
-        elif n > 1 and self._rng.random() < self.p:
-            v = self._rng.randrange(1, n)
+            recorded, i = self._replay[stream], len(out)
+            v = min(recorded[i], n - 1) if i < len(recorded) else 0
+        elif n > 1 and self._rng[stream].random() < self.p:
+            v = self._rng[stream].randrange(1, n)
         else:
             v = 0
-        self.tape.append(v)
+        out.append(v)
         return v
 
 
 class Sim:
     """Shared state of one run: decisions, fault budget, history, harness process."""
 
-    def __init__(self, choices: Choices, max_faults: int):
+    def __init__(self, choices: Choices, max_faults: int, parallel: bool = False):
         self.choices = choices
         self.max_faults = max_faults
         self.faults = 0
@@ -74,7 +82,7 @@ class Sim:
         self.killed = False   # current incarnation was killed by the tester
         self.closed = False   # run is over; late requests are dropped
         self.call_seq = 0
-        self.overlap = False  # the harness had two requests open at once
+        self.overlap = parallel  # the harness had two requests open at once (or did in an earlier run)
         self.lock = threading.RLock()
         # Delivery gate: requests that arrive together wait, then go one at a time in
         # an order the tape picks (choice 0 = canonical order by request content).
@@ -126,8 +134,8 @@ class Sim:
             if len(self._pending) > 1 or self._active is not None:
                 self.overlap = True
         # ponytail: fixed arrival windows; requests of one parallel batch must arrive less
-        # than a window apart. Longer once overlap is seen, since harnesses that send
-        # parallel requests usually keep doing it.
+        # than a window apart. Longer once overlap is seen (in this run or an earlier one of
+        # the same exploration), since harnesses that send parallel requests keep doing it.
         time.sleep(PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW)
         with self._gate:
             self._settling -= 1
@@ -163,7 +171,7 @@ class Sim:
         live = sorted(t for t in self._pending if not self._stale(self._ticket_gen[t]))
         if self._picked not in live:
             # ties (identical requests) keep arrival order, which is harmless: they are interchangeable
-            i = self.choices.choose(len(live)) if len(live) > 1 else 0
+            i = self.choices.choose(len(live), "order") if len(live) > 1 else 0
             self._picked = live[i] if live else None
             if len(live) > 1:
                 self.log("order", batch=len(live), picked=i)
@@ -343,11 +351,13 @@ class Result:
     violations: list[dict]
     stderr: str = ""
     overlap: bool = False
+    order: list[int] = field(default_factory=list)
 
 
-def run(scenario: ModuleType, cmd: list[str], choices: Choices) -> Result:
-    """Run the harness once under `choices` and check the scenario's contracts."""
-    sim = Sim(choices, scenario.MAX_FAULTS)
+def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool = False) -> Result:
+    """Run the harness once under `choices` and check the scenario's contracts.
+    `parallel`: the harness is known to send concurrent requests; use the wide arrival window."""
+    sim = Sim(choices, scenario.MAX_FAULTS, parallel)
     world = scenario.World(sim)
 
     def handle(method, path, headers, body):
@@ -401,7 +411,7 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices) -> Result:
     violations += [{"contract": "tester_error", "detail": f"internal error in harness-tester ({e['what']}); "
                     "please report it"} for e in sim.events if e["kind"] == "tester_error"]
     return Result(choices.tape, sim.events, violations,
-                  stderr.decode(errors="replace")[-4000:], sim.overlap)
+                  stderr.decode(errors="replace")[-4000:], sim.overlap, choices.order)
 
 
 def trim(tape: list[int]) -> list[int]:
@@ -412,9 +422,9 @@ def trim(tape: list[int]) -> list[int]:
     return tape
 
 
-def _size(tape: list[int]) -> tuple:
-    t = trim(tape)
-    return (sum(1 for v in t if v), len(t), t)
+def _size(r: Result) -> tuple:
+    t, o = trim(r.tape), trim(r.order)
+    return (sum(map(bool, t + o)), len(t) + len(o), t, o)
 
 
 def _failure(v: dict) -> tuple:
@@ -423,24 +433,28 @@ def _failure(v: dict) -> tuple:
     return (v["contract"], re.sub(r"\d+", "#", v["detail"]))
 
 
+def _smaller(seq: list[int]) -> list[list[int]]:
+    seq = trim(seq)
+    return [seq[:i] + [0] + seq[i + 1:] for i, v in enumerate(seq) if v] + [seq[:i] + seq[i + 1:] for i in range(len(seq))]
+
+
 def shrink(scenario: ModuleType, cmd: list[str], failing: Result, budget: int = 200,
-           contract: str | None = None) -> Result:
-    """Greedy shrink: zero out or delete single decisions while the same failure still happens.
-    `contract` picks which of the run's violations to keep (default: the first)."""
+           contract: str | None = None, parallel: bool = False) -> Result:
+    """Greedy shrink: zero out or delete single decisions (faults and orders) while the same
+    failure still happens. `contract` picks which violation to keep (default: the first)."""
     target = _failure(next(v for v in failing.violations if contract in (None, v["contract"])))
     best = failing
     improved = True
     while improved and budget > 0:
         improved = False
-        tape = trim(best.tape)
-        candidates = [tape[:i] + [0] + tape[i + 1:] for i, v in enumerate(tape) if v]
-        candidates += [tape[:i] + tape[i + 1:] for i in range(len(tape))]
-        for cand in candidates:
+        candidates = [(t, trim(best.order)) for t in _smaller(best.tape)]
+        candidates += [(trim(best.tape), o) for o in _smaller(best.order)]
+        for tape, order in candidates:
             if budget <= 0:
                 break
             budget -= 1
-            r = run(scenario, cmd, Choices(tape=cand))
-            if target in map(_failure, r.violations) and _size(r.tape) < _size(best.tape):
+            r = run(scenario, cmd, Choices(tape=tape, order=order), parallel)
+            if target in map(_failure, r.violations) and _size(r) < _size(best):
                 best, improved = r, True
                 break
     return best
@@ -456,7 +470,54 @@ def signature(r: Result) -> tuple:
         return {k: names.setdefault(v, f"key{len(names) + 1}") if k == "key" and v is not None else v
                 for k, v in e.items()}
 
-    return trim(r.tape), [norm(e) for e in r.events], sorted(map(_failure, r.violations))
+    return trim(r.tape), trim(r.order), [norm(e) for e in r.events], sorted(map(_failure, r.violations))
+
+
+def replay(scenario: ModuleType, cmd: list[str], r: Result, parallel: bool = False) -> Result:
+    return run(scenario, cmd, Choices(tape=trim(r.tape), order=trim(r.order)), parallel)
+
+
+@dataclass
+class Finding:
+    first: Result
+    shrunk: Result
+    deterministic: bool
+
+
+@dataclass
+class Survey:
+    """Seeded runs; one shrunk finding per violated contract."""
+    runs: int
+    contracts: list[str]
+    coverage: Counter = field(default_factory=Counter)
+    findings: dict[str, Finding] = field(default_factory=dict)
+    overlap: bool = False
+    clean: int = 0  # runs with no fault injected (what completes_without_faults needs)
+
+
+def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3,
+           budget: int = 200, stop: bool = False) -> Survey:
+    """Run seeds and shrink the first failure of each contract. `stop`: stop at the first failure.
+    Once a run shows concurrent requests, all later runs (and shrinking) use the wide window."""
+    out = Survey(runs=0, contracts=[c.__name__ for c in scenario.CONTRACTS])
+    first: dict[str, Result] = {}
+    for s in range(seed, seed + runs):
+        r = run(scenario, cmd, Choices(seed=s, p=p), out.overlap)
+        out.runs += 1
+        out.overlap |= r.overlap
+        faults = [f"{e['point']}:{e['fault']}" for e in r.events if e["kind"] == "fault"]
+        out.coverage.update(faults)
+        out.clean += not faults
+        for v in r.violations:
+            first.setdefault(v["contract"], r)
+        if stop and first:
+            first = dict([next(iter(first.items()))])
+            break
+    for name, r in first.items():
+        shrunk = shrink(scenario, cmd, r, budget, contract=name, parallel=out.overlap)
+        again = replay(scenario, cmd, shrunk, out.overlap)
+        out.findings[name] = Finding(r, shrunk, signature(again) == signature(shrunk))
+    return out
 
 
 @dataclass
@@ -470,55 +531,14 @@ class Report:
 
 
 def explore(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3) -> Report:
-    """Run seeds until a contract fails; shrink the first failure and check it replays identically."""
-    report = Report(runs=0)
-    for s in range(seed, seed + runs):
-        r = run(scenario, cmd, Choices(seed=s, p=p))
-        report.runs += 1
-        report.overlap |= r.overlap
-        report.coverage.update(f"{e['point']}:{e['fault']}" for e in r.events if e["kind"] == "fault")
-        if r.violations:
-            report.failure = r
-            report.shrunk = shrink(scenario, cmd, r)
-            again = run(scenario, cmd, Choices(tape=trim(report.shrunk.tape)))
-            report.deterministic = signature(again) == signature(report.shrunk)
-            break
-    return report
+    """Run seeds until a contract fails; shrink that failure and check it replays identically."""
+    s = survey(scenario, cmd, runs, seed, p, stop=True)
+    f = next(iter(s.findings.values()), None)
+    return Report(s.runs, s.coverage, f and f.first, f and f.shrunk, f and f.deterministic, s.overlap)
 
 
-@dataclass
-class Finding:
-    first: Result
-    shrunk: Result
-    deterministic: bool
-
-
-@dataclass
-class Survey:
-    """All seeds run (no early stop); one shrunk finding per violated contract."""
-    runs: int
-    contracts: list[str]
-    coverage: Counter = field(default_factory=Counter)
-    findings: dict[str, Finding] = field(default_factory=dict)
-    overlap: bool = False
-    clean: int = 0  # runs with no fault injected (what completes_without_faults needs)
-
-
-def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3,
-           budget: int = 200) -> Survey:
-    out = Survey(runs=0, contracts=[c.__name__ for c in scenario.CONTRACTS])
-    first: dict[str, Result] = {}
-    for s in range(seed, seed + runs):
-        r = run(scenario, cmd, Choices(seed=s, p=p))
-        out.runs += 1
-        out.overlap |= r.overlap
-        faults = [f"{e['point']}:{e['fault']}" for e in r.events if e["kind"] == "fault"]
-        out.coverage.update(faults)
-        out.clean += not faults
-        for v in r.violations:
-            first.setdefault(v["contract"], r)
-    for name, r in first.items():
-        shrunk = shrink(scenario, cmd, r, budget, contract=name)
-        again = run(scenario, cmd, Choices(tape=trim(shrunk.tape)))
-        out.findings[name] = Finding(r, shrunk, signature(again) == signature(shrunk))
-    return out
+def repro(scenario: ModuleType, cmd: list[str], r: Result, parallel: bool) -> dict:
+    """A replayable record of a run (`harness-tester replay`)."""
+    return {"scenario": scenario.spec, "harness": cmd, "window": ARRIVAL_WINDOW, "parallel": parallel,
+            "tape": trim(r.tape), "order": trim(r.order), "violations": r.violations, "events": r.events,
+            "stderr": r.stderr}

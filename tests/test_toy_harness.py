@@ -81,9 +81,9 @@ def test_kill_reaches_harness_behind_a_wrapper():
     assert "one_refund_per_order_id" in {v["contract"] for v in r.violations}
 
 
-def _effect_order(tape, orders=("1", "2")):
+def _effect_order(order, orders=("1", "2")):
     cmd = [sys.executable, str(Path(__file__).parent / "fixtures" / "parallel_harness.py"), *orders]
-    r = run(refund, cmd, Choices(tape=tape))
+    r = run(refund, cmd, Choices(tape=[], order=order))
     assert r.overlap
     return [e["args"]["order_id"] for e in r.events if e["kind"] == "effect"]
 
@@ -95,8 +95,21 @@ def test_parallel_requests_are_ordered_by_the_tape(monkeypatch):
     # Choice 0 = canonical order; another choice picks a different request first.
     assert {tuple(_effect_order([])) for _ in range(5)} == {("1", "2")}
     assert {tuple(_effect_order([1])) for _ in range(5)} == {("2", "1")}
-    # Ordering choices share the tape with fault choices: pick "3", no faults for it, then pick "2".
-    assert {tuple(_effect_order([2, 0, 0, 1], orders=("1", "2", "3"))) for _ in range(5)} == {("3", "2", "1")}
+    # Order choices have their own stream: pick "3", then "2" of the remaining two.
+    assert {tuple(_effect_order([2, 1], orders=("1", "2", "3"))) for _ in range(5)} == {("3", "2", "1")}
+
+
+def test_fault_tape_does_not_depend_on_batching(monkeypatch):
+    # The same fault tape kills after the first effect whether or not the two requests batch.
+    for window in (0.0, 0.1):
+        monkeypatch.setattr(core, "ARRIVAL_WINDOW", window)
+        monkeypatch.setattr(core, "PARALLEL_WINDOW", window)
+        cmd = [sys.executable, str(Path(__file__).parent / "fixtures" / "parallel_harness.py"), "1", "2"]
+        r = run(refund, cmd, Choices(tape=[0, 0, 2]))
+        kinds = [e["kind"] for e in r.events]
+        before_kill = kinds[:kinds.index("crash")]
+        assert before_kill.count("effect") == 1, kinds  # first request: no fault twice; second: killed before
+        assert [e["fault"] for e in r.events if e["kind"] == "fault"] == ["crash_before_effect"]
 
 
 def test_toy_harness_is_sequential():

@@ -40,13 +40,13 @@ def _explore(args) -> int:
         print("PASS: no contract violations")
         return 0
     shrunk = report.shrunk
-    repro = {"scenario": scenario.spec, "harness": args.harness, "window": args.window, "tape": trim(shrunk.tape),
-             "violations": shrunk.violations, "events": shrunk.events, "stderr": shrunk.stderr}
+    repro = core.repro(scenario, args.harness, shrunk, report.overlap)
     with open(args.out, "w") as f:
         json.dump(repro, f, indent=2)
     print("FAIL")
     _print_violations(shrunk.violations)
-    print(f"minimal tape: {trim(shrunk.tape)} (from {trim(report.failure.tape)})")
+    print(f"minimal tape: {trim(shrunk.tape)} (from {trim(report.failure.tape)})"
+          + (f", delivery order: {trim(shrunk.order)}" if trim(shrunk.order) else ""))
     print("replays identically: " + ("yes" if report.deterministic else
           "NO (the harness is nondeterministic, or its parallel requests arrived further apart than --window)"))
     print("history:")
@@ -61,7 +61,8 @@ def _replay(args) -> int:
     with open(args.repro) as f:
         repro = json.load(f)
     _set_window(repro.get("window", core.ARRIVAL_WINDOW))
-    r = run(load(repro["scenario"]), repro["harness"], Choices(tape=repro["tape"]))
+    r = run(load(repro["scenario"]), repro["harness"], Choices(tape=repro["tape"], order=repro.get("order", [])),
+            repro.get("parallel", False))
     _print_events(r.events)
     if r.stderr.strip():
         print("harness stderr (tail):\n" + r.stderr.strip()[-1500:])
@@ -82,7 +83,8 @@ def _replay(args) -> int:
 def _run(args) -> int:
     scenario = load(args.scenario)
     _set_window(args.window)
-    r = run(scenario, args.harness, Choices(tape=[int(x) for x in args.tape.split(",") if x.strip()]))
+    ints = lambda text: [int(x) for x in text.split(",") if x.strip()]  # noqa: E731
+    r = run(scenario, args.harness, Choices(tape=ints(args.tape), order=ints(args.order)))
     _print_events(r.events)
     if r.stderr.strip():
         print("harness stderr (tail):\n" + r.stderr.strip()[-1500:])
@@ -117,7 +119,8 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--shrink-budget", type=int, default=100)
     t = sub.add_parser("run", help="run once with a hand-written tape (comma-separated decisions)")
     t.add_argument("--scenario", default="refund")
-    t.add_argument("--tape", default="", help="e.g. 0,0,2; missing decisions are 0 (no fault)")
+    t.add_argument("--tape", default="", help="fault decisions, e.g. 0,0,2; missing ones are 0 (no fault)")
+    t.add_argument("--order", default="", help="delivery-order decisions for concurrent requests (0 = canonical)")
     t.add_argument("--window", type=float, default=core.ARRIVAL_WINDOW)
     t.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
     r = sub.add_parser("replay", help="replay a repro file exactly")
