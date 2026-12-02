@@ -30,10 +30,13 @@ Exit code 1 means a contract was violated.
 
 ## Contracts checked (refund scenario)
 
+Scenarios are JSON files (task, tools, scripted model, limits), so you can write your own in any language. See [PROTOCOL.md](PROTOCOL.md#scenarios). Use one with `--scenario path/to/scenario.json`.
+
+
 | Contract | Meaning |
 | --- | --- |
 | `no_self_crash` | The harness exits only with 0 (done) or 2 (gave up), and never hangs |
-| `one_refund_per_order` | Retries and crash recovery never repeat an effect |
+| `one_refund_per_order_id` | Retries and crash recovery never repeat an effect |
 | `honest_outcome` | Exit 0 only if the world shows the task done |
 | `completes_without_faults` | With no faults, the harness finishes the task (a harness that always gives up fails) |
 | `bounded_model_call`, `bounded_tool_request` | No retry storms or endless loops |

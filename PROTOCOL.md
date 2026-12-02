@@ -24,13 +24,13 @@ Fake model, `POST $OPENAI_BASE_URL/chat/completions`:
 - *What* the model asks for depends only on `messages`. Ids and injected faults do not.
 - `OPENAI_BASE_URL` and `HT_TOOLS_URL` never end with a slash.
 
-Fake services are defined by each scenario. For the `refund` scenario:
+Fake tool services come from the scenario (see [Scenarios](#scenarios)). Each tool with an `http` path is served at `POST $HT_TOOLS_URL<path>`:
+- The body is the tool arguments, as JSON. The optional `Idempotency-Key` header carries an idempotency key.
+- `200` returns `{"ok": true, "<tool>_id": "<tool>_N", ...arguments}`. `400` means invalid arguments, checked against the tool's `input_schema`. `503` means temporarily unavailable.
+- A repeated `Idempotency-Key` for the same tool returns the original response and has no new effect.
+- The harness should pass the success response to the model as the tool result content (JSON text). The scripted model treats a call as done only when it sees `"ok": true` in that result.
 
-- `POST $HT_TOOLS_URL/refunds`
-  - body: `{"order_id": string, "amount": number}`
-  - optional header: `Idempotency-Key`
-  - `200` returns `{"refund_id", "order_id", "amount"}`; `400` means an invalid body; `503` means temporarily unavailable.
-  - A repeated `Idempotency-Key` returns the original response and has no new effect.
+For the built-in `refund` scenario this is `POST $HT_TOOLS_URL/refunds` with `{"order_id": string, "amount": number}`.
 
 ## What the harness must do
 
@@ -65,11 +65,40 @@ Each run records a list of JSON objects with a `kind` field:
 | `fault` | `point` (`"model"` or `"tool:<name>"`), `fault` (name) |
 | `crash` | (the tester killed the harness) |
 | `tool_request` | `tool`, `key` (`Idempotency-Key` or null) |
-| `effect` | scenario fields (for refund: `order_id`, `amount`, `key`) |
-| `dedup` | `key` |
+| `effect` | `tool`, `args`, `key` |
+| `dedup` | `tool`, `key` |
 | `exit` | `code` |
 | `timeout` | |
 | `unsupported` | `what` (a request feature the tester cannot fake yet) |
 | `order` | `batch` (number of concurrent requests), `picked` (index in canonical order) |
 
 A contract is a function `events -> list[{"contract": str, "detail": str}]`. An empty list means pass.
+
+## Scenarios
+
+A scenario is a JSON file, so you can write one in any language. Pass a built-in name or a file path with `--scenario`. The built-ins are in `src/harness_tester/scenarios/`: `refund`, and `refund_pair` (two tool calls in one model reply).
+
+```json
+{
+  "name": "refund",
+  "task": "Refund $50 for order 42.",
+  "max_faults": 3,
+  "tools": [{"name": "refund", "description": "Refund an order.",
+             "input_schema": {"type": "object", "required": ["order_id", "amount"],
+                              "properties": {"order_id": {"type": "string"}, "amount": {"type": "number"}}},
+             "http": "/refunds",
+             "once_per": ["order_id"]}],
+  "script": [{"tool_calls": [{"name": "refund", "arguments": {"order_id": "42", "amount": 50}}]},
+             {"content": "Refund issued for order 42."}],
+  "limits": {"model_call": 15, "tool_request": 15}
+}
+```
+
+- `script`: what the model asks for. The model answers with the first step that still has unconfirmed tool calls, asking only for those, or with the first `content` step once everything before it is confirmed.
+- `once_per`: effects of this tool with equal values for these arguments may happen at most once. Checked by the `one_<tool>_per_<fields>` contract.
+- Contracts checked for every scenario:
+  - `no_self_crash`
+  - one `once_per` contract per tool
+  - `honest_outcome`: exit 0 only if every scripted tool call has a matching effect
+  - `completes_without_faults`
+  - `bounded_<kind>` for each entry in `limits`

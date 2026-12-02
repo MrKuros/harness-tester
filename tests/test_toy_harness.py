@@ -11,8 +11,10 @@ from pathlib import Path
 import pytest
 
 from harness_tester import Choices, explore, run
-from harness_tester import core, refund
+from harness_tester import core, load
 from harness_tester.core import signature, trim
+
+refund = load("refund")
 
 TOY = Path(__file__).resolve().parent.parent / "examples" / "toy_harness"
 PYTHON = [sys.executable, str(TOY / "harness.py")]
@@ -33,9 +35,9 @@ def test_correct_harness_passes_and_dangerous_states_are_reached(cmd):
 
 
 BUG_ZOO = {
-    "no_idempotency": "one_refund_per_order",
-    "key_at_exec": "one_refund_per_order",
-    "save_late": "one_refund_per_order",
+    "no_idempotency": "one_refund_per_order_id",
+    "key_at_exec": "one_refund_per_order_id",
+    "save_late": "one_refund_per_order_id",
     "no_arg_validation": "no_self_crash",
     "exit0_on_giveup": "honest_outcome",
 }
@@ -76,14 +78,14 @@ def test_kill_reaches_harness_behind_a_wrapper():
     r = run(refund, ["sh", "-c", f"{inner}; exit $?"], Choices(tape=[0, 0, 2]))
     kinds = [e["kind"] for e in r.events]
     assert kinds[kinds.index("crash") + 1] == "start", kinds  # nothing ran between kill and restart
-    assert "one_refund_per_order" in {v["contract"] for v in r.violations}
+    assert "one_refund_per_order_id" in {v["contract"] for v in r.violations}
 
 
 def _effect_order(tape, orders=("1", "2")):
     cmd = [sys.executable, str(Path(__file__).parent / "fixtures" / "parallel_harness.py"), *orders]
     r = run(refund, cmd, Choices(tape=tape))
     assert r.overlap
-    return [e["order_id"] for e in r.events if e["kind"] == "effect"]
+    return [e["args"]["order_id"] for e in r.events if e["kind"] == "effect"]
 
 
 def test_parallel_requests_are_ordered_by_the_tape(monkeypatch):

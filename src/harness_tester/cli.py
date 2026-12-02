@@ -6,10 +6,9 @@ import argparse
 import json
 import sys
 
-from harness_tester import core, refund
+from harness_tester import core
 from harness_tester.core import Choices, explore, run, trim
-
-SCENARIOS = {"refund": refund}
+from harness_tester.scenario import builtin_names, load
 
 
 def _print_violations(violations: list[dict]) -> None:
@@ -24,7 +23,7 @@ def _print_events(events: list[dict]) -> None:
 
 
 def _explore(args) -> int:
-    scenario = SCENARIOS[args.scenario]
+    scenario = load(args.scenario)
     core.ARRIVAL_WINDOW, core.PARALLEL_WINDOW = args.window, max(4 * args.window, core.PARALLEL_WINDOW)
     report = explore(scenario, args.harness, runs=args.runs, seed=args.seed, p=args.p)
     print(f"runs: {report.runs}   faults injected:")
@@ -37,7 +36,7 @@ def _explore(args) -> int:
         print("PASS: no contract violations")
         return 0
     shrunk = report.shrunk
-    repro = {"scenario": args.scenario, "harness": args.harness, "tape": trim(shrunk.tape),
+    repro = {"scenario": scenario.spec, "harness": args.harness, "tape": trim(shrunk.tape),
              "violations": shrunk.violations, "events": shrunk.events, "stderr": shrunk.stderr}
     with open(args.out, "w") as f:
         json.dump(repro, f, indent=2)
@@ -54,7 +53,7 @@ def _explore(args) -> int:
 def _replay(args) -> int:
     with open(args.repro) as f:
         repro = json.load(f)
-    r = run(SCENARIOS[repro["scenario"]], repro["harness"], Choices(tape=repro["tape"]))
+    r = run(load(repro["scenario"]), repro["harness"], Choices(tape=repro["tape"]))
     _print_events(r.events)
     if r.stderr.strip():
         print("harness stderr (tail):\n" + r.stderr.strip()[-1500:])
@@ -76,7 +75,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="harness-tester", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     e = sub.add_parser("explore", help="run many seeded fault schedules against a harness")
-    e.add_argument("--scenario", default="refund", choices=sorted(SCENARIOS))
+    e.add_argument("--scenario", default="refund",
+                   help=f"built-in scenario ({', '.join(builtin_names())}) or path to a scenario JSON file")
     e.add_argument("--runs", type=int, default=100)
     e.add_argument("--seed", type=int, default=0)
     e.add_argument("--p", type=float, default=0.3, help="fault probability per decision")
