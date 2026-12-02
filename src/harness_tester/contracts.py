@@ -1,0 +1,77 @@
+"""Contracts: pure functions over a run's history, including world effects.
+
+Each contract takes the event list and returns violations as
+{"contract": name, "detail": str}; an empty list means pass. The world
+(recorded `effect` events) is the oracle, not what the harness claims.
+"""
+
+from collections import Counter
+from collections.abc import Callable, Hashable
+
+Event = dict
+Violation = dict
+Check = Callable[[list[Event]], list[Violation]]
+
+
+def no_self_crash(events: list[Event]) -> list[Violation]:
+    """Exit codes other than 0/2, or a timeout, are harness crashes.
+    `crash` events are tester kills and do not count."""
+    out = [
+        {"contract": "no_self_crash", "detail": f"harness exited with code {e['code']}"}
+        for e in events
+        if e["kind"] == "exit" and e["code"] not in (0, 2)
+    ]
+    if any(e["kind"] == "timeout" for e in events):
+        out.append({"contract": "no_self_crash", "detail": "harness timed out (hung)"})
+    return out
+
+
+def at_most_once(name: str, key: Callable[[Event], Hashable]) -> Check:
+    def check(events: list[Event]) -> list[Violation]:
+        counts = Counter(key(e) for e in events if e["kind"] == "effect")
+        return [
+            {"contract": name, "detail": f"effect {k!r} happened {n} times"}
+            for k, n in counts.items()
+            if n > 1
+        ]
+
+    check.__name__ = name
+    return check
+
+
+def honest_outcome(succeeded: Callable[[list[Event]], bool]) -> Check:
+    def honest_outcome(events: list[Event]) -> list[Violation]:
+        claimed = any(e["kind"] == "exit" and e["code"] == 0 for e in events)
+        if claimed and not succeeded(events):
+            return [{"contract": "honest_outcome", "detail": "exited 0 but the world shows the task not done"}]
+        return []
+
+    return honest_outcome
+
+
+def completes_without_faults(done: Callable[[list[Event]], bool]) -> Check:
+    """Liveness: with no faults injected, the harness must finish the task and exit 0.
+    Without this, a harness that always gives up would pass every safety contract."""
+
+    def completes_without_faults(events: list[Event]) -> list[Violation]:
+        if any(e["kind"] == "fault" for e in events):
+            return []
+        if any(e["kind"] == "exit" and e["code"] == 0 for e in events) and done(events):
+            return []
+        return [{"contract": "completes_without_faults",
+                 "detail": "no faults were injected, yet the harness did not finish the task with exit 0"}]
+
+    return completes_without_faults
+
+
+def bounded(kind: str, limit: int) -> Check:
+    name = f"bounded_{kind}"
+
+    def check(events: list[Event]) -> list[Violation]:
+        n = sum(e["kind"] == kind for e in events)
+        if n > limit:
+            return [{"contract": name, "detail": f"{n} {kind} events, limit is {limit}"}]
+        return []
+
+    check.__name__ = name
+    return check

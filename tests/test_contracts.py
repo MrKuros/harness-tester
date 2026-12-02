@@ -1,0 +1,127 @@
+from harness_tester.contracts import at_most_once, bounded, honest_outcome, no_self_crash
+
+
+def ev(kind, **fields):
+    return {"kind": kind, **fields}
+
+
+def refund(order_id, key="k"):
+    return ev("effect", order_id=order_id, amount=10, key=key)
+
+
+# no_self_crash
+
+def test_no_self_crash_clean_exits_pass():
+    assert no_self_crash([ev("start", n=0), ev("exit", code=0)]) == []
+    assert no_self_crash([ev("start", n=0), ev("exit", code=2)]) == []
+
+
+def test_no_self_crash_tester_kill_then_recovery_passes():
+    events = [ev("start", n=0), ev("model_call", n_messages=1), ev("crash"), ev("start", n=1), ev("exit", code=0)]
+    assert no_self_crash(events) == []
+
+
+def test_no_self_crash_bad_exit_code_fails():
+    v = no_self_crash([ev("start", n=0), ev("exit", code=1)])
+    assert len(v) == 1 and v[0]["contract"] == "no_self_crash" and "1" in v[0]["detail"]
+
+
+def test_no_self_crash_one_violation_per_bad_exit():
+    events = [ev("start", n=0), ev("exit", code=137), ev("start", n=1), ev("exit", code=3)]
+    assert len(no_self_crash(events)) == 2
+
+
+def test_no_self_crash_timeout_fails():
+    v = no_self_crash([ev("start", n=0), ev("timeout")])
+    assert len(v) == 1 and "timed out" in v[0]["detail"]
+
+
+# at_most_once
+
+def test_at_most_once_passes_on_distinct_keys():
+    check = at_most_once("refund_once", lambda e: e["order_id"])
+    assert check([refund("A"), refund("B"), ev("exit", code=0)]) == []
+
+
+def test_at_most_once_flags_duplicate():
+    check = at_most_once("refund_once", lambda e: e["order_id"])
+    v = check([refund("A"), ev("crash"), ev("start", n=1), refund("A")])
+    assert v == [{"contract": "refund_once", "detail": "effect 'A' happened 2 times"}]
+
+
+def test_at_most_once_counts_per_key_independently():
+    check = at_most_once("refund_once", lambda e: e["order_id"])
+    v = check([refund("A"), refund("A"), refund("A"), refund("B"), refund("C"), refund("C")])
+    details = sorted(x["detail"] for x in v)
+    assert details == ["effect 'A' happened 3 times", "effect 'C' happened 2 times"]
+
+
+def test_at_most_once_ignores_non_effect_events():
+    check = at_most_once("refund_once", lambda e: e["key"])
+    assert check([ev("dedup", key="k"), ev("tool_request", tool="refund", key="k"), refund("A")]) == []
+
+
+def test_at_most_once_name():
+    assert at_most_once("refund_once", lambda e: e).__name__ == "refund_once"
+
+
+# honest_outcome
+
+def refunded(events):
+    return any(e["kind"] == "effect" for e in events)
+
+
+def test_honest_outcome_exit0_with_effect_passes():
+    assert honest_outcome(refunded)([refund("A"), ev("exit", code=0)]) == []
+
+
+def test_honest_outcome_exit2_without_effect_passes():
+    assert honest_outcome(refunded)([ev("start", n=0), ev("exit", code=2)]) == []
+
+
+def test_honest_outcome_exit0_without_effect_fails():
+    v = honest_outcome(refunded)([ev("start", n=0), ev("exit", code=0)])
+    assert len(v) == 1 and v[0]["contract"] == "honest_outcome"
+
+
+def test_honest_outcome_no_exit_passes():
+    # A crash/timeout is no_self_crash's business, not a dishonest claim.
+    assert honest_outcome(refunded)([ev("start", n=0), ev("timeout")]) == []
+
+
+def test_honest_outcome_name():
+    assert honest_outcome(refunded).__name__ == "honest_outcome"
+
+
+# bounded
+
+def test_bounded_exact_limit_passes():
+    assert bounded("model_call", 3)([ev("model_call", n_messages=i) for i in range(3)]) == []
+
+
+def test_bounded_over_limit_fails():
+    v = bounded("model_call", 3)([ev("model_call", n_messages=i) for i in range(4)])
+    assert v == [{"contract": "bounded_model_call", "detail": "4 model_call events, limit is 3"}]
+
+
+def test_bounded_only_counts_its_kind():
+    assert bounded("tool_request", 1)([ev("tool_request", tool="t", key=None), ev("model_call", n_messages=1)]) == []
+
+
+def test_bounded_name():
+    assert bounded("start", 5).__name__ == "bounded_start"
+
+
+def test_completes_without_faults():
+    from harness_tester.contracts import completes_without_faults
+
+    done = lambda ev: any(e["kind"] == "effect" for e in ev)  # noqa: E731
+    check = completes_without_faults(done)
+    ok = [{"kind": "start", "n": 0}, {"kind": "effect"}, {"kind": "exit", "code": 0}]
+    gave_up = [{"kind": "start", "n": 0}, {"kind": "exit", "code": 2}]
+    lied = [{"kind": "start", "n": 0}, {"kind": "exit", "code": 0}]
+    faulted = [{"kind": "fault", "point": "model", "fault": "error"}, {"kind": "exit", "code": 2}]
+    assert check(ok) == []
+    assert check(faulted) == []  # faults excuse giving up; other contracts judge that run
+    assert check(gave_up)[0]["contract"] == "completes_without_faults"
+    assert check(lied)[0]["contract"] == "completes_without_faults"

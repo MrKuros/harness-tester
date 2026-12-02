@@ -1,0 +1,97 @@
+"""Command line: explore a harness for contract violations, or replay a repro file."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from harness_tester import refund
+from harness_tester.core import Choices, explore, run, trim
+
+SCENARIOS = {"refund": refund}
+
+
+def _print_violations(violations: list[dict]) -> None:
+    for v in violations:
+        print(f"  ✗ {v['contract']}: {v['detail']}")
+
+
+def _print_events(events: list[dict]) -> None:
+    for e in events:
+        fields = " ".join(f"{k}={json.dumps(v)}" for k, v in e.items() if k != "kind")
+        print(f"  {e['kind']:<12} {fields}")
+
+
+def _explore(args) -> int:
+    scenario = SCENARIOS[args.scenario]
+    report = explore(scenario, args.harness, runs=args.runs, seed=args.seed, p=args.p)
+    print(f"runs: {report.runs}   faults injected:")
+    for name, count in sorted(report.coverage.items()):
+        print(f"  {name:<32} {count}")
+    if report.overlap:
+        print("WARNING: the harness sent overlapping requests. Black-box replay is only exact for\n"
+              "harnesses that make one request at a time; results may not reproduce.")
+    if report.failure is None:
+        print("PASS: no contract violations")
+        return 0
+    shrunk = report.shrunk
+    repro = {"scenario": args.scenario, "harness": args.harness, "tape": trim(shrunk.tape),
+             "violations": shrunk.violations, "events": shrunk.events, "stderr": shrunk.stderr}
+    with open(args.out, "w") as f:
+        json.dump(repro, f, indent=2)
+    print("FAIL")
+    _print_violations(shrunk.violations)
+    print(f"minimal tape: {trim(shrunk.tape)} (from {trim(report.failure.tape)})")
+    print(f"replays identically: {'yes' if report.deterministic else 'NO, the harness is nondeterministic'}")
+    print("history:")
+    _print_events(shrunk.events)
+    print(f"repro written to {args.out}; rerun with: harness-tester replay {args.out}")
+    return 1
+
+
+def _replay(args) -> int:
+    with open(args.repro) as f:
+        repro = json.load(f)
+    r = run(SCENARIOS[repro["scenario"]], repro["harness"], Choices(tape=repro["tape"]))
+    _print_events(r.events)
+    if r.stderr.strip():
+        print("harness stderr (tail):\n" + r.stderr.strip()[-1500:])
+    expected = {(v["contract"], v["detail"]) for v in repro["violations"]}
+    got = {(v["contract"], v["detail"]) for v in r.violations}
+    if expected <= got:
+        print("REPRODUCED")
+        _print_violations(r.violations)
+        return 1
+    if got:
+        print("DIFFERENT FAILURE (the recorded one did not reproduce)")
+        _print_violations(r.violations)
+        return 1
+    print("PASS: the recorded failure no longer reproduces")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="harness-tester", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    e = sub.add_parser("explore", help="run many seeded fault schedules against a harness")
+    e.add_argument("--scenario", default="refund", choices=sorted(SCENARIOS))
+    e.add_argument("--runs", type=int, default=100)
+    e.add_argument("--seed", type=int, default=0)
+    e.add_argument("--p", type=float, default=0.3, help="fault probability per decision")
+    e.add_argument("--out", default="repro.json")
+    e.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
+    r = sub.add_parser("replay", help="replay a repro file exactly")
+    r.add_argument("repro")
+    args = parser.parse_args(argv)
+    if args.command == "explore":
+        if args.harness[:1] == ["--"]:
+            args.harness = args.harness[1:]
+        if not args.harness:
+            parser.error("give the harness command after --, e.g. -- python my_harness.py")
+        return _explore(args)
+    return _replay(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

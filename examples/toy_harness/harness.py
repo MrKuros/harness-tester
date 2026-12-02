@@ -1,0 +1,106 @@
+"""Toy agent harness: a test target for harness_tester in black-box mode (see PROTOCOL.md).
+
+A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) turns on real bug classes:
+  no_idempotency     no Idempotency-Key header: lost ack + retry duplicates the refund
+  key_at_exec        key is a fresh uuid4 per execution: crash after the effect + restart duplicates it
+  save_late          model reply is not persisted before its tools run: a crash after the effect
+                     loses the call, the model is asked again and the refund runs twice
+  no_arg_validation  json.loads(arguments) unguarded: malformed arguments crash the process (exit 1)
+  exit0_on_giveup    exit 0 instead of 2 when giving up (claims success after failing)
+"""
+import http.client
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+BUGS = set(filter(None, os.environ.get("TOY_BUGS", "").split(",")))
+STATE = Path(os.environ["HT_WORKDIR"]) / "state.json"
+TOOLS = [{"type": "function", "function": {
+    "name": "refund", "description": "Refund an order.",
+    "parameters": {"type": "object", "required": ["order_id", "amount"],
+                   "properties": {"order_id": {"type": "string"}, "amount": {"type": "number"}}}}}]
+
+
+def give_up(reason):
+    print(f"giving up: {reason}", file=sys.stderr)
+    sys.exit(0 if "exit0_on_giveup" in BUGS else 2)
+
+
+def post(url, body, headers):
+    """POST JSON with 2 attempts; retry transport errors and 5xx. Returns (status, text)."""
+    for _ in range(2):
+        req = urllib.request.Request(url, json.dumps(body).encode(),
+                                     {"Content-Type": "application/json", **headers})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            if e.code < 500:
+                return e.code, e.read().decode()
+            err = f"HTTP {e.code}"
+        except (OSError, http.client.HTTPException) as e:  # URLError, RemoteDisconnected, resets
+            err = repr(e)
+    give_up(f"{url}: {err}")
+
+
+def save(messages):
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"messages": messages}))
+    os.replace(tmp, STATE)  # ponytail: no fsync, SIGKILL keeps the page cache; add it for power loss
+
+
+def run_tool(call):
+    if call["function"]["name"] != "refund":
+        return "error: unknown tool"
+    raw = call["function"]["arguments"]
+    if "no_arg_validation" in BUGS:
+        args = json.loads(raw)
+    else:
+        try:
+            args = json.loads(raw)
+        except ValueError:
+            return "error: arguments are not valid JSON"
+    headers = {}
+    if "key_at_exec" in BUGS:
+        headers["Idempotency-Key"] = str(uuid.uuid4())
+    elif "no_idempotency" not in BUGS:
+        headers["Idempotency-Key"] = call["id"]  # stable: the call was persisted before execution
+    status, text = post(f"{os.environ['HT_TOOLS_URL']}/refunds", args, headers)
+    return text if status == 200 else f"error: {status}"
+
+
+def main():
+    if STATE.exists():
+        messages = json.loads(STATE.read_text())["messages"]
+    else:
+        messages = [{"role": "user", "content": os.environ["HT_TASK"]}]
+    for _ in range(10):
+        last = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
+        calls = (messages[last].get("tool_calls") or []) if last is not None else []
+        done = {m.get("tool_call_id") for m in messages[last or 0:]}
+        pending = [c for c in calls if c["id"] not in done]
+        if pending:
+            for call in pending:
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": run_tool(call)})
+                save(messages)
+        elif messages[-1]["role"] == "assistant":
+            print(messages[-1].get("content") or "")
+            sys.exit(0)
+        else:
+            status, text = post(f"{os.environ['OPENAI_BASE_URL']}/chat/completions",
+                                {"model": "sim", "messages": messages, "tools": TOOLS},
+                                {"Authorization": f"Bearer {os.environ.get('OPENAI_API_KEY', '')}"})
+            if status != 200:
+                give_up(f"model returned {status}")
+            messages.append(json.loads(text)["choices"][0]["message"])
+            if "save_late" not in BUGS:
+                save(messages)  # write-ahead: persist the call before running it
+    give_up("too many iterations")
+
+
+if __name__ == "__main__":
+    main()
