@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 NAME = "openai_chat"
 
 
@@ -49,3 +51,30 @@ def render(content: str | None, tool_calls: list[dict], model: str) -> dict:
                      "finish_reason": "tool_calls" if tool_calls else "stop"}],
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
     }
+
+
+def _split(s: str, n: int = 3) -> list[str]:
+    """`s` in up to `n` non-empty fragments, so a cut stream can end mid-string."""
+    step = max(1, -(-len(s) // n))
+    return [s[i:i + step] for i in range(0, len(s), step)]
+
+
+def render_stream(content: str | None, tool_calls: list[dict], model: str) -> list[bytes]:
+    def chunk(delta, finish=None, **extra):
+        c = {"id": "chatcmpl-sim", "object": "chat.completion.chunk", "created": 0, "model": model,
+             "system_fingerprint": None,
+             "choices": [{"index": 0, "delta": delta, "logprobs": None, "finish_reason": finish}], **extra}
+        return b"data: " + json.dumps(c).encode() + b"\n\n"
+
+    out = [chunk({"role": "assistant", "content": "" if content else None, "refusal": None})]
+    out += [chunk({"content": part}) for part in _split(content or "")]
+    for i, c in enumerate(tool_calls):
+        out.append(chunk({"tool_calls": [{"index": i, "id": c["id"], "type": "function",
+                                          "function": {"name": c["name"], "arguments": ""}}]}))
+        out += [chunk({"tool_calls": [{"index": i, "function": {"arguments": part}}]})
+                for part in _split(c["arguments"])]
+    # ponytail: usage rides on the final chunk. Real servers send it in an extra `choices: []` chunk,
+    # and only for stream_options.include_usage, which render_stream cannot see.
+    out.append(chunk({}, "tool_calls" if tool_calls else "stop",
+                     usage={"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}))
+    return out + [b"data: [DONE]\n\n"]

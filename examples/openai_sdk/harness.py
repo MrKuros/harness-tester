@@ -19,6 +19,8 @@ from pathlib import Path
 import openai
 
 STATE = Path(os.environ["HT_WORKDIR"]) / "state.json"
+API = os.environ.get("OAI_API", "chat")  # chat | responses
+STREAM = os.environ.get("OAI_STREAM") == "1"
 TOOLS = [{"type": "function", "function": {
     "name": "refund", "description": "Refund an order.",
     "parameters": {"type": "object", "required": ["order_id", "amount"],
@@ -63,6 +65,54 @@ def run_tool(call):
     return refund(args, call["id"])  # stable key: the call was persisted before execution
 
 
+def chat_stream(client, messages):
+    """create(stream=True), deltas accumulated by hand (the SDK's .stream() helper wants strict tools)."""
+    msg, calls = {"role": "assistant", "content": None}, {}
+    for chunk in client.chat.completions.create(model="sim", messages=messages, tools=TOOLS, stream=True):
+        delta = chunk.choices[0].delta if chunk.choices else None
+        if delta and delta.content:
+            msg["content"] = (msg["content"] or "") + delta.content
+        for d in (delta and delta.tool_calls) or []:
+            c = calls.setdefault(d.index, {"id": d.id, "type": "function", "function": {"name": "", "arguments": ""}})
+            c["function"]["name"] += d.function.name or ""
+            c["function"]["arguments"] += d.function.arguments or ""
+    if calls:
+        msg["tool_calls"] = [calls[i] for i in sorted(calls)]
+    return msg
+
+
+def responses(client, messages):
+    """Responses API. State stays in chat shape; it is converted to input items per call."""
+    items = []
+    for m in messages:
+        if m["role"] == "tool":
+            items.append({"type": "function_call_output", "call_id": m["tool_call_id"], "output": m["content"]})
+            continue
+        if m.get("content"):
+            items.append({"role": m["role"], "content": m["content"]})
+        items += [{"type": "function_call", "call_id": c["id"], "name": c["function"]["name"],
+                   "arguments": c["function"]["arguments"]} for c in m.get("tool_calls") or []]
+    kw = {"model": "sim", "input": items, "tools": [{"type": "function", **t["function"]} for t in TOOLS]}
+    if STREAM:
+        with client.responses.stream(**kw) as s:
+            r = s.get_final_response()
+    else:
+        r = client.responses.create(**kw)
+    msg = {"role": "assistant", "content": r.output_text or None}
+    calls = [{"id": o.call_id, "type": "function", "function": {"name": o.name, "arguments": o.arguments}}
+             for o in r.output if o.type == "function_call"]
+    return {**msg, "tool_calls": calls} if calls else msg
+
+
+def model(client, messages):
+    if API == "responses":
+        return responses(client, messages)
+    if STREAM:
+        return chat_stream(client, messages)
+    r = client.chat.completions.create(model="sim", messages=messages, tools=TOOLS)
+    return r.choices[0].message.to_dict()  # only fields the server sent
+
+
 def main():
     client = openai.OpenAI()  # OPENAI_BASE_URL / OPENAI_API_KEY from env
     messages = json.loads(STATE.read_text())["messages"] if STATE.exists() else \
@@ -81,10 +131,9 @@ def main():
             sys.exit(0)
         else:
             try:
-                r = client.chat.completions.create(model="sim", messages=messages, tools=TOOLS)
+                messages.append(model(client, messages))
             except (openai.APIConnectionError, openai.APIStatusError) as e:  # after SDK retries
                 give_up(f"model: {e!r}")
-            messages.append(r.choices[0].message.to_dict())  # only fields the server sent
             save(messages)  # write-ahead: persist the call before running it
     give_up("too many iterations")
 

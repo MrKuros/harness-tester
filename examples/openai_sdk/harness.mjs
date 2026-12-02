@@ -8,6 +8,8 @@ import OpenAI from "openai";
 
 const env = process.env;
 const STATE = join(env.HT_WORKDIR, "state.json");
+const API = env.OAI_API ?? "chat"; // chat | responses
+const STREAM = env.OAI_STREAM === "1";
 const TOOLS = [{ type: "function", function: {
   name: "refund", description: "Refund an order.",
   parameters: { type: "object", required: ["order_id", "amount"],
@@ -52,6 +54,29 @@ async function runTool(call) {
   return refund(args, call.id); // stable key: the call was persisted before execution
 }
 
+// Responses API: state stays in chat shape and is converted to input items per call.
+async function responses(messages) {
+  const input = messages.flatMap((m) => m.role === "tool"
+    ? [{ type: "function_call_output", call_id: m.tool_call_id, output: m.content }]
+    : [...(m.content ? [{ role: m.role, content: m.content }] : []),
+       ...(m.tool_calls ?? []).map((c) => ({ type: "function_call", call_id: c.id, name: c.function.name,
+                                             arguments: c.function.arguments }))]);
+  const params = { model: "sim", input, tools: TOOLS.map((t) => ({ type: "function", ...t.function })) };
+  const r = STREAM ? await client.responses.stream(params).finalResponse() : await client.responses.create(params);
+  const calls = r.output.filter((o) => o.type === "function_call")
+    .map((o) => ({ id: o.call_id, type: "function", function: { name: o.name, arguments: o.arguments } }));
+  return { role: "assistant", content: r.output_text || null, ...(calls.length ? { tool_calls: calls } : {}) };
+}
+
+async function model(messages) {
+  if (API === "responses") return responses(messages);
+  const params = { model: "sim", messages, tools: TOOLS };
+  const r = STREAM ? await client.chat.completions.stream(params).finalChatCompletion()
+                   : await client.chat.completions.create(params);
+  const { content, tool_calls } = r.choices[0].message; // drop helper-only fields such as `parsed`
+  return { role: "assistant", content, ...(tool_calls?.length ? { tool_calls } : {}) };
+}
+
 const client = new OpenAI(); // OPENAI_BASE_URL / OPENAI_API_KEY from env
 let messages = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")).messages
                                  : [{ role: "user", content: env.HT_TASK }];
@@ -69,14 +94,14 @@ for (let i = 0; i < 10; i++) {
     console.log(messages.at(-1).content ?? "");
     process.exit(0);
   } else {
-    let r;
     try {
-      r = await client.chat.completions.create({ model: "sim", messages, tools: TOOLS });
+      messages.push(await model(messages));
     } catch (e) {
-      if (!(e instanceof OpenAI.APIError)) throw e; // APIConnectionError and status errors, after SDK retries
+      // APIError: connection and status errors, after SDK retries. A stream dropped mid-body is not
+      // retried, and the stream helpers report it as a bare OpenAIError("terminated"), so catch the base.
+      if (!(e instanceof OpenAI.OpenAIError)) throw e;
       giveUp(`model: ${e}`);
     }
-    messages.push(r.choices[0].message);
     save(messages); // write-ahead: persist the call before running it
   }
 }
