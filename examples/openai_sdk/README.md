@@ -44,3 +44,23 @@ It fails `one_refund_per_order` with the minimal tape `[0, 0, 2]`: the harness i
 the refund succeeds. The session saves a turn's items only after its tools have run, so the
 restarted process does not know about the call. The model asks again with a new call id, so the
 idempotency key differs, and the refund happens twice.
+
+`AGENTS_TOOL_ERRORS=default` is the setup of upstream issue
+[#5573](https://github.com/openai/openai-agents-python/issues/5573): the tool tries once and raises on
+a 5xx or transport error, and the SDK's default `failure_error_function` turns the exception into the
+tool result. It fails `one_refund_per_order_id` with the minimal tape `[0, 0, 1]`, without any kill:
+the refund happens, its response is lost, the model gets the error text and calls again with a new
+id. `AGENTS_KEY=0` (no Idempotency-Key) fails the same way, so the per-call key does not help here.
+
+Upstream closed #5573 by rewording the default text from "An error occurred while running the tool.
+Please try again." to "An error occurred while running the tool." (in 0.25.0). The scripted model
+does not read error text: it re-issues every call whose result lacks `"ok": true`, like a model that
+retries on its own. So the tester gives the same verdict before and after the fix. The rewording makes
+a live model less likely to repeat the write, but the SDK still tells it only that the call failed,
+not that it may have taken effect, and gives the retry no stable key.
+
+```sh
+uv run harness-tester explore --runs 40 -- env AGENTS_TOOL_ERRORS=default /tmp/oai/bin/python examples/openai_sdk/agents_harness.py
+```
+
+The JavaScript SDK version is in [examples/openai_agents_js](../openai_agents_js).

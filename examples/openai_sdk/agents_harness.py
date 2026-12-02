@@ -3,6 +3,9 @@
 Uses the framework's own pieces: Runner (Responses API by default), a function tool, and an
 SQLiteSession in $HT_WORKDIR for persistence across kills. Idempotency-Key = tool call id.
 AGENTS_STREAM=1 uses Runner.run_streamed. Exit 0 = done, 2 = gave up.
+AGENTS_TOOL_ERRORS=default: the tool tries once and raises on a 5xx or transport error, so the SDK's
+default failure_error_function turns the exception into the tool result (upstream issue #5573).
+AGENTS_KEY=0 sends no Idempotency-Key.
 """
 import asyncio
 import json
@@ -16,6 +19,8 @@ from agents import Agent, Runner, SQLiteSession, function_tool, set_tracing_disa
 from agents.exceptions import AgentsException
 from agents.tool_context import ToolContext
 
+SDK_ERRORS = os.environ.get("AGENTS_TOOL_ERRORS") == "default"
+USE_KEY = os.environ.get("AGENTS_KEY") != "0"
 set_tracing_disabled(True)  # otherwise traces are uploaded to api.openai.com
 
 
@@ -28,9 +33,11 @@ def give_up(reason):
 def refund(ctx: ToolContext, order_id: str, amount: float) -> str:
     """Refund an order."""
     body = json.dumps({"order_id": order_id, "amount": amount}).encode()
-    for _ in range(2):
-        req = urllib.request.Request(f"{os.environ['HT_TOOLS_URL']}/refunds", body,
-                                     {"Content-Type": "application/json", "Idempotency-Key": ctx.tool_call_id})
+    headers = {"Content-Type": "application/json"}
+    if USE_KEY:
+        headers["Idempotency-Key"] = ctx.tool_call_id
+    for _ in range(1 if SDK_ERRORS else 2):
+        req = urllib.request.Request(f"{os.environ['HT_TOOLS_URL']}/refunds", body, headers)
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 return r.read().decode()
@@ -40,6 +47,8 @@ def refund(ctx: ToolContext, order_id: str, amount: float) -> str:
             err = e
         except OSError as e:
             err = e
+    if SDK_ERRORS:
+        raise err  # the SDK's default failure_error_function answers the model
     give_up(f"refund: {err!r}")
 
 
