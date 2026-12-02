@@ -1,6 +1,6 @@
 # Harness tester: design
 
-Status: 2026-12-02. Black-box mode M0 and M1 are done; M2 (real harnesses, conformance matrix) is next. Builds on `HANDOFF.md`. The wire contract for harnesses is in `PROTOCOL.md`.
+Status: 2026-12-02. Black-box mode M0, M1 and M2 are done; M3 (deep mode for Python) is next. Builds on `HANDOFF.md`. The wire contract for harnesses is in `PROTOCOL.md`.
 
 ## Goal
 
@@ -169,12 +169,14 @@ All scenario, tape, history and repro data is plain JSON, so any language can pr
 | --- | --- | --- |
 | M0 ✓ | Black-box core: `Choices` tape, fake OpenAI Chat Completions server, fake services, kill and restart, contracts, explore + shrink + replay, CLI. Toy refund harness in Python (with the bug zoo) and Node | Correct harnesses pass in both languages with coverage of every fault; every bug-zoo bug is found, shrunk and replayed identically |
 | M1 ✓ | Wire breadth: streaming (SSE), OpenAI Responses API, Anthropic Messages API, a fake MCP server (spec 2026-07-28 and older), JSON scenarios, parallel requests ordered by the tape. Verified against official SDKs (openai, anthropic, mcp) in Python and TypeScript | Unmodified official-SDK harnesses run under the tester. First real finding: an OpenAI Agents SDK agent (`Runner` + `SQLiteSession`) duplicates an effect when killed between the tool's effect and the session save |
-| M2 | Real harnesses through the black box: LangGraph, OpenAI Agents SDK (Python and JS), Vercel AI SDK, Claude Agent SDK | **Rediscovers documented issues without being told** (LangGraph #9622, OpenAI Agents #5573 class); first conformance matrix |
+| M2 ✓ | Real harnesses through the black box: LangGraph, OpenAI Agents SDK (Python and JS), Vercel AI SDK, Claude Agent SDK. `harness-tester matrix` (all contracts per harness and scenario, `untested` when the risky states were never reached, cached venvs), `run --tape`, a separate decision stream for delivery order | Rediscovered LangGraph #9622 and the OpenAI Agents #5573 class; found undocumented ones (LangGraph's whole-node retry repeats a sibling call that already succeeded; the Agents SDK, Vercel AI SDK and Claude Agent SDK persistence patterns all lose a tool call killed after its effect). Matrix in `conformance/results/MATRIX.md` |
 | M3 | Deep mode for Python (`SimLoop`, virtual clock, checkpointer-level crashes), parallel tool calls with controlled delivery order | Rediscovers the crash-between-writes issues (LangGraph #8039/#9240 class) |
 | M4 | TypeScript shim for deep control of Node harnesses | — |
 | Later | Hosted exploration and dashboards as a possible SaaS | User decision |
 
 Validation bar for M1 and M2: find known, documented bugs automatically, then find at least one undocumented one. Feature parity with competitors is not the bar.
+
+Limit found in M2: the scripted model does not read text. It re-issues every call whose result lacks `"ok": true`, like a model that always retries. So a fix that only changes what the model is told (OpenAI Agents #5573 was closed by rewording the default tool error) cannot change the verdict. The tester reports the structural gap (no stable key across the model's retry), not the wording. A scenario option for a model that stops when told the outcome is unknown would make such fixes testable.
 
 ## Validating the tool itself
 

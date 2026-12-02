@@ -35,7 +35,7 @@ Env vars, all off by default:
 | `LG_KEY=1` | `refund`, `refund_pair` | PASS | |
 | `LG_KEY=1 LG_STREAM=1` | `refund` | PASS | |
 | `LG_RETRY=1` | `refund` | FAIL `one_refund_per_order_id` | `[0, 0, 1]` |
-| `LG_RETRY=1` | `refund_pair` | FAIL `one_refund_per_order_id` | `[0, 0, 0, 2]` |
+| `LG_RETRY=1` | `refund_pair` | FAIL `one_refund_per_order_id` | `[0, 0, 2]` |
 | `LG_RETRY=1 LG_KEY=1` | `refund`, `refund_pair` | PASS | |
 | `LG_KEY=1 LG_DURABILITY=sync` | `refund` | PASS | |
 | `LG_KEY=1 LG_DURABILITY=exit` | `refund` | FAIL `one_refund_per_order_id` | `[0, 0, 2]` |
@@ -54,8 +54,8 @@ node again and the refund happens twice. A `5xx` after the effect would do the s
 
 The retry unit is the node, not the tool call. With two tool calls in one reply (`refund_pair`), a
 `503` on one refund *before* its effect re-runs the whole `ToolNode`, so the other, already
-successful refund runs again. The tape `[0, 0, 0, 0, 1]` reproduces it (replay a repro with its
-`tape` replaced). The same holds for a kill: the tools node is one task, so a restart re-runs both
+successful refund runs again. The tape `[0, 0, 0, 1]` reproduces it:
+`harness-tester run --scenario refund_pair --tape 0,0,0,1 -- env LG_RETRY=1 <python> examples/langgraph/harness.py`. The same holds for a kill: the tools node is one task, so a restart re-runs both
 calls. Idempotency keys fix all of these.
 
 **`durability="exit"`**. Nothing is checkpointed until `invoke` returns, so a kill loses the tool
