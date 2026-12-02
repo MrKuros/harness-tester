@@ -1,6 +1,6 @@
 # Harness tester: design
 
-Status: 2026-12-02. Black-box mode M0, M1 and M2 are done; M3 (deep mode for Python) is next. Builds on `HANDOFF.md`. The wire contract for harnesses is in `PROTOCOL.md`.
+Status: 2026-12-02. Black-box mode M0, M1 and M2 are done; M3 (save points) is done. Builds on `HANDOFF.md`. The wire contract for harnesses is in `PROTOCOL.md`.
 
 ## Goal
 
@@ -160,8 +160,8 @@ Some contracts depend on cooperation from the application, such as passing an id
 Requirement (2026-12-02): the tool must work with a harness written in **any language**. So the order is black box first, then deep mode:
 
 - **Black-box mode (primary).** The harness runs as a child process and only talks to fake services over HTTP. The wire contract is in `PROTOCOL.md`. Faults: model output and model errors, tool faults before and after the effect, `SIGKILL` at those points, then restart. Works for any language. No virtual clock; runs are serialized, so a sequential harness replays exactly.
-- **Deep mode (Python, later).** The in-process `SimLoop`, virtual clock and checkpoint-level crashes described above.
-- **Language shims (later).** Small per-language libraries (TypeScript first) that hand the clock and save points to the core over a local socket.
+- **Save points (M3, done).** Checkpoint-level crashes and save races through the same HTTP engine: the harness brackets its saves, any language can, and Python has a stdlib shim.
+- **Deep mode (later, only if a bug class needs it).** The in-process `SimLoop` and virtual clock described above, for retry backoff, timeouts and single-callback interleavings.
 
 All scenario, tape, history and repro data is plain JSON, so any language can produce or consume it.
 
@@ -170,11 +170,13 @@ All scenario, tape, history and repro data is plain JSON, so any language can pr
 | M0 ✓ | Black-box core: `Choices` tape, fake OpenAI Chat Completions server, fake services, kill and restart, contracts, explore + shrink + replay, CLI. Toy refund harness in Python (with the bug zoo) and Node | Correct harnesses pass in both languages with coverage of every fault; every bug-zoo bug is found, shrunk and replayed identically |
 | M1 ✓ | Wire breadth: streaming (SSE), OpenAI Responses API, Anthropic Messages API, a fake MCP server (spec 2026-07-28 and older), JSON scenarios, parallel requests ordered by the tape. Verified against official SDKs (openai, anthropic, mcp) in Python and TypeScript | Unmodified official-SDK harnesses run under the tester. First real finding: an OpenAI Agents SDK agent (`Runner` + `SQLiteSession`) duplicates an effect when killed between the tool's effect and the session save |
 | M2 ✓ | Real harnesses through the black box: LangGraph, OpenAI Agents SDK (Python and JS), Vercel AI SDK, Claude Agent SDK. `harness-tester matrix` (all contracts per harness and scenario, `untested` when the risky states were never reached, cached venvs), `run --tape`, a separate decision stream for delivery order | Rediscovered LangGraph #9622 and the OpenAI Agents #5573 class; found undocumented ones (LangGraph's whole-node retry repeats a sibling call that already succeeded; the Agents SDK, Vercel AI SDK and Claude Agent SDK persistence patterns all lose a tool call killed after its effect). Matrix in `conformance/results/MATRIX.md` |
-| M3 | Deep mode for Python (`SimLoop`, virtual clock, checkpointer-level crashes), parallel tool calls with controlled delivery order | Rediscovers the crash-between-writes issues (LangGraph #8039/#9240 class) |
-| M4 | TypeScript shim for deep control of Node harnesses | — |
+| M3 ✓ | Save points: a harness brackets each of its own saves with two requests, so the tester can kill it before or after any save and orders concurrent saves like any other requests. A stdlib Python shim (`save_point`, `wrap_checkpointer` for LangGraph). Revised from the in-process `SimLoop` plan, see below | Rediscovers the LangGraph #8039/#9240 class: with the default `durability="async"`, the tools node can run its effect before the checkpoint holding the call is written, so a crash there loses the call id and a call-id key cannot dedup; `durability="sync"` passes. Toy bug zoo gains `save_async`, which black-box runs never caught in 60 seeds and save points catch and replay |
+| M4 | Save points in the other frameworks' persistence (OpenAI Agents sessions, Vercel `onStepEnd`, Claude Agent SDK session store) and a small TypeScript helper | — |
 | Later | Hosted exploration and dashboards as a possible SaaS | User decision |
 
 Validation bar for M1 and M2: find known, documented bugs automatically, then find at least one undocumented one. Feature parity with competitors is not the bar.
+
+Why M3 changed (2026-12-02). The plan was an in-process `SimLoop` (seeded ready queue, virtual clock) with crashes simulated by freezing the loop. Building it showed two problems. A harness under test makes real network calls to the fake model, and I/O readiness would make the loop's ready queue differ between runs, so replays would drift unless the model and tools were also moved in-process, per framework. And simulated crashes need a real-crash cross-check anyway (see "Validating the tool itself", item 5). Save points get the bug class M3 targeted (crashes between persistence writes, races between background saves and the next step) with real `SIGKILL` and real storage, reuse the black-box engine unchanged (tape, shrink, replay, matrix), and work in any language. Still open, to add when a bug needs it: a virtual clock (retry backoff and timeouts take real time) and interleaving at the level of single asyncio callbacks.
 
 Limit found in M2: the scripted model does not read text. It re-issues every call whose result lacks `"ok": true`, like a model that always retries. So a fix that only changes what the model is told (OpenAI Agents #5573 was closed by rewording the default tool error) cannot change the verdict. The tester reports the structural gap (no stable key across the model's retry), not the wording. A scenario option for a model that stops when told the outcome is unknown would make such fixes testable.
 

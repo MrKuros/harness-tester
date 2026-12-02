@@ -37,7 +37,7 @@ from harness_tester.wire import FORMATS
 
 INCARNATION_TIMEOUT = 30.0  # seconds one harness process may run before it counts as hung
 ARRIVAL_WINDOW = 0.005   # seconds each request waits, so concurrent requests are seen together
-PARALLEL_WINDOW = 0.02   # used once the harness has shown it sends parallel requests
+PARALLEL_WINDOW = 0.05   # used once the harness has shown it sends parallel requests (20 ms was flaky for LangGraph's background saves)
 
 
 class Choices:
@@ -93,6 +93,8 @@ class Sim:
         self._settling = 0   # requests still inside their arrival window
         self._tickets = 0
         self._ticket_gen: dict[tuple, int] = {}
+        self.holding = False  # a save point is between begin and end: nothing else may run
+        self._freed = 0.0     # when the last request finished; the next pick waits a window after it
         self.issued: dict[str, dict] = {}  # tool-call id -> the scripted call it was issued for
 
     def log(self, kind: str, **data) -> None:
@@ -145,13 +147,19 @@ class Sim:
         with self._gate:
             # Pick only once the batch is quiet: nothing running, nobody still arriving.
             while True:
+                if self.holding and self._stale(self._ticket_gen[self._active]):
+                    self._active, self.holding = None, False  # killed or exited inside a save
                 if self._stale(gen):
                     self._pending.remove(ticket)
                     self._gate.notify_all()
                     return None
-                if self._active is None and self._settling == 0 and self._next() == ticket:
+                # A thread that just got its answer sends its next request soon: wait a window
+                # after each release, so it joins the batch the same way on every replay.
+                quiet = self._freed + (PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW) - time.monotonic()
+                free = self._active is None and self._settling == 0
+                if free and quiet <= 0 and self._next() == ticket:
                     break
-                self._gate.wait()
+                self._gate.wait(quiet if free and quiet > 0 else 0.05)  # timeout: a kill inside a save point frees the gate unnotified
             self._pending.remove(ticket)
             self._active, self._picked = ticket, None
         try:
@@ -165,8 +173,24 @@ class Sim:
                     return 500, {"error": "harness-tester internal error"}
         finally:
             with self._gate:
-                self._active = None
+                if not self.holding:  # a save point's begin keeps the gate until its end
+                    self._active, self._freed = None, time.monotonic()
                 self._gate.notify_all()
+
+    def save_end(self, gen: int, point: str):
+        """End of a save point: not ordered (the gate is held for it), may crash, frees the gate."""
+        with self.lock:
+            if self._stale(gen) or not self.holding:
+                return None if self._stale(gen) else (400, {"error": "save point end without begin"})
+            self.log("saved", point=point)
+            out = (200, {})
+            if self.fault(f"save:{point}", ["crash_after"]):
+                self.crash()
+                out = None
+        with self._gate:
+            self._active, self.holding, self._freed = None, False, time.monotonic()
+            self._gate.notify_all()
+        return out
 
     def _next(self) -> tuple | None:
         """The live pending request to run next. Only called while no request is running,
@@ -271,8 +295,12 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
                 body = json.loads(raw) if raw else None
             except (ValueError, RecursionError):  # RecursionError: absurdly deep nesting
                 body = raw.decode(errors="replace")
+            if self.path.split("?")[0] == SAVE_PATH and isinstance(body, dict) and body.get("phase") == "end":
+                return self._reply(sim.save_end(self.gen, str(body.get("point"))))
             order_key = f"{self.command} {self.path} {json.dumps(_stable(body), sort_keys=True)}"
-            out = sim.handle(self.gen, order_key, lambda: handle(self.command, self.path, self.headers, body))
+            self._reply(sim.handle(self.gen, order_key, lambda: handle(self.command, self.path, self.headers, body)))
+
+        def _reply(self, out):
             if out is None:  # lost response or killed harness: close without replying
                 self.close_connection = True
                 return
@@ -315,6 +343,25 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
     server = Server(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     return server
+
+
+SAVE_PATH = "/ht/save"
+SHIM_DIR = os.path.join(os.path.dirname(__file__), "shim")  # harness_tester_shim, for Python harnesses
+
+
+def _save_begin(sim: Sim, body):
+    """Start of a save point (PROTOCOL.md "Save points"). Ordered like any request; may crash.
+    On success the gate stays held until the matching end."""
+    point = body.get("point") if isinstance(body, dict) else None
+    if not isinstance(point, str) or body.get("phase") != "begin":
+        sim.log("bad_request", method="POST", path=SAVE_PATH, reason='expected {"point": str, "phase": "begin"|"end"}')
+        return 400, {"error": 'expected {"point": str, "phase": "begin"|"end"}'}
+    sim.log("save", point=point)
+    if sim.fault(f"save:{point}", ["crash_before"]):
+        sim.crash()
+        return None
+    sim.holding = True
+    return 200, {}
 
 
 def _tool_name(scripted: str, body) -> str:
@@ -398,6 +445,8 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
         path = path.split("?")[0].rstrip("/") or "/"
         if any(t.get("http") == path for t in scenario.tools.values()):  # a scenario's own paths win
             return world.handle(method, path, headers, body)
+        if path == SAVE_PATH and method == "POST":
+            return _save_begin(sim, body)
         for fmt in FORMATS:
             if fmt.matches(method, path):
                 return _model(sim, scenario, fmt, body)
@@ -410,7 +459,9 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
     workdir = tempfile.mkdtemp(prefix="harness-tester-")
     env = {**os.environ, "OPENAI_BASE_URL": base + "/v1", "OPENAI_API_KEY": "sim",
            "ANTHROPIC_BASE_URL": base, "ANTHROPIC_API_KEY": "sim",
-           "HT_TOOLS_URL": base, "HT_MCP_URL": base + "/mcp", "HT_WORKDIR": workdir, "HT_TASK": scenario.TASK}
+           "HT_TOOLS_URL": base, "HT_MCP_URL": base + "/mcp", "HT_SAVE_URL": base + SAVE_PATH,
+           "HT_WORKDIR": workdir, "HT_TASK": scenario.TASK,
+           "PYTHONPATH": os.pathsep.join(filter(None, [SHIM_DIR, os.environ.get("PYTHONPATH")]))}
     stderr = b""
     try:
         # Every kill spends one fault, so MAX_FAULTS + 1 incarnations always suffice.
@@ -547,8 +598,10 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     Once a run shows concurrent requests, all later runs (and shrinking) use the wide window."""
     out = Survey(runs=0, contracts=[c.__name__ for c in scenario.CONTRACTS])
     first: dict[str, Result] = {}
-    for s in range(seed, seed + runs):
-        r = run(scenario, cmd, Choices(seed=s, p=p), out.overlap)
+    # The first run injects nothing, so completes_without_faults is always checked, even when a
+    # harness makes so many decisions (save points) that a seeded run is never fault-free.
+    for s in [None, *range(seed, seed + runs - 1)]:
+        r = run(scenario, cmd, Choices(seed=s, p=p) if s is not None else Choices(tape=[]), out.overlap)
         out.runs += 1
         out.overlap |= r.overlap
         faults = [f"{e['point']}:{e['fault']}" for e in r.events if e["kind"] == "fault"]

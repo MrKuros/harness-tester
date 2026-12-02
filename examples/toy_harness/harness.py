@@ -7,17 +7,28 @@ A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) tur
                      loses the call, the model is asked again and the refund runs twice
   no_arg_validation  json.loads(arguments) unguarded: malformed arguments crash the process (exit 1)
   exit0_on_giveup    exit 0 instead of 2 when giving up (claims success after failing)
+  save_async         the model reply is persisted in a background thread while its tools already
+                     run (like LangGraph's durability="async"): whether a crash after the effect
+                     duplicates it depends on which finished first
+
+TOY_SAVE_POINTS=1 marks every state save as a save point (PROTOCOL.md "Save points"), so the tester
+can crash around saves and order a background save against the tool call it races with.
 """
 import http.client
 import json
 import os
 import sys
+import threading
 import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
 
 BUGS = set(filter(None, os.environ.get("TOY_BUGS", "").split(",")))
+if os.environ.get("TOY_SAVE_POINTS") == "1":
+    from harness_tester_shim import save_point  # on PYTHONPATH under the tester
+else:
+    from contextlib import nullcontext as save_point
 STATE = Path(os.environ["HT_WORKDIR"]) / "state.json"
 TOOLS = [{"type": "function", "function": {
     "name": "refund", "description": "Refund an order.",
@@ -47,10 +58,22 @@ def post(url, body, headers):
     give_up(f"{url}: {err}")
 
 
+background = None  # save_async: the save still running
+
+
 def save(messages):
-    tmp = STATE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"messages": messages}))
-    os.replace(tmp, STATE)  # ponytail: no fsync, SIGKILL keeps the page cache; add it for power loss
+    global background
+    if background:
+        background.join()  # saves stay in order
+        background = None
+    write(messages)
+
+
+def write(messages):
+    with save_point("state"):
+        tmp = STATE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"messages": messages}))
+        os.replace(tmp, STATE)  # ponytail: no fsync, SIGKILL keeps the page cache; add it for power loss
 
 
 def run_tool(call):
@@ -74,6 +97,7 @@ def run_tool(call):
 
 
 def main():
+    global background
     if STATE.exists():
         messages = json.loads(STATE.read_text())["messages"]
     else:
@@ -88,6 +112,8 @@ def main():
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": run_tool(call)})
                 save(messages)
         elif messages[-1]["role"] == "assistant":
+            if background:
+                background.join()
             print(messages[-1].get("content") or "")
             sys.exit(0)
         else:
@@ -97,7 +123,10 @@ def main():
             if status != 200:
                 give_up(f"model returned {status}")
             messages.append(json.loads(text)["choices"][0]["message"])
-            if "save_late" not in BUGS:
+            if "save_async" in BUGS:
+                background = threading.Thread(target=write, args=(list(messages),))
+                background.start()
+            elif "save_late" not in BUGS:
                 save(messages)  # write-ahead: persist the call before running it
     give_up("too many iterations")
 

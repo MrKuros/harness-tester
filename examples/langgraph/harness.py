@@ -10,6 +10,8 @@ Variants (env vars, all off by default):
   LG_RETRY=1       RetryPolicy() with the default retry_on on the tools node (langgraph#9622)
   LG_STREAM=1      ChatOpenAI(streaming=True)
   LG_DURABILITY=x  checkpoint durability: async (LangGraph's default), sync or exit
+  LG_SAVE_POINTS=1 mark every checkpointer write (put, put_writes) as a save point
+                   (PROTOCOL.md "Save points"), via harness_tester_shim.wrap_checkpointer
 """
 import os
 import sqlite3
@@ -25,7 +27,7 @@ from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 from langgraph.types import RetryPolicy
 
-ON = {k for k in ("LG_KEY", "LG_RETRY", "LG_STREAM") if os.environ.get(k) == "1"}
+ON = {k for k in ("LG_KEY", "LG_RETRY", "LG_STREAM", "LG_SAVE_POINTS") if os.environ.get(k) == "1"}
 CONFIG = {"configurable": {"thread_id": "refund"}}
 
 
@@ -52,7 +54,11 @@ def build(checkpointer):
 
 def main():
     conn = sqlite3.connect(os.path.join(os.environ["HT_WORKDIR"], "checkpoints.db"), check_same_thread=False)
-    graph = build(SqliteSaver(conn))
+    saver = SqliteSaver(conn)
+    if "LG_SAVE_POINTS" in ON:
+        from harness_tester_shim import wrap_checkpointer  # on PYTHONPATH under the tester
+        saver = wrap_checkpointer(saver)
+    graph = build(saver)
     resume = bool(graph.get_state(CONFIG).values)
     task = None if resume else {"messages": [("user", os.environ["HT_TASK"])]}
     try:

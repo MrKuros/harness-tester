@@ -1,0 +1,75 @@
+"""Save points (PROTOCOL.md "Save points"): crashes around a harness's own saves, and the order
+of concurrent saves, as tester decisions."""
+
+import importlib.util
+import sys
+from pathlib import Path
+
+from harness_tester import Choices, core, load, run
+from harness_tester.core import signature, survey
+
+FIXTURE = [sys.executable, str(Path(__file__).parent / "fixtures" / "save_harness.py")]
+TOY = [sys.executable, str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")]
+refund = load("refund")
+
+
+def saves(r):
+    return [(e["kind"], e["point"]) for e in r.events if e["kind"] in ("save", "saved")]
+
+
+def test_shim_is_a_no_op_outside_the_tester(monkeypatch):
+    monkeypatch.delenv("HT_SAVE_URL", raising=False)
+    spec = importlib.util.spec_from_file_location("shim", Path(core.SHIM_DIR) / "harness_tester_shim.py")
+    shim = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(shim)
+    with shim.save_point("x"):
+        pass
+
+
+def test_concurrent_saves_are_ordered_by_the_order_stream():
+    first = run(refund, [*FIXTURE, "threads"], Choices(tape=[]))
+    assert saves(first) == [("save", "a"), ("saved", "a"), ("save", "b"), ("saved", "b")]
+    assert {"kind": "order", "batch": 2, "picked": 0} in first.events
+    flipped = run(refund, [*FIXTURE, "threads"], Choices(tape=[], order=[1]))
+    assert saves(flipped) == [("save", "b"), ("saved", "b"), ("save", "a"), ("saved", "a")]
+    assert flipped.stderr.split() == ["b", "a"]  # the block itself ran in that order
+
+
+def test_crash_before_and_after_a_save():
+    before = run(refund, [*FIXTURE, "threads"], Choices(tape=[1]))
+    assert {"kind": "fault", "point": "save:a", "fault": "crash_before"} in before.events
+    assert ("saved", "a") not in saves(before)[:2]
+    after = run(refund, [*FIXTURE, "threads"], Choices(tape=[0, 1]))
+    assert {"kind": "fault", "point": "save:a", "fault": "crash_after"} in after.events
+    assert [e["kind"] for e in after.events].count("start") == 2
+
+
+def test_nested_saves_count_once_and_wrapping_keeps_signatures():
+    r = run(refund, [*FIXTURE, "nested"], Choices(tape=[]))
+    assert saves(r) == [("save", "checkpoint.put"), ("saved", "checkpoint.put"),
+                        ("save", "checkpoint.put_writes"), ("saved", "checkpoint.put_writes")], r.stderr
+    assert {"kind": "exit", "code": 2} in r.events
+
+
+def test_end_without_begin_is_rejected():
+    r = run(refund, [*FIXTURE, "end-only"], Choices(tape=[]))
+    assert r.stderr.split() == ["400"] and not saves(r)
+
+
+def test_correct_toy_with_save_points_passes_and_crashes_around_saves():
+    s = survey(refund, ["env", "TOY_SAVE_POINTS=1", *TOY], runs=40)
+    assert not s.findings, {k: f.shrunk.violations for k, f in s.findings.items()}
+    assert s.coverage["save:state:crash_before"] and s.coverage["save:state:crash_after"]
+    assert s.clean >= 1  # the guaranteed fault-free first run
+
+
+def test_background_save_race_is_found_and_replays():
+    # The reply is saved in the background while its tool runs: whichever goes first is an order decision.
+    cmd = ["env", "TOY_SAVE_POINTS=1", "TOY_BUGS=save_async", *TOY]
+    safe = run(refund, cmd, Choices(tape=[0, 0, 0, 0, 2]))  # canonical order: save first, kill after the effect
+    assert not safe.violations
+    raced = run(refund, cmd, Choices(tape=[0, 0, 2], order=[1]))  # the refund wins the race
+    assert {v["contract"] for v in raced.violations} == {"one_refund_per_order_id"}
+    assert signature(core.replay(refund, cmd, raced)) == signature(raced)
+    s = survey(refund, cmd, runs=60, budget=60)
+    assert "one_refund_per_order_id" in s.findings and s.findings["one_refund_per_order_id"].deterministic

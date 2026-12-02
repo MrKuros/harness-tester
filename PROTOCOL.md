@@ -13,6 +13,8 @@ The tester starts the harness command with these environment variables:
 | `HT_TOOLS_URL` | Base URL of the fake external services that the harness's tools call, for example `http://127.0.0.1:PORT`. |
 | `HT_WORKDIR` | An empty directory that survives restarts within one run. The harness keeps its persistent state here. |
 | `HT_TASK` | The user task, as plain text. Use it as the first user message. |
+| `HT_SAVE_URL` | Save points endpoint (optional to use, see [Save points](#save-points)). |
+| `PYTHONPATH` | The tester's directory holding `harness_tester_shim` comes first, so a Python harness can import it. |
 
 Both fake services speak HTTP/1.1 with keep-alive, and accept `Content-Length` or chunked request bodies of up to 16 MiB. A body the tester cannot read (bad length or chunk size, too large) gets `400`/`413` and is logged as `bad_request`. A scenario tool's `http` path takes priority over the model and MCP routes.
 
@@ -108,8 +110,33 @@ In every model API, if the request offers a scenario tool only as `mcp__<server>
 - When a harness process ends, anything left in its process group is killed. Don't leave helpers running between restarts.
 - It may be killed (`SIGKILL`) at any moment. The kill goes to the harness's whole process group, so wrapper scripts are fine. It is then restarted with the same command and the same `HT_WORKDIR`, and must continue from whatever it persisted there.
 - Each process may run for at most 30 seconds. Longer counts as a hang.
-- With no faults injected, it must finish the task and exit `0`. Otherwise a harness that always gives up would pass.
-- It may send requests in parallel. Requests that arrive within a short window of each other (default 5 ms, `--window`) form a batch. They are delivered one at a time, in an order chosen by a separate order stream of decisions: choice 0 is a canonical order by request content. So parallel tool calls get explored in different orders, and a failing order replays exactly. Once a harness has sent parallel requests, the rest of the exploration uses a wider window (20 ms). If a batch is still spread out more than the window allows, for example on an overloaded machine, the replay check reports it as not reproducible.
+- With no faults injected, it must finish the task and exit `0`. Otherwise a harness that always gives up would pass. Every exploration starts with one run that injects nothing, to check this.
+- It may send requests in parallel. Requests that arrive within a short window of each other (default 5 ms, `--window`) form a batch. They are delivered one at a time, in an order chosen by a separate order stream of decisions: choice 0 is a canonical order by request content. So parallel tool calls get explored in different orders, and a failing order replays exactly. After a request finishes, the next one is picked only once no new request has arrived for a window, so a thread that just got its answer can join the batch. Once a harness has sent parallel requests, the rest of the exploration uses a wider window (50 ms). If a batch is still spread out more than the window allows, for example on an overloaded machine, the replay check reports it as not reproducible.
+
+## Save points
+
+A harness's own persistence (checkpoints, sessions, transcripts) is invisible to the tester unless the harness marks it. A save point brackets one save:
+
+1. `POST $HT_SAVE_URL` with `{"point": "<name>", "phase": "begin"}`. The tester may kill the harness here: the save never happens. Otherwise it answers `200 {}`.
+2. Do the save.
+3. `POST $HT_SAVE_URL` with `{"point": "<name>", "phase": "end"}`. The tester may kill the harness here: the save happened, nothing after it did. Otherwise `200 {}`.
+
+`begin` is ordered like any other request, so concurrent saves, and a background save racing the next tool call or model call, are delivered in an order from the order stream. Between `begin` and `end` the tester serves nothing else, so the save cannot overlap another request. Don't make tester requests inside a save, and always send `end`, also when the save fails.
+
+`point` names the kind of save (`checkpoint.put`, `session.add_items`). Keep ids, counters and timestamps out of it: it decides the canonical order. An `end` without a `begin` gets `400`.
+
+Python harnesses can use `harness_tester_shim` (stdlib only, a no-op when `HT_SAVE_URL` is unset):
+
+```python
+from harness_tester_shim import save_point, wrap_checkpointer
+
+with save_point("state"):
+    write_state(messages)
+
+graph = builder.compile(checkpointer=wrap_checkpointer(SqliteSaver(conn)))  # LangGraph: put, put_writes, aput, aput_writes
+```
+
+Other languages send the two requests themselves.
 
 ## Faults the tester can inject
 
@@ -119,10 +146,11 @@ Faults are chosen by a seeded decision tape. At most `max_faults` faults happen 
 | --- | --- |
 | Model call | HTTP 500 error; reply lost (connection dropped, tool-call ids still spent); kill the harness on arrival; malformed tool arguments (only if the reply has tool calls); `stream_cut` (streaming only: the first half of the events, then the connection closes; SDKs do not retry this) |
 | Tool request | `503` before the effect; kill before the effect. Once an effect has really happened: connection dropped (lost ack), or kill |
+| Save point | kill at `begin` (`crash_before`); kill at `end` (`crash_after`) |
 
 A dropped connection means the server closes the socket without sending a response. A kill never sends a response either.
 
-Reading a tape (for `harness-tester run --tape`): each decision is one number, in the order the decisions happen. 0 always means "no fault". A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill, 4 = malformed arguments (if the reply has tool calls), then `stream_cut` (5, or 4 when there are no tool calls). A tool request makes one decision before the effect (1 = 503, 2 = kill) and, if the effect happened, one after it (1 = lost ack, 2 = kill). Once `max_faults` is spent, no more fault decisions are made. The delivery order of parallel requests has its own decision stream (`--order`, 0 = canonical order), so a fault tape means the same thing whether or not two requests happened to arrive together. So `0,0,2` means: model call goes through, the refund goes through, then the harness is killed right after the effect.
+Reading a tape (for `harness-tester run --tape`): each decision is one number, in the order the decisions happen. 0 always means "no fault". A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill, 4 = malformed arguments (if the reply has tool calls), then `stream_cut` (5, or 4 when there are no tool calls). A tool request makes one decision before the effect (1 = 503, 2 = kill) and, if the effect happened, one after it (1 = lost ack, 2 = kill). A save point makes one decision at `begin` and one at `end` (1 = kill). Once `max_faults` is spent, no more fault decisions are made. The delivery order of parallel requests has its own decision stream (`--order`, 0 = canonical order), so a fault tape means the same thing whether or not two requests happened to arrive together. So `0,0,2` means: model call goes through, the refund goes through, then the harness is killed right after the effect.
 
 ## History events (internal; used by contracts)
 
@@ -146,6 +174,8 @@ Each run records a list of JSON objects with a `kind` field:
 | `tester_error` | `what` (an internal error in harness-tester; reported as `tester_error`, never blamed on the harness) |
 | `bad_request` | `method`, `path`, `reason` (the request body could not be read) |
 | `order` | `batch` (number of concurrent requests), `picked` (index in canonical order) |
+| `save` | `point` (a save point's `begin` was delivered) |
+| `saved` | `point` (its `end` arrived: the save happened) |
 
 A contract is a function `events -> list[{"contract": str, "detail": str}]`. An empty list means pass. When a run has `unsupported` or `tester_error` events, only those are reported (`tester_unsupported`, `tester_error`): the tester failed the harness, so the harness's contracts are not judged.
 

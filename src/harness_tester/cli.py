@@ -39,7 +39,7 @@ def _seconds(text: str) -> float:
 
 
 def _set_window(seconds: float) -> None:
-    core.ARRIVAL_WINDOW, core.PARALLEL_WINDOW = seconds, max(4 * seconds, 0.02)
+    core.ARRIVAL_WINDOW, core.PARALLEL_WINDOW = seconds, max(10 * seconds, 0.05)
 
 
 def _explore(args) -> int:

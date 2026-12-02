@@ -59,3 +59,24 @@ def test_framework_finding(name, harness, env, scenario, tape, expected, monkeyp
     r = run(load(scenario), ["env", *env, *_setup(harness)], Choices(tape=tape))
     contracts = {v["contract"] for v in r.violations}
     assert contracts == ({expected} if expected else set()), (r.violations, r.stderr[-1500:])
+
+
+# Save points (PROTOCOL.md "Save points"): every checkpointer write is a crash point, and the order
+# of LangGraph's background writes against the next step is a decision. Recorded with the wide window.
+SAVE_CASES = [
+    # durability="async" (the default): the tools node ran before the checkpoint holding its
+    # AIMessage was written; the crash loses the call id, so the call-id key cannot dedup.
+    ("langgraph key, async: tool ran before its call was saved", ["LG_DURABILITY=async"], [0, 0, 0, 0, 0, 1], [1, 1, 2], TWICE),
+    # durability="sync": the same crash before the next checkpoint resumes with the saved call id.
+    ("langgraph key, sync: crash before the next checkpoint", ["LG_DURABILITY=sync"], [0] * 13 + [1], [], None),
+]
+
+
+@pytest.mark.parametrize("name, env, tape, order, expected", SAVE_CASES, ids=[c[0] for c in SAVE_CASES])
+def test_langgraph_save_points(name, env, tape, order, expected, monkeypatch):
+    monkeypatch.chdir(ROOT)
+    cmd = ["env", "LG_SAVE_POINTS=1", "LG_KEY=1", *env, *_setup(LANGGRAPH)]
+    r = run(load("refund"), cmd, Choices(tape=tape, order=order), parallel=True)
+    assert any(e["kind"] == "save" for e in r.events), r.stderr[-1500:]
+    contracts = {v["contract"] for v in r.violations}
+    assert contracts == ({expected} if expected else set()), (r.violations, r.stderr[-1500:])
