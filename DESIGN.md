@@ -1,6 +1,6 @@
 # Harness tester: design
 
-Status: 2026-12-02. Black-box mode M0 is in progress (see Plan). Builds on `HANDOFF.md`. The wire contract for harnesses is in `PROTOCOL.md`.
+Status: 2026-12-02. Black-box mode M0 and M1 are done; M2 (real harnesses, conformance matrix) is next. Builds on `HANDOFF.md`. The wire contract for harnesses is in `PROTOCOL.md`.
 
 ## Goal
 
@@ -167,8 +167,8 @@ All scenario, tape, history and repro data is plain JSON, so any language can pr
 
 | Milestone | Scope | Done when |
 | --- | --- | --- |
-| M0 | Black-box core: `Choices` tape, fake OpenAI Chat Completions server, fake services, kill and restart, contracts, explore + shrink + replay, CLI. Toy refund harness in Python (with the bug zoo) and Node | Correct harnesses pass in both languages with coverage of every fault; every bug-zoo bug is found, shrunk and replayed identically |
-| M1 | Wire breadth: streaming (SSE), OpenAI Responses API, Anthropic Messages API, a fake MCP server, a scenario format usable without writing Python. Verify against official SDKs (openai, anthropic) in Python and TypeScript | Unmodified official-SDK harnesses run under the tester |
+| M0 ✓ | Black-box core: `Choices` tape, fake OpenAI Chat Completions server, fake services, kill and restart, contracts, explore + shrink + replay, CLI. Toy refund harness in Python (with the bug zoo) and Node | Correct harnesses pass in both languages with coverage of every fault; every bug-zoo bug is found, shrunk and replayed identically |
+| M1 ✓ | Wire breadth: streaming (SSE), OpenAI Responses API, Anthropic Messages API, a fake MCP server (spec 2026-07-28 and older), JSON scenarios, parallel requests ordered by the tape. Verified against official SDKs (openai, anthropic, mcp) in Python and TypeScript | Unmodified official-SDK harnesses run under the tester. First real finding: an OpenAI Agents SDK agent (`Runner` + `SQLiteSession`) duplicates an effect when killed between the tool's effect and the session save |
 | M2 | Real harnesses through the black box: LangGraph, OpenAI Agents SDK (Python and JS), Vercel AI SDK, Claude Agent SDK | **Rediscovers documented issues without being told** (LangGraph #9622, OpenAI Agents #5573 class); first conformance matrix |
 | M3 | Deep mode for Python (`SimLoop`, virtual clock, checkpointer-level crashes), parallel tool calls with controlled delivery order | Rediscovers the crash-between-writes issues (LangGraph #8039/#9240 class) |
 | M4 | TypeScript shim for deep control of Node harnesses | — |
