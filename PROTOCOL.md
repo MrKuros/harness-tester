@@ -77,6 +77,7 @@ Every model API supports `stream: true`. A streamed reply comes as SSE over chun
   - Streamed: the `partial_json` fragments join into truncated, invalid JSON.
   - Not streamed: `input` is an object missing required fields, which is what the SDKs' partial parsers produce.
 - Errors have the shape `{"type":"error","error":{"type","message"}}`.
+- Tool names: if the request offers the scenario's tool only as `mcp__<server>__<tool>` (Claude Code's naming for MCP tools), the reply calls it by that name.
 
 ## MCP tools
 

@@ -19,10 +19,12 @@ It works with a harness in **any language**: the harness only needs to talk HTTP
 | [examples/openai_sdk](examples/openai_sdk) | `openai` for Python and Node (chat or Responses, streaming or not), and the OpenAI Agents SDK |
 | [examples/anthropic_sdk](examples/anthropic_sdk) | `anthropic` for Python and Node |
 | [examples/mcp_harness](examples/mcp_harness) | the official MCP clients for Python and TypeScript |
+| [examples/claude_agent_sdk](examples/claude_agent_sdk) | the Claude Agent SDK for Python, which drives the Claude Code CLI |
 
 What it has found in real SDK-based harnesses:
 - An OpenAI Agents SDK agent (`Runner` + `SQLiteSession`) refunds twice when it is killed after a tool's effect and before the SDK saves the turn. The tool call is stored only after the tool runs, so the restarted agent re-asks the model and gets a new call id.
 - Harnesses that catch only the SDK's API errors crash on a cut stream, because the OpenAI Node SDK and both Anthropic SDKs raise a different error type for it.
+- A Claude Agent SDK agent whose tool keys refunds on the tool_use id refunds twice when it is killed after the effect. On resume, the Claude Code CLI marks the call's outcome as unknown, the model asks again, and the new call has a new id.
 
 ## Try it
 
