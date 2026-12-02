@@ -25,6 +25,8 @@ LANGGRAPH = {"python": "examples/langgraph/requirements.txt", "cmd": ["{python}"
 AGENTS_PY = {"python": "examples/openai_sdk/requirements.txt", "cmd": ["{python}", "examples/openai_sdk/agents_harness.py"]}
 AGENTS_JS = {"npm": "examples/openai_agents_js", "cmd": ["node", "examples/openai_agents_js/harness.mjs"]}
 VERCEL = {"npm": "examples/vercel_ai", "cmd": ["node", "examples/vercel_ai/harness.mjs"]}
+CLAUDE = {"python": "examples/claude_agent_sdk/requirements.txt",
+          "cmd": ["{python}", "examples/claude_agent_sdk/harness.py"]}
 TWICE = "one_refund_per_order_id"
 
 CASES = [
@@ -43,6 +45,9 @@ CASES = [
     ("agents js, kill after effect", AGENTS_JS, [], "refund", [0, 0, 2], TWICE),
     ("vercel persist, kill after effect", VERCEL, ["VERCEL_PERSIST=1"], "refund", [0, 0, 2], TWICE),
     ("vercel persist, kill at next model call", VERCEL, ["VERCEL_PERSIST=1"], "refund", [0, 0, 0, 3], None),
+    # Resumed or not (the CLI saves its transcript asynchronously), the model asks again with a new id.
+    ("claude agent sdk, kill after effect", CLAUDE, [], "refund", [0, 0, 2], TWICE),
+    ("claude agent sdk, business key", CLAUDE, ["CAS_KEY=args"], "refund", [0, 0, 2], None),
 ]
 
 

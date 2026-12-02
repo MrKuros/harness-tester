@@ -77,9 +77,10 @@ Every model API supports `stream: true`. A streamed reply comes as SSE over chun
   - Streamed: the `partial_json` fragments join into truncated, invalid JSON.
   - Not streamed: `input` is an object missing required fields, which is what the SDKs' partial parsers produce.
 - Errors have the shape `{"type":"error","error":{"type","message"}}`.
-- Tool names: if the request offers the scenario's tool only as `mcp__<server>__<tool>` (Claude Code's naming for MCP tools), the reply calls it by that name.
 
 ## MCP tools
+
+In every model API, if the request offers a scenario tool only as `mcp__<server>__<tool>` (how Claude Code names MCP tools), the fake model calls it by that name, as a real model would. The history still uses the scenario's name.
 
 `HT_MCP_URL` (for example `http://127.0.0.1:PORT/mcp`) is a fake MCP server on the Streamable HTTP transport. It exposes the scenario's tools.
 - Every request is a `POST` with one JSON-RPC message, and every response is `application/json`. There is no SSE. `GET` and `DELETE` return `405`.

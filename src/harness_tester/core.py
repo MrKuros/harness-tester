@@ -279,6 +279,18 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
     return server
 
 
+def _tool_name(scripted: str, body) -> str:
+    """The name to call a scenario tool by: as scripted, unless the request offers it only as
+    `mcp__<server>__<tool>` (how Claude Code names MCP tools), which a real model would then use."""
+    tools = body.get("tools") if isinstance(body, dict) else None
+    offered = [t.get("name") or (t.get("function") or {}).get("name") for t in tools
+               if isinstance(t, dict)] if isinstance(tools, list) else []
+    if scripted in offered:
+        return scripted
+    namespaced = [n for n in offered if isinstance(n, str) and n.startswith("mcp__") and n.endswith(f"__{scripted}")]
+    return namespaced[0] if len(namespaced) == 1 else scripted
+
+
 def _model(sim: Sim, scenario: ModuleType, fmt, body):
     """Fake model endpoint in wire format `fmt`, driven by the scenario's script."""
     try:
@@ -308,7 +320,7 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
         args = json.dumps(call["arguments"])
         if fault == "malformed_args":
             args = args[: len(args) // 2]
-        tool_calls.append({"id": f"call_{sim.call_seq}", "name": call["name"], "arguments": args})
+        tool_calls.append({"id": f"call_{sim.call_seq}", "name": _tool_name(call["name"], body), "arguments": args})
         if fault != "malformed_args":
             sim.issued[f"call_{sim.call_seq}"] = call
     if fault == "lost_reply":

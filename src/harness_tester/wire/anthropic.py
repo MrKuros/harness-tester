@@ -7,20 +7,11 @@ Malformed tool input. Anthropic sends `tool_use.input` as a JSON object, so the 
     partial-parse it silently and hand over an object with missing fields.
   - non-streaming: that same partial parse, so both modes deliver the same schema-violating object
     (`{}` or `{"order_id": "42"}` for the refund call).
-
-Tool names. Claude Code (and so the Claude Agent SDK) offers MCP tools as `mcp__<server>__<tool>`.
-The scripted model asks for the scenario's tool name; if the request offers that tool only under
-such a name, the reply uses the offered name, as a real model would.
 """
 
 from __future__ import annotations
 
 import json
-import threading
-
-# ponytail: parse() hands the request's tool names to render()/render_stream(), which the core calls
-# right after it in the same thread. Pass the request to render() once every wire format takes it.
-_request = threading.local()
 
 NAME = "anthropic"
 
@@ -47,8 +38,6 @@ def parse(body) -> tuple[list[dict], bool]:
         raise ValueError("max_tokens: Field required")
     if not isinstance(body.get("messages"), list) or not body["messages"]:
         raise ValueError("messages: must be a non-empty list")
-    tools = body.get("tools")
-    _request.tools = [t.get("name") for t in tools if isinstance(t, dict)] if isinstance(tools, list) else []
     out = [{"role": "system", "content": _text(body["system"], "system")}] if body.get("system") else []
     expected: set[str] = set()  # tool_use ids the next message must answer
     for i, m in enumerate(body["messages"]):
@@ -137,21 +126,13 @@ def _message(model: str, stop_reason, blocks: list[dict], output_tokens: int) ->
                       "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
 
 
-def _name(scripted: str) -> str:
-    offered = getattr(_request, "tools", [])
-    if scripted in offered:
-        return scripted
-    namespaced = [n for n in offered if isinstance(n, str) and n.startswith("mcp__") and n.endswith(f"__{scripted}")]
-    return namespaced[0] if len(namespaced) == 1 else scripted
-
-
 def _stop(tool_calls) -> str:
     return "tool_use" if tool_calls else "end_turn"
 
 
 def render(content: str | None, tool_calls: list[dict], model: str) -> dict:
     blocks = [{"type": "text", "text": content}] if content else []
-    blocks += [{"type": "tool_use", "id": c["id"], "name": _name(c["name"]), "input": _input(c["arguments"])}
+    blocks += [{"type": "tool_use", "id": c["id"], "name": c["name"], "input": _input(c["arguments"])}
                for c in tool_calls]
     return _message(model, _stop(tool_calls), blocks, 1)
 
@@ -175,7 +156,7 @@ def render_stream(content: str | None, tool_calls: list[dict], model: str, reque
             start = {"type": "text", "text": ""}
             deltas = [{"type": "text_delta", "text": t} for t in _pieces(value, 2)]
         else:
-            start = {"type": "tool_use", "id": value["id"], "name": _name(value["name"]), "input": {}}
+            start = {"type": "tool_use", "id": value["id"], "name": value["name"], "input": {}}
             deltas = [{"type": "input_json_delta", "partial_json": p} for p in _pieces(value["arguments"], 3)]
         chunks.append(_event("content_block_start", {"index": i, "content_block": start}))
         chunks += [_event("content_block_delta", {"index": i, "delta": d}) for d in deltas]

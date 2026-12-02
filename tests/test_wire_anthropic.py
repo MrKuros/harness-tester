@@ -159,22 +159,6 @@ def test_parse_accepts_claude_code_request_shape():
     assert msgs[3]["tool_calls"][0]["name"] == "mcp__pay__refund"
 
 
-@pytest.mark.parametrize("offered, expected", [
-    (["DeferredToolPlaceholder", "mcp__pay__refund"], "mcp__pay__refund"),  # Claude Code's MCP namespacing
-    (["refund", "mcp__pay__refund"], "refund"),  # an exact match wins
-    (["mcp__a__refund", "mcp__b__refund"], "refund"),  # ambiguous: keep the scripted name
-    (["mcp__pay__refund_all"], "refund"),
-    ([], "refund"),
-])
-def test_tool_name_follows_the_offered_mcp_name(offered, expected):
-    wire.parse(body([{"role": "user", "content": "x"}],
-                    tools=[{"name": n, "input_schema": {"type": "object"}} for n in offered]))
-    call = [{"id": "call_1", "name": "refund", "arguments": ARGS}]
-    assert wire.render(None, call, "m")["content"][0]["name"] == expected
-    starts = [d["content_block"] for e, d in sse(wire.render_stream(None, call, "m")) if e == "content_block_start"]
-    assert starts[0]["name"] == expected
-
-
 def _passes_with_coverage(cmd, runs, faults):
     report = explore(refund, cmd, runs=runs)
     assert report.failure is None, (report.failure.violations, report.failure.stderr)
@@ -201,14 +185,3 @@ has_node_sdk = shutil.which("node") and (SDK / "node_modules" / "@anthropic-ai" 
 ])
 def test_official_sdk_streaming_harness_passes(cmd):
     _passes_with_coverage(["env", "HT_STREAM=1", *cmd], 20, ["model:stream_cut", "model:malformed_args"])
-
-
-# The Claude Agent SDK, which drives the Claude Code CLI. Opt-in: set CLAUDE_AGENT_SDK_PYTHON to an
-# interpreter with claude-agent-sdk installed (see examples/claude_agent_sdk/README.md).
-CAS_PYTHON = os.environ.get("CLAUDE_AGENT_SDK_PYTHON")
-
-
-@pytest.mark.skipif(not CAS_PYTHON, reason="CLAUDE_AGENT_SDK_PYTHON not set")
-def test_claude_agent_sdk_harness_with_business_keys_passes():
-    cmd = ["env", "CAS_KEY=args", CAS_PYTHON, str(ROOT / "examples" / "claude_agent_sdk" / "harness.py")]
-    _passes_with_coverage(cmd, 20, ["model:stream_cut", "model:malformed_args"])

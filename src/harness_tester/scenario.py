@@ -46,8 +46,11 @@ def builtin_names() -> list[str]:
 
 def _matches(scripted: dict, name, args) -> bool:
     """A call or effect matches a scripted call when the name is the same and every scripted
-    argument has an equal value. Harnesses may add defaults or turn 50 into 50.0."""
-    return (name == scripted["name"] and isinstance(args, dict)
+    argument has an equal value. Harnesses may add defaults or turn 50 into 50.0, and may call
+    an MCP tool `refund` as `mcp__<server>__refund`."""
+    same = name == scripted["name"] or (isinstance(name, str) and name.startswith("mcp__")
+                                        and name.endswith(f"__{scripted['name']}"))
+    return (same and isinstance(args, dict)
             and all(k in args and args[k] == v for k, v in scripted["arguments"].items()))
 
 

@@ -38,6 +38,13 @@
      "note": "ToolLoopAgent, no persistence, key = toolCallId."},
     {"name": "Vercel AI SDK + saved messages", "npm": "examples/vercel_ai",
      "cmd": ["env", "VERCEL_PERSIST=1", "node", "examples/vercel_ai/harness.mjs"],
-     "note": "Messages saved in onStepEnd (the documented pattern) and resumed."}
+     "note": "Messages saved in onStepEnd (the documented pattern) and resumed."},
+
+    {"name": "Claude Agent SDK", "python": "examples/claude_agent_sdk/requirements.txt",
+     "cmd": ["{python}", "examples/claude_agent_sdk/harness.py"],
+     "note": "query() with resume, in-process MCP tool, key = tool_use id."},
+    {"name": "Claude Agent SDK + business key", "python": "examples/claude_agent_sdk/requirements.txt",
+     "cmd": ["env", "CAS_KEY=args", "{python}", "examples/claude_agent_sdk/harness.py"],
+     "note": "Key = refund:<order>:<amount>, stable across model re-asks and restarts."}
   ]
 }

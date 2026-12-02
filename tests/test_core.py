@@ -1,6 +1,5 @@
 """Core plumbing: connection attribution, order keys, rejected requests."""
 
-import json
 import sys
 import urllib.error
 import urllib.request
@@ -51,3 +50,17 @@ def test_unknown_tool_paths_are_in_the_history():
               "except Exception:\n    pass\nraise SystemExit(2)\n")
     r = run(load("refund"), [sys.executable, "-c", script], Choices(tape=[]))
     assert {"kind": "not_found", "method": "POST", "path": "/refundz"} in r.events
+
+
+@pytest.mark.parametrize("offered, expected", [
+    (["DeferredToolPlaceholder", "mcp__pay__refund"], "mcp__pay__refund"),  # Claude Code's MCP namespacing
+    (["refund", "mcp__pay__refund"], "refund"),  # an exact match wins
+    (["mcp__a__refund", "mcp__b__refund"], "refund"),  # ambiguous: keep the scripted name
+    (["mcp__pay__refund_all"], "refund"),
+    ([], "refund"),
+])
+def test_tool_name_follows_the_offered_mcp_name(offered, expected):
+    anthropic_style = {"tools": [{"name": n, "input_schema": {}} for n in offered]}
+    chat_style = {"tools": [{"type": "function", "function": {"name": n}} for n in offered]}
+    assert core._tool_name("refund", anthropic_style) == expected
+    assert core._tool_name("refund", chat_style) == expected
