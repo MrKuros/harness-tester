@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import shutil
 import signal
 import subprocess
@@ -369,7 +370,9 @@ def _size(tape: list[int]) -> tuple:
 
 
 def _failure(v: dict) -> tuple:
-    return (v["contract"], v["detail"])
+    """Identity of a failure for shrinking: contract + detail with numbers blanked,
+    so "happened 3 times" may shrink to "happened 2 times"."""
+    return (v["contract"], re.sub(r"\d+", "#", v["detail"]))
 
 
 def shrink(scenario: ModuleType, cmd: list[str], failing: Result, budget: int = 200) -> Result:

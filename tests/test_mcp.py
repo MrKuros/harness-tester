@@ -145,5 +145,5 @@ def test_sdk_harness_passes(cmd):
 def test_sdk_harness_without_idempotency_key_refunds_twice(cmd):
     report = explore(refund, ["env", "MCP_BUGS=no_idempotency", *cmd], runs=100)
     assert report.failure is not None
-    assert report.shrunk.violations[0]["contract"] == "one_refund_per_order"
+    assert report.shrunk.violations[0]["contract"] == "one_refund_per_order_id"
     assert report.deterministic
