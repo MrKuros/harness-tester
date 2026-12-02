@@ -1,6 +1,9 @@
 """Core plumbing: connection attribution, order keys, rejected requests."""
 
+import json
+import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -8,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from harness_tester import Choices, core, load, run
+from harness_tester.cli import main
 
 
 def test_connection_accepted_after_a_kill_belongs_to_the_killed_process():
@@ -78,3 +82,98 @@ def test_replay_uses_the_window_the_run_started_with(monkeypatch):
     again = core.replay(load("refund"), cmd, recorded)
     assert core.signature(again) == core.signature(recorded)
     assert core.repro(load("refund"), cmd, recorded)["parallel"] is False
+
+
+def test_children_left_behind_neither_hang_the_run_nor_outlive_it(tmp_path):
+    # The background sleep keeps the stderr it inherited open; the exit must still be seen at once.
+    pidfile = tmp_path / "pid"
+    cmd = ["sh", "-c", f"sleep 60 & echo $! > {pidfile}; exit 2"]
+    started = time.monotonic()
+    r = run(load("refund"), cmd, Choices(tape=[]))
+    assert time.monotonic() - started < 10
+    assert {"kind": "exit", "code": 2} in r.events and not any(e["kind"] == "timeout" for e in r.events)
+    pid = int(pidfile.read_text())
+    for _ in range(50):  # the kill is immediate; reaping by init may take a moment
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        pytest.fail("the harness's child survived the run")
+
+
+BAD_BODIES = [
+    {"model": "m", "messages": [{"role": "user", "content": [{"type": "text", "text": 5}]}]},
+    {"model": "m", "messages": [{"role": "assistant", "content": None, "tool_calls": "x"}]},
+    {"model": "m", "messages": [{"role": "assistant", "tool_calls": [{"id": ["a"], "function": {}}]},
+                                {"role": "tool", "tool_call_id": ["a"], "content": "x"}]},
+    {"model": "m", "messages": [{"role": "user", "content": "hi"}], "tools": [{"function": "x"}, 5]},
+]
+
+
+def test_garbage_from_the_harness_is_its_own_fault_not_a_tester_error():
+    script = ("import json, os, sys, urllib.request\n"
+              "base = os.environ['OPENAI_BASE_URL']\n"
+              "for path, body in json.loads(sys.argv[1]):\n"
+              "    req = urllib.request.Request(base + path, json.dumps(body).encode(), {'Content-Type': 'application/json'})\n"
+              "    try:\n        urllib.request.urlopen(req)\n    except Exception:\n        pass\n"
+              "mcp = urllib.request.Request(os.environ['HT_MCP_URL'], json.dumps({'jsonrpc': '2.0', 'id': 1, "
+              "'method': 'tools/call', 'params': {'name': ['refund'], 'arguments': {}}}).encode(),"
+              " {'Content-Type': 'application/json'})\n"
+              "try:\n    urllib.request.urlopen(mcp)\nexcept Exception:\n    pass\n"
+              "raise SystemExit(2)\n")
+    requests = [["/chat/completions", b] for b in BAD_BODIES] + [["/responses", {"input": [{"type": "function_call_output", "call_id": ["x"]}]}]]
+    r = run(load("refund"), [sys.executable, "-c", script, json.dumps(requests)], Choices(tape=[]))
+    kinds = [e["kind"] for e in r.events]
+    assert "tester_error" not in kinds, r.events
+    assert {v["contract"] for v in r.violations} == {"completes_without_faults"}
+
+
+def test_tester_side_problems_replace_the_harness_verdict():
+    script = ("import json, os, urllib.request\n"
+              "req = urllib.request.Request(os.environ['OPENAI_BASE_URL'] + '/responses', json.dumps("
+              "{'model': 'm', 'input': 'hi', 'previous_response_id': 'resp_1'}).encode(), {'Content-Type': 'application/json'})\n"
+              "try:\n    urllib.request.urlopen(req)\nexcept Exception:\n    pass\n"
+              "raise SystemExit(1)\n")
+    r = run(load("refund"), [sys.executable, "-c", script], Choices(tape=[]))
+    assert {v["contract"] for v in r.violations} == {"tester_unsupported"}
+
+
+def test_scenario_tool_paths_win_over_model_and_mcp_routes():
+    spec = json.loads((Path(core.__file__).parent / "scenarios" / "refund.json").read_text())
+    spec["tools"][0]["http"] = "/sms/v1/messages"
+    script = ("import json, os, urllib.request\n"
+              "urllib.request.urlopen(urllib.request.Request(os.environ['HT_TOOLS_URL'] + '/sms/v1/messages', "
+              "json.dumps({'order_id': '42', 'amount': 50}).encode(), {'Content-Type': 'application/json'}))\n"
+              "raise SystemExit(2)\n")
+    r = run(load(spec), [sys.executable, "-c", script], Choices(tape=[]))
+    assert any(e["kind"] == "effect" for e in r.events), r.events
+
+
+def test_unreadable_request_bodies_are_rejected_and_logged():
+    script = ("import http.client, os, sys\n"
+              "host, port = os.environ['HT_TOOLS_URL'].split('//')[1].split(':')\n"
+              "for length in ['nope', str(10**12)]:\n"
+              "    c = http.client.HTTPConnection(host, int(port), timeout=5)\n"
+              "    c.putrequest('POST', '/refunds'); c.putheader('Content-Length', length); c.endheaders()\n"
+              "    print(c.getresponse().status, file=sys.stderr)\n"
+              "raise SystemExit(2)\n")
+    r = run(load("refund"), [sys.executable, "-c", script], Choices(tape=[]))
+    assert [e["kind"] for e in r.events].count("bad_request") == 2
+    assert r.stderr.split() == ["400", "413"]
+
+
+@pytest.mark.parametrize("argv", [["run", "--window", "-0.001"], ["explore", "--runs", "0"],
+                                  ["explore", "--out", "/nonexistent/dir/repro.json"]])
+def test_cli_rejects_bad_numbers_and_paths_up_front(argv):
+    with pytest.raises(SystemExit) as e:
+        main([*argv, "--", sys.executable, "-c", "pass"])
+    assert e.value.code == 2
+
+
+def test_contracts_count_effects_with_list_valued_fields():
+    from harness_tester.contracts import at_most_once
+    check = at_most_once("once", lambda e: (e["tool"], e["args"]["tags"]))
+    events = [{"kind": "effect", "tool": "t", "args": {"tags": ["a", {"b": 1}]}}] * 2
+    assert check(events) and "2 times" in check(events)[0]["detail"]

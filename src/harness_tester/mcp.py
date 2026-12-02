@@ -59,10 +59,12 @@ def handle(sim, scenario, world, method: str, headers, body):
                  for t in scenario.TOOLS]
         return _ok(rid, {"tools": tools, "cacheScope": "public", "ttlMs": 0})
     if rpc == "tools/call":
-        name = params.get("name")
-        if name not in {t["name"] for t in scenario.TOOLS}:
+        name, key = params.get("name"), meta.get(KEY)
+        if not isinstance(name, str) or name not in {t["name"] for t in scenario.TOOLS}:
             return _error(rid, -32602, f"unknown tool {name!r}")
-        out = world.call(name, params.get("arguments"), meta.get(KEY))
+        if key is not None and not isinstance(key, str):
+            return _error(rid, -32602, f"_meta.{KEY} must be a string")
+        out = world.call(name, params.get("arguments"), key)
         if out is None:  # lost ack or killed harness: drop the connection
             return None
         status, result = out

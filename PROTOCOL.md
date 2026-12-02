@@ -14,7 +14,7 @@ The tester starts the harness command with these environment variables:
 | `HT_WORKDIR` | An empty directory that survives restarts within one run. The harness keeps its persistent state here. |
 | `HT_TASK` | The user task, as plain text. Use it as the first user message. |
 
-Both fake services speak HTTP/1.1 with keep-alive, and accept `Content-Length` or chunked request bodies.
+Both fake services speak HTTP/1.1 with keep-alive, and accept `Content-Length` or chunked request bodies of up to 16 MiB. A body the tester cannot read (bad length or chunk size, too large) gets `400`/`413` and is logged as `bad_request`. A scenario tool's `http` path takes priority over the model and MCP routes.
 
 Fake model, `POST $OPENAI_BASE_URL/chat/completions`:
 - Accepts a standard Chat Completions body (`model`, `messages`, `tools`, …).
@@ -105,6 +105,7 @@ In every model API, if the request offers a scenario tool only as `mcp__<server>
 - Exit `0` when it believes the task is done.
 - Exit `2` when it gives up cleanly (it knows it failed).
 - Any other exit code, or running longer than the timeout, counts as a crash.
+- When a harness process ends, anything left in its process group is killed. Don't leave helpers running between restarts.
 - It may be killed (`SIGKILL`) at any moment. The kill goes to the harness's whole process group, so wrapper scripts are fine. It is then restarted with the same command and the same `HT_WORKDIR`, and must continue from whatever it persisted there.
 - Each process may run for at most 30 seconds. Longer counts as a hang.
 - With no faults injected, it must finish the task and exit `0`. Otherwise a harness that always gives up would pass.
@@ -143,9 +144,10 @@ Each run records a list of JSON objects with a `kind` field:
 | `model_rejected` | `api`, `reason` (the fake model answered `400` because the request was invalid) |
 | `not_found` | `method`, `path` (the harness called a tool path the scenario doesn't define) |
 | `tester_error` | `what` (an internal error in harness-tester; reported as `tester_error`, never blamed on the harness) |
+| `bad_request` | `method`, `path`, `reason` (the request body could not be read) |
 | `order` | `batch` (number of concurrent requests), `picked` (index in canonical order) |
 
-A contract is a function `events -> list[{"contract": str, "detail": str}]`. An empty list means pass.
+A contract is a function `events -> list[{"contract": str, "detail": str}]`. An empty list means pass. When a run has `unsupported` or `tester_error` events, only those are reported (`tester_unsupported`, `tester_error`): the tester failed the harness, so the harness's contracts are not judged.
 
 ## Scenarios
 

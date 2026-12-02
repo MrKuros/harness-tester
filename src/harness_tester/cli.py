@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from harness_tester import core
@@ -21,6 +22,20 @@ def _print_events(events: list[dict]) -> None:
     for e in events:
         fields = " ".join(f"{k}={json.dumps(v)}" for k, v in e.items() if k != "kind")
         print(f"  {e['kind']:<12} {fields}")
+
+
+def _count(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"{text}: must be 1 or more")
+    return n
+
+
+def _seconds(text: str) -> float:
+    v = float(text)
+    if not 0 <= v <= 10:
+        raise argparse.ArgumentTypeError(f"{text}: must be between 0 and 10 seconds")
+    return v
 
 
 def _set_window(seconds: float) -> None:
@@ -78,7 +93,7 @@ def _replay(args) -> int:
         print("WARNING: this repro was written by an older harness-tester, which mixed the delivery order of "
               "parallel requests into the fault tape; for a harness that sends parallel requests it may not "
               "replay as recorded.", file=sys.stderr)
-    _set_window(repro.get("window", core.ARRIVAL_WINDOW))
+    _set_window(max(0.0, float(repro.get("window", core.ARRIVAL_WINDOW))))
     r = run(load(repro["scenario"]), repro["harness"], Choices(tape=repro["tape"], order=repro.get("order", [])),
             repro.get("parallel", False))
     _print_events(r.events)
@@ -119,18 +134,18 @@ def main(argv: list[str] | None = None) -> int:
     e = sub.add_parser("explore", help="run many seeded fault schedules against a harness")
     e.add_argument("--scenario", default="refund",
                    help=f"built-in scenario ({', '.join(builtin_names())}) or path to a scenario JSON file")
-    e.add_argument("--runs", type=int, default=100)
+    e.add_argument("--runs", type=_count, default=100)
     e.add_argument("--seed", type=int, default=0)
     e.add_argument("--p", type=float, default=0.3, help="fault probability per decision")
     e.add_argument("--out", default="repro.json")
-    e.add_argument("--window", type=float, default=core.ARRIVAL_WINDOW,
+    e.add_argument("--window", type=_seconds, default=core.ARRIVAL_WINDOW,
                    help="seconds to wait for concurrent requests to arrive together (raise on slow machines "
                         "if parallel requests don't replay identically)")
     e.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
     m = sub.add_parser("matrix", help="run every harness in a config against every scenario; write a markdown table")
     m.add_argument("config")
     m.add_argument("--out", default="conformance-results")
-    m.add_argument("--runs", type=int, help="seeds per cell (default: the config's runs)")
+    m.add_argument("--runs", type=_count, help="seeds per cell (default: the config's runs)")
     m.add_argument("--only", help="only harnesses whose name contains this")
     m.add_argument("--jobs", type=lambda v: max(1, int(v)), default=4, help="cells run in parallel")
     m.add_argument("--shrink-budget", type=int, default=100)
@@ -139,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--tape", type=_decisions, default=[], help="fault decisions, e.g. 0,0,2; missing ones are 0 (no fault)")
     t.add_argument("--order", type=_decisions, default=[],
                    help="delivery-order decisions for concurrent requests (0 = canonical)")
-    t.add_argument("--window", type=float, default=core.ARRIVAL_WINDOW)
+    t.add_argument("--window", type=_seconds, default=core.ARRIVAL_WINDOW)
     t.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
     r = sub.add_parser("replay", help="replay a repro file exactly")
     r.add_argument("repro")
@@ -149,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
             args.harness = args.harness[1:]
         if not args.harness:
             parser.error("give the harness command after --, e.g. -- python my_harness.py")
+    if args.command == "explore" and not os.path.isdir(os.path.dirname(os.path.abspath(args.out))):
+        parser.error(f"--out {args.out}: directory does not exist")  # before the runs, not after
     try:
         if args.command == "explore":
             return _explore(args)
@@ -158,7 +175,7 @@ def main(argv: list[str] | None = None) -> int:
             from harness_tester.matrix import run_matrix  # noqa: PLC0415
             return run_matrix(args.config, args.out, args.runs, args.only, args.jobs, args.shrink_budget)
         return _replay(args)
-    except (FileNotFoundError, json.JSONDecodeError, ConfigError) as e:  # missing binary/repro/config, bad config
+    except (OSError, json.JSONDecodeError, ConfigError) as e:  # missing or non-executable binary, repro, config
         print(f"harness-tester: {e}", file=sys.stderr)
         if args.command == "replay" and isinstance(e, FileNotFoundError):
             print("A repro must be replayed from the directory it was recorded in (for matrix repros: the "

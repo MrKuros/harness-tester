@@ -136,10 +136,13 @@ class Sim:
         # ponytail: fixed arrival windows; requests of one parallel batch must arrive less
         # than a window apart. Longer once overlap is seen (in this run or an earlier one of
         # the same exploration), since harnesses that send parallel requests keep doing it.
-        time.sleep(PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW)
+        try:
+            time.sleep(PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW)
+        finally:
+            with self._gate:
+                self._settling -= 1
+                self._gate.notify_all()
         with self._gate:
-            self._settling -= 1
-            self._gate.notify_all()
             # Pick only once the batch is quiet: nothing running, nobody still arriving.
             while True:
                 if self._stale(gen):
@@ -179,9 +182,12 @@ class Sim:
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
+    """SIGKILL the harness's process group (its pid is the group id, see start_new_session).
+    Also called after the leader was reaped, for children it left behind: Linux hands out pids
+    in sequence, so the id is not reused that fast."""
     try:
         os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
         pass
 
 
@@ -203,9 +209,15 @@ def _stable(body):
     return body
 
 
+MAX_BODY = 16 * 2**20  # bytes; larger request bodies are rejected with 413
+
+
 def _read_chunked(rfile) -> bytes:
+    """Raises ValueError on a malformed chunk size or a body over MAX_BODY."""
     out = b""
-    while size := int(rfile.readline().split(b";")[0].strip() or b"0", 16):
+    while size := int(rfile.readline(64).split(b";")[0].strip() or b"0", 16):
+        if size < 0 or len(out) + size > MAX_BODY:
+            raise ValueError("request body too large")
         out += rfile.read(size)
         rfile.readline()
     while rfile.readline().strip():  # trailers
@@ -232,14 +244,32 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
         def do_DELETE(self):
             self._dispatch()
 
+        def _reject(self, status: int, reason: str):
+            """A request the tester cannot even read: answer, log it, and close the connection."""
+            if not sim._stale(self.gen):
+                sim.log("bad_request", method=self.command, path=self.path, reason=reason)
+            self.close_connection = True
+            data = json.dumps({"error": reason}).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def _dispatch(self):
-            if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
-                raw = _read_chunked(self.rfile)
-            else:
-                raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            try:
+                if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
+                    raw = _read_chunked(self.rfile)
+                else:
+                    length = int(self.headers.get("Content-Length") or 0)
+                    if not 0 <= length <= MAX_BODY:
+                        raise ValueError(f"Content-Length {length} is negative or over {MAX_BODY}")
+                    raw = self.rfile.read(length)
+            except ValueError as e:  # also int() of a garbage length
+                return self._reject(413 if "large" in str(e) or "over" in str(e) else 400, str(e))
             try:
                 body = json.loads(raw) if raw else None
-            except ValueError:
+            except (ValueError, RecursionError):  # RecursionError: absurdly deep nesting
                 body = raw.decode(errors="replace")
             order_key = f"{self.command} {self.path} {json.dumps(_stable(body), sort_keys=True)}"
             out = sim.handle(self.gen, order_key, lambda: handle(self.command, self.path, self.headers, body))
@@ -291,8 +321,10 @@ def _tool_name(scripted: str, body) -> str:
     """The name to call a scenario tool by: as scripted, unless the request offers it only as
     `mcp__<server>__<tool>` (how Claude Code names MCP tools), which a real model would then use."""
     tools = body.get("tools") if isinstance(body, dict) else None
-    offered = [t.get("name") or (t.get("function") or {}).get("name") for t in tools
-               if isinstance(t, dict)] if isinstance(tools, list) else []
+    offered = []
+    for t in tools if isinstance(tools, list) else []:
+        fn = t.get("function") if isinstance(t, dict) else None
+        offered.append(t.get("name") or (fn.get("name") if isinstance(fn, dict) else None) if isinstance(t, dict) else None)
     if scripted in offered:
         return scripted
     namespaced = [n for n in offered if isinstance(n, str) and n.startswith("mcp__") and n.endswith(f"__{scripted}")]
@@ -303,9 +335,10 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
     """Fake model endpoint in wire format `fmt`, driven by the scenario's script."""
     try:
         messages, stream = fmt.parse(body)
-    except ValueError as e:  # the harness sent an invalid request
-        sim.log("model_rejected", api=fmt.NAME, reason=str(e))
-        return 400, fmt.error(400, str(e))
+    except (ValueError, TypeError, AttributeError, KeyError, RecursionError) as e:  # the harness sent an invalid request
+        reason = str(e) if isinstance(e, ValueError) else f"malformed request ({type(e).__name__}: {e})"
+        sim.log("model_rejected", api=fmt.NAME, reason=reason)
+        return 400, fmt.error(400, reason)
     except NotImplementedError as e:  # valid request the fake cannot serve: the tester's gap, not the harness's
         sim.log("unsupported", what=f"{fmt.NAME}: {e}")
         return 400, fmt.error(400, f"harness-tester does not support this yet: {e}")
@@ -363,6 +396,8 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
 
     def handle(method, path, headers, body):
         path = path.split("?")[0].rstrip("/") or "/"
+        if any(t.get("http") == path for t in scenario.tools.values()):  # a scenario's own paths win
+            return world.handle(method, path, headers, body)
         for fmt in FORMATS:
             if fmt.matches(method, path):
                 return _model(sim, scenario, fmt, body)
@@ -380,21 +415,29 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
     try:
         # Every kill spends one fault, so MAX_FAULTS + 1 incarnations always suffice.
         for n in range(scenario.MAX_FAULTS + 1):
-            with sim.lock:
-                sim.gen, sim.killed = n, False
-                sim.log("start", n=n)
-                # New session = own process group, so a kill also reaches wrapped commands.
-                sim.proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                            stderr=subprocess.PIPE, start_new_session=True)
-            try:
-                _, err = sim.proc.communicate(timeout=INCARNATION_TIMEOUT)
-            except subprocess.TimeoutExpired:
+            # stderr goes to a file, not a pipe: children the harness leaves behind keep a pipe
+            # open, and waiting for its EOF would hang the run.
+            with tempfile.TemporaryFile() as err:
+                with sim.lock:
+                    sim.gen, sim.killed = n, False
+                    sim.log("start", n=n)
+                    # New session = own process group, so a kill also reaches wrapped commands.
+                    sim.proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                                stderr=err, start_new_session=True)
+                try:
+                    sim.proc.wait(timeout=INCARNATION_TIMEOUT)
+                    hung = False
+                except subprocess.TimeoutExpired:
+                    hung = True
+                # Always: children it left running must not outlive their incarnation.
+                # ponytail: a child that left the group (setsid) escapes; a cgroup would catch it.
                 _kill_group(sim.proc)
-                _, err = sim.proc.communicate()
-                stderr += err
+                sim.proc.wait()
+                err.seek(max(0, err.seek(0, os.SEEK_END) - 8000))
+                stderr = (stderr + err.read())[-8000:]
+            if hung:
                 sim.log("timeout")
                 break
-            stderr += err
             if not sim.killed:
                 sim.log("exit", code=sim.proc.returncode)
                 break
@@ -406,11 +449,12 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
         server.shutdown()
         server.server_close()
         shutil.rmtree(workdir, ignore_errors=True)
-    violations = [v for check in scenario.CONTRACTS for v in check(sim.events)]
-    violations += [{"contract": "tester_unsupported", "detail": f"harness used {e['what']}, which the tester "
+    tester = [{"contract": "tester_unsupported", "detail": f"harness used {e['what']}, which the tester "
                     "does not support yet"} for e in sim.events if e["kind"] == "unsupported"]
-    violations += [{"contract": "tester_error", "detail": f"internal error in harness-tester ({e['what']}); "
+    tester += [{"contract": "tester_error", "detail": f"internal error in harness-tester ({e['what']}); "
                     "please report it"} for e in sim.events if e["kind"] == "tester_error"]
+    # When the tester could not serve the harness, the harness's own verdict means nothing.
+    violations = tester or [v for check in scenario.CONTRACTS for v in check(sim.events)]
     return Result(choices.tape, sim.events, violations,
                   stderr.decode(errors="replace")[-4000:], sim.overlap, choices.order, parallel)
 

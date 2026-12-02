@@ -26,9 +26,18 @@ def no_self_crash(events: list[Event]) -> list[Violation]:
     return out
 
 
+def _hashable(v):
+    """Lists and objects in arguments (JSON) as tuples, so they can be counted."""
+    if isinstance(v, (list, tuple)):
+        return tuple(map(_hashable, v))
+    if isinstance(v, dict):
+        return tuple(sorted((k, _hashable(x)) for k, x in v.items()))
+    return v
+
+
 def at_most_once(name: str, key: Callable[[Event], Hashable]) -> Check:
     def check(events: list[Event]) -> list[Violation]:
-        counts = Counter(key(e) for e in events if e["kind"] == "effect")
+        counts = Counter(_hashable(key(e)) for e in events if e["kind"] == "effect")
         return [
             {"contract": name, "detail": f"effect {k!r} happened {n} times"}
             for k, n in counts.items()

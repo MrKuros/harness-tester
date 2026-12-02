@@ -133,6 +133,11 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
                budget: int = 100) -> int:
     config_path, out_dir = Path(config_path).absolute(), Path(out).absolute()
     config = json.loads(config_path.read_text())
+    if not isinstance(config, dict) or not isinstance(config.get("scenarios"), list) or not all(
+            isinstance(h, dict) and isinstance(h.get("name"), str) and isinstance(h.get("cmd"), list)
+            for h in config.get("harnesses", [])):
+        raise ConfigError(f"{config_path}: expected {{\"scenarios\": [...], \"harnesses\": "
+                          "[{\"name\": str, \"cmd\": [...]}, ...]}")
     harnesses = [h for h in config.get("harnesses", []) if not only or only in h["name"]]
     if not harnesses:
         raise ConfigError(f"no harnesses to run in {config_path}" + (f" matching {only!r}" if only else ""))
