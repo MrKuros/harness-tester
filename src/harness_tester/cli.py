@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from harness_tester import refund
+from harness_tester import core, refund
 from harness_tester.core import Choices, explore, run, trim
 
 SCENARIOS = {"refund": refund}
@@ -25,13 +25,14 @@ def _print_events(events: list[dict]) -> None:
 
 def _explore(args) -> int:
     scenario = SCENARIOS[args.scenario]
+    core.ARRIVAL_WINDOW, core.PARALLEL_WINDOW = args.window, max(4 * args.window, core.PARALLEL_WINDOW)
     report = explore(scenario, args.harness, runs=args.runs, seed=args.seed, p=args.p)
     print(f"runs: {report.runs}   faults injected:")
     for name, count in sorted(report.coverage.items()):
         print(f"  {name:<32} {count}")
     if report.overlap:
-        print("WARNING: the harness sent overlapping requests. Black-box replay is only exact for\n"
-              "harnesses that make one request at a time; results may not reproduce.")
+        print("NOTE: the harness sends parallel requests. They are ordered by the tape when they arrive\n"
+              "within --window of each other; the replay check below shows whether that held.")
     if report.failure is None:
         print("PASS: no contract violations")
         return 0
@@ -80,6 +81,9 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--seed", type=int, default=0)
     e.add_argument("--p", type=float, default=0.3, help="fault probability per decision")
     e.add_argument("--out", default="repro.json")
+    e.add_argument("--window", type=float, default=core.ARRIVAL_WINDOW,
+                   help="seconds to wait for concurrent requests to arrive together (raise on slow machines "
+                        "if parallel requests don't replay identically)")
     e.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
     r = sub.add_parser("replay", help="replay a repro file exactly")
     r.add_argument("repro")

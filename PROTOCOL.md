@@ -40,7 +40,7 @@ Fake services are defined by each scenario. For the `refund` scenario:
 - It may be killed (`SIGKILL`) at any moment. The kill goes to the harness's whole process group, so wrapper scripts are fine. It is then restarted with the same command and the same `HT_WORKDIR`, and must continue from whatever it persisted there.
 - Each process may run for at most 30 seconds. Longer counts as a hang.
 - With no faults injected, it must finish the task and exit `0`. Otherwise a harness that always gives up would pass.
-- It should make **one request at a time**. Replay is exact only then. Overlapping requests are detected and reported.
+- It may send requests in parallel. Requests that arrive within a short window of each other (default 5 ms, `--window`) form a batch. They are delivered one at a time, in an order chosen by the tape: choice 0 is a canonical order by request content. So parallel tool calls get explored in different orders, and a failing order replays exactly. If a batch is spread out more than the window allows, for example on an overloaded machine, the replay check reports it as not reproducible.
 
 ## Faults the tester can inject
 
@@ -70,5 +70,6 @@ Each run records a list of JSON objects with a `kind` field:
 | `exit` | `code` |
 | `timeout` | |
 | `unsupported` | `what` (a request feature the tester cannot fake yet) |
+| `order` | `batch` (number of concurrent requests), `picked` (index in canonical order) |
 
 A contract is a function `events -> list[{"contract": str, "detail": str}]`. An empty list means pass.

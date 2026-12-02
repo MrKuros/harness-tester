@@ -1,21 +1,24 @@
-"""Fixture: a harness that fires several model requests at once (not sequential)."""
+"""Fixture: a harness that sends refunds for several orders at the same time."""
 import json
 import os
+import sys
 import threading
 import urllib.request
 
-URL = os.environ["OPENAI_BASE_URL"] + "/chat/completions"
-BODY = json.dumps({"model": "sim", "messages": [{"role": "user", "content": "hi"}]}).encode()
+URL = os.environ["HT_TOOLS_URL"] + "/refunds"
+ORDERS = sys.argv[1:] or ["1", "2"]
 
 
-def call():
+def refund(order_id):
+    body = json.dumps({"order_id": order_id, "amount": 1}).encode()
+    req = urllib.request.Request(URL, body, {"Content-Type": "application/json", "Idempotency-Key": order_id})
     try:
-        urllib.request.urlopen(urllib.request.Request(URL, BODY, {"Content-Type": "application/json"}), timeout=5)
+        urllib.request.urlopen(req, timeout=5).read()
     except Exception:
         pass
 
 
-threads = [threading.Thread(target=call) for _ in range(8)]
+threads = [threading.Thread(target=refund, args=(o,)) for o in ORDERS]
 for t in threads:
     t.start()
 for t in threads:

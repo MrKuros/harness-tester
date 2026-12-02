@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from harness_tester import Choices, explore, run
-from harness_tester import refund
+from harness_tester import core, refund
 from harness_tester.core import signature, trim
 
 TOY = Path(__file__).resolve().parent.parent / "examples" / "toy_harness"
@@ -79,9 +79,22 @@ def test_kill_reaches_harness_behind_a_wrapper():
     assert "one_refund_per_order" in {v["contract"] for v in r.violations}
 
 
-def test_overlapping_requests_are_detected():
-    cmd = [sys.executable, str(Path(__file__).parent / "fixtures" / "parallel_harness.py")]
-    assert any(run(refund, cmd, Choices(tape=[])).overlap for _ in range(10))
+def _effect_order(tape, orders=("1", "2")):
+    cmd = [sys.executable, str(Path(__file__).parent / "fixtures" / "parallel_harness.py"), *orders]
+    r = run(refund, cmd, Choices(tape=tape))
+    assert r.overlap
+    return [e["order_id"] for e in r.events if e["kind"] == "effect"]
+
+
+def test_parallel_requests_are_ordered_by_the_tape(monkeypatch):
+    # Wide windows: this checks the ordering mechanism, not how fast the machine is.
+    monkeypatch.setattr(core, "ARRIVAL_WINDOW", 0.05)
+    monkeypatch.setattr(core, "PARALLEL_WINDOW", 0.1)
+    # Choice 0 = canonical order; another choice picks a different request first.
+    assert {tuple(_effect_order([])) for _ in range(5)} == {("1", "2")}
+    assert {tuple(_effect_order([1])) for _ in range(5)} == {("2", "1")}
+    # Ordering choices share the tape with fault choices: pick "3", no faults for it, then pick "2".
+    assert {tuple(_effect_order([2, 0, 0, 1], orders=("1", "2", "3"))) for _ in range(5)} == {("3", "2", "1")}
 
 
 def test_toy_harness_is_sequential():

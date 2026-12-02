@@ -35,7 +35,8 @@ from harness_tester import mcp
 from harness_tester.wire import FORMATS
 
 INCARNATION_TIMEOUT = 30.0  # seconds one harness process may run before it counts as hung
-ARRIVAL_WINDOW = 0.002  # seconds each request waits, so overlapping requests are detected
+ARRIVAL_WINDOW = 0.005   # seconds each request waits, so concurrent requests are seen together
+PARALLEL_WINDOW = 0.02   # used once the harness has shown it sends parallel requests
 
 
 class Choices:
@@ -72,10 +73,16 @@ class Sim:
         self.killed = False   # current incarnation was killed by the tester
         self.closed = False   # run is over; late requests are dropped
         self.call_seq = 0
-        self.inflight = 0
         self.overlap = False  # the harness had two requests open at once
         self.lock = threading.RLock()
-        self._inflight_lock = threading.Lock()
+        # Delivery gate: requests that arrive together wait, then go one at a time in
+        # an order the tape picks (choice 0 = canonical order by request content).
+        self._gate = threading.Condition()
+        self._pending: list[tuple] = []
+        self._active: tuple | None = None
+        self._picked: tuple | None = None
+        self._settling = 0   # requests still inside their arrival window
+        self._tickets = 0
 
     def log(self, kind: str, **data) -> None:
         with self.lock:
@@ -100,22 +107,49 @@ class Sim:
             self.log("crash")
             _kill_group(self.proc)
 
-    def handle(self, gen: int, route):
-        """Run `route()` for a request from incarnation `gen`, serialized; drop stale requests."""
-        with self._inflight_lock:
-            self.inflight += 1
-            self.overlap |= self.inflight > 1
+    def handle(self, gen: int, order_key: str, route):
+        """Run `route()` for a request from incarnation `gen`. Requests run one at a time;
+        concurrent ones are ordered by the tape. Requests from dead incarnations are dropped."""
+        with self._gate:
+            self._tickets += 1
+            ticket = (order_key, self._tickets)
+            self._pending.append(ticket)
+            self._settling += 1
+            if len(self._pending) > 1 or self._active is not None:
+                self.overlap = True
+        # ponytail: fixed arrival windows; requests of one parallel batch must arrive less
+        # than a window apart. Longer once overlap is seen, since harnesses that send
+        # parallel requests usually keep doing it.
+        time.sleep(PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW)
+        with self._gate:
+            self._settling -= 1
+            self._gate.notify_all()
+            # Pick only once the batch is quiet: nothing running, nobody still arriving.
+            while not (self._active is None and self._settling == 0 and self._next() == ticket):
+                self._gate.wait()
+            self._pending.remove(ticket)
+            self._active, self._picked = ticket, None
         try:
-            # ponytail: a short arrival window so concurrent requests are seen as concurrent.
-            # Upgrade path for parallel harnesses: batch arrivals and order them canonically.
-            time.sleep(ARRIVAL_WINDOW)
             with self.lock:
                 if gen != self.gen or self.killed or self.closed:
                     return None
                 return route()
         finally:
-            with self._inflight_lock:
-                self.inflight -= 1
+            with self._gate:
+                self._active = None
+                self._gate.notify_all()
+
+    def _next(self) -> tuple:
+        """The pending request to run next. Only called while no request is running,
+        so the decision is never interleaved with fault decisions."""
+        if self._picked not in self._pending:
+            batch = sorted(self._pending)
+            # ties (identical requests) keep arrival order, which is harmless: they are interchangeable
+            i = self.choices.choose(len(batch)) if len(batch) > 1 else 0
+            self._picked = batch[i]
+            if len(batch) > 1:
+                self.log("order", batch=len(batch), picked=i)
+        return self._picked
 
 
 def _kill_group(proc: subprocess.Popen) -> None:
@@ -170,7 +204,8 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
                 body = json.loads(raw) if raw else None
             except ValueError:
                 body = raw.decode(errors="replace")
-            out = sim.handle(self.gen, lambda: handle(self.command, self.path, self.headers, body))
+            order_key = f"{self.command} {self.path} {json.dumps(body, sort_keys=True)}"
+            out = sim.handle(self.gen, order_key, lambda: handle(self.command, self.path, self.headers, body))
             if out is None:  # lost response or killed harness: close without replying
                 self.close_connection = True
                 return
@@ -393,6 +428,6 @@ def explore(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0
             report.failure = r
             report.shrunk = shrink(scenario, cmd, r)
             again = run(scenario, cmd, Choices(tape=trim(report.shrunk.tape)))
-            report.deterministic = signature(again) == signature(report.shrunk) and not again.overlap
+            report.deterministic = signature(again) == signature(report.shrunk)
             break
     return report
