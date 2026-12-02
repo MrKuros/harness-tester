@@ -31,6 +31,9 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import ModuleType
 
+from harness_tester import mcp
+from harness_tester.wire import FORMATS
+
 INCARNATION_TIMEOUT = 30.0  # seconds one harness process may run before it counts as hung
 ARRIVAL_WINDOW = 0.002  # seconds each request waits, so overlapping requests are detected
 
@@ -122,6 +125,13 @@ def _kill_group(proc: subprocess.Popen) -> None:
         pass
 
 
+@dataclass
+class Stream:
+    """A streamed (SSE) response. `cut` closes the connection before the stream ends."""
+    chunks: list[bytes]
+    cut: bool = False
+
+
 def _read_chunked(rfile) -> bytes:
     out = b""
     while size := int(rfile.readline().split(b";")[0].strip() or b"0", 16):
@@ -148,6 +158,9 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
         def do_POST(self):
             self._dispatch()
 
+        def do_DELETE(self):
+            self._dispatch()
+
         def _dispatch(self):
             if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
                 raw = _read_chunked(self.rfile)
@@ -161,13 +174,32 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
             if out is None:  # lost response or killed harness: close without replying
                 self.close_connection = True
                 return
-            status, payload = out
-            data = json.dumps(payload).encode()
+            status, payload, *extra = out  # optional third item: extra response headers
             self.send_response(status)
-            self.send_header("Content-Type", "application/json")
+            for name, value in (extra[0] if extra else {}).items():
+                self.send_header(name, value)
+            if isinstance(payload, Stream):
+                self._stream(payload)
+                return
+            data = b"" if payload is None else json.dumps(payload).encode()
+            if payload is not None:
+                self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+
+        def _stream(self, stream: Stream):
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            for chunk in stream.chunks:
+                self.wfile.write(b"%x\r\n%s\r\n" % (len(chunk), chunk))
+                self.wfile.flush()
+            if stream.cut:  # no terminating chunk: the client sees an incomplete response
+                self.close_connection = True
+                return
+            self.wfile.write(b"0\r\n\r\n")
 
         def log_message(self, *args):
             pass
@@ -183,21 +215,22 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
     return server
 
 
-def _model(sim: Sim, scenario: ModuleType, body):
-    """Fake OpenAI Chat Completions endpoint driven by the scenario's script."""
-    messages = body.get("messages") if isinstance(body, dict) else None
-    if not isinstance(messages, list):
-        return 400, {"error": {"message": "messages must be a list", "type": "invalid_request_error"}}
-    if body.get("stream"):
-        sim.log("unsupported", what="stream=true")
-        return 400, {"error": {"message": "harness-tester: streaming is not supported yet",
-                               "type": "invalid_request_error"}}
-    sim.log("model_call", n_messages=len(messages))
+def _model(sim: Sim, scenario: ModuleType, fmt, body):
+    """Fake model endpoint in wire format `fmt`, driven by the scenario's script."""
+    try:
+        messages, stream = fmt.parse(body)
+    except ValueError as e:
+        return 400, fmt.error(400, str(e))
+    if stream and not hasattr(fmt, "render_stream"):
+        sim.log("unsupported", what=f"{fmt.NAME} streaming")
+        return 400, fmt.error(400, f"harness-tester: {fmt.NAME} streaming is not supported yet")
+    sim.log("model_call", api=fmt.NAME, stream=stream, n_messages=len(messages))
     reply = scenario.script(messages)
     calls = reply.get("tool_calls", [])
-    fault = sim.fault("model", ["error", "lost_reply", "crash"] + (["malformed_args"] if calls else []))
+    options = ["error", "lost_reply", "crash"] + (["malformed_args"] if calls else []) + (["stream_cut"] if stream else [])
+    fault = sim.fault("model", options)
     if fault == "error":
-        return 500, {"error": {"message": "injected server error", "type": "server_error"}}
+        return 500, fmt.error(500, "injected server error")
     if fault == "crash":
         sim.crash()
         return None
@@ -207,22 +240,18 @@ def _model(sim: Sim, scenario: ModuleType, body):
         args = json.dumps(call["arguments"])
         if fault == "malformed_args":
             args = args[: len(args) // 2]
-        tool_calls.append({"id": f"call_{sim.call_seq}", "type": "function",
-                           "function": {"name": call["name"], "arguments": args}})
+        tool_calls.append({"id": f"call_{sim.call_seq}", "name": call["name"], "arguments": args})
     if fault == "lost_reply":
         return None
-    message = {"role": "assistant", "content": reply.get("content")}
-    if tool_calls:
-        message["tool_calls"] = tool_calls
-    sim.log("model_reply", content=reply.get("content"),
-            tool_calls=[{"id": c["id"], "name": c["function"]["name"]} for c in tool_calls])
-    return 200, {
-        "id": "chatcmpl-sim", "object": "chat.completion", "created": 0,
-        "model": body.get("model") or "sim",
-        "choices": [{"index": 0, "message": message, "logprobs": None,
-                     "finish_reason": "tool_calls" if tool_calls else "stop"}],
-        "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-    }
+    content = reply.get("content")
+    sim.log("model_reply", content=content, tool_calls=[{"id": c["id"], "name": c["name"]} for c in tool_calls])
+    model = body.get("model") or "sim"
+    if not stream:
+        return 200, fmt.render(content, tool_calls, model)
+    chunks = fmt.render_stream(content, tool_calls, model)
+    if fault == "stream_cut":
+        return 200, Stream(chunks[: max(1, len(chunks) // 2)], cut=True)
+    return 200, Stream(chunks)
 
 
 @dataclass
@@ -240,15 +269,20 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices) -> Result:
     world = scenario.World(sim)
 
     def handle(method, path, headers, body):
-        if method == "POST" and path.split("?")[0].rstrip("/").endswith("/chat/completions"):
-            return _model(sim, scenario, body)
+        path = path.split("?")[0].rstrip("/") or "/"
+        for fmt in FORMATS:
+            if fmt.matches(method, path):
+                return _model(sim, scenario, fmt, body)
+        if path == "/mcp":
+            return mcp.handle(sim, scenario, world, method, headers, body)
         return world.handle(method, path, headers, body)
 
     server = _serve(sim, handle)
     base = f"http://127.0.0.1:{server.server_address[1]}"
     workdir = tempfile.mkdtemp(prefix="harness-tester-")
     env = {**os.environ, "OPENAI_BASE_URL": base + "/v1", "OPENAI_API_KEY": "sim",
-           "HT_TOOLS_URL": base, "HT_WORKDIR": workdir, "HT_TASK": scenario.TASK}
+           "ANTHROPIC_BASE_URL": base, "ANTHROPIC_API_KEY": "sim",
+           "HT_TOOLS_URL": base, "HT_MCP_URL": base + "/mcp", "HT_WORKDIR": workdir, "HT_TASK": scenario.TASK}
     stderr = b""
     try:
         # Every kill spends one fault, so MAX_FAULTS + 1 incarnations always suffice.
