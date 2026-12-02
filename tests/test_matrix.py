@@ -32,3 +32,10 @@ def test_untested_when_no_post_effect_fault_was_reached(tmp_path, monkeypatch):
     assert run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out")) == 0
     row = next(line for line in (tmp_path / "out" / "MATRIX.md").read_text().splitlines() if line.startswith("| good"))
     assert row.count("untested") == 1 and "✓" in row  # only the at-most-once column needs post-effect faults
+
+
+def test_run_with_a_hand_written_tape(capsys):
+    late = ["env", "TOY_BUGS=save_late", sys.executable, TOY]
+    assert main(["run", "--tape", "0,0,2", "--", *late]) == 1
+    assert "one_refund_per_order_id" in capsys.readouterr().out
+    assert main(["run", "--", *late]) == 0

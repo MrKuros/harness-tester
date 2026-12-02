@@ -36,6 +36,8 @@ uv run harness-tester explore --runs 100 -- node examples/toy_harness/harness.mj
 # A harness that forgets idempotency keys refunds twice:
 uv run harness-tester explore -- env TOY_BUGS=no_idempotency python examples/toy_harness/harness.py
 uv run harness-tester replay repro.json
+# Run one hand-written decision tape (here: kill right after the refund takes effect):
+uv run harness-tester run --tape 0,0,2 -- env TOY_BUGS=save_late python examples/toy_harness/harness.py
 ```
 
 Exit code 1 means a contract was violated.

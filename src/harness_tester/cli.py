@@ -77,6 +77,21 @@ def _replay(args) -> int:
     return 0
 
 
+def _run(args) -> int:
+    scenario = load(args.scenario)
+    _set_window(args.window)
+    r = run(scenario, args.harness, Choices(tape=[int(x) for x in args.tape.split(",") if x.strip()]))
+    _print_events(r.events)
+    if r.stderr.strip():
+        print("harness stderr (tail):\n" + r.stderr.strip()[-1500:])
+    if r.violations:
+        print("FAIL")
+        _print_violations(r.violations)
+        return 1
+    print("PASS")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="harness-tester", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -98,15 +113,20 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--only", help="only harnesses whose name contains this")
     m.add_argument("--jobs", type=int, default=4, help="cells run in parallel")
     m.add_argument("--shrink-budget", type=int, default=100)
+    t = sub.add_parser("run", help="run once with a hand-written tape (comma-separated decisions)")
+    t.add_argument("--scenario", default="refund")
+    t.add_argument("--tape", default="", help="e.g. 0,0,2; missing decisions are 0 (no fault)")
+    t.add_argument("--window", type=float, default=core.ARRIVAL_WINDOW)
+    t.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
     r = sub.add_parser("replay", help="replay a repro file exactly")
     r.add_argument("repro")
     args = parser.parse_args(argv)
-    if args.command == "explore":
+    if args.command in ("explore", "run"):
         if args.harness[:1] == ["--"]:
             args.harness = args.harness[1:]
         if not args.harness:
             parser.error("give the harness command after --, e.g. -- python my_harness.py")
-        return _explore(args)
+        return _explore(args) if args.command == "explore" else _run(args)
     if args.command == "matrix":
         from harness_tester.matrix import run_matrix
         return run_matrix(args.config, args.out, args.runs, args.only, args.jobs, args.shrink_budget)
