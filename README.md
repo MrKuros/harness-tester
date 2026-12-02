@@ -24,11 +24,14 @@ It works with a harness in **any language**: the harness only needs to talk HTTP
 | [examples/vercel_ai](examples/vercel_ai) | the Vercel AI SDK (`ai` 7, `ToolLoopAgent`), with and without saved messages |
 | [examples/claude_agent_sdk](examples/claude_agent_sdk) | the Claude Agent SDK for Python, which drives the Claude Code CLI |
 
-What it has found in real SDK-based harnesses:
-- An OpenAI Agents SDK agent (`Runner` + `SQLiteSession`) refunds twice when it is killed after a tool's effect and before the SDK saves the turn. The tool call is stored only after the tool runs, so the restarted agent re-asks the model and gets a new call id.
-- A LangGraph agent with `RetryPolicy()` on its `ToolNode` refunds twice when a refund's ack is lost ([langgraph#9622](https://github.com/langchain-ai/langgraph/issues/9622)), and also when a *sibling* tool call in the same node fails with a `503` before any effect: the retry unit is the whole node.
-- Harnesses that catch only the SDK's API errors crash on a cut stream, because the OpenAI Node SDK and both Anthropic SDKs raise a different error type for it.
-- A Claude Agent SDK agent whose tool keys refunds on the tool_use id refunds twice when it is killed after the effect. On resume, the Claude Code CLI marks the call's outcome as unknown, the model asks again, and the new call has a new id.
+What it has found in real frameworks (full table: [conformance/results/MATRIX.md](conformance/results/MATRIX.md)):
+- **Kill right after a tool's effect duplicates it in every framework's persistence pattern except LangGraph's.** The OpenAI Agents SDK (Python and JS sessions), the Vercel AI SDK (messages saved in `onStepEnd`, as documented) and the Claude Agent SDK (session `resume`) all store a tool call only after the tool has run. The restarted agent asks the model again, gets a new call id, and a key based on the call id doesn't help. LangGraph checkpoints the call before its tools run, so a key based on the call id is enough there.
+- **LangGraph `RetryPolicy()` on a `ToolNode`** repeats a refund whose ack was lost ([langgraph#9622](https://github.com/langchain-ai/langgraph/issues/9622)). It also repeats a refund that already *succeeded* when a sibling call in the same node fails with a `503` before any effect: the retry unit is the whole node.
+- **OpenAI Agents SDK default tool errors** ([openai-agents#5573](https://github.com/openai/openai-agents-python/issues/5573) class): the error is handed to the model, the model calls again with a new id, and the refund happens twice. It needs no kill, only a lost ack.
+- **LangGraph `tools_condition`** ends the graph silently when the model's tool arguments are malformed (they land in `invalid_tool_calls`). A harness that trusts `invoke()` returning reports success for work it never did.
+- Harnesses that catch only their SDK's error classes crash on a cut stream: the OpenAI Node SDK, both Anthropic SDKs and `@openai/agents` raise other error types for it.
+
+What passed every fault: LangGraph with a call-id key (with or without `RetryPolicy`, default or `sync` durability), and the Claude Agent SDK with a key that names the effect rather than the call (`refund:<order>:<amount>`). A key like that is not tied to one call id, so it should help the other frameworks too; the matrix has only tested it with the Claude Agent SDK so far.
 
 ## Try it
 
