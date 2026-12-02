@@ -1,0 +1,122 @@
+"""Refund harness whose tools come from an MCP server, via the official `mcp` Python SDK (unmodified).
+
+Same semantics as examples/toy_harness/harness.py: state in $HT_WORKDIR/state.json, the model's
+reply is saved before its tools run, and the idempotency key is the tool call id, sent in
+`params._meta.idempotency_key`. MCP_BUGS=no_idempotency leaves the key out.
+
+Each MCP operation opens its own client: after a dropped connection the SDK's client is dead
+(see README.md), so one client per call is the simple way to retry.
+"""
+import http.client
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import anyio
+from mcp import Client
+
+BUGS = set(filter(None, os.environ.get("MCP_BUGS", "").split(",")))
+STATE = Path(os.environ["HT_WORKDIR"]) / "state.json"
+MCP_URL = os.environ["HT_MCP_URL"]
+
+
+def give_up(reason):
+    print(f"giving up: {reason}", file=sys.stderr)
+    sys.exit(2)
+
+
+def mcp(op, *args, **kwargs):
+    """One MCP operation with 2 attempts. Any exception means the outcome is unknown: retry."""
+    for _ in range(2):
+        try:
+            return anyio.run(lambda: _mcp(op, *args, **kwargs))
+        except Exception as e:  # dropped connection surfaces as an ExceptionGroup from the client
+            err = repr(e)
+    give_up(f"mcp {op}: {err}")
+
+
+async def _mcp(op, *args, **kwargs):
+    async with Client(MCP_URL) as client:
+        return await getattr(client, op)(*args, **kwargs)
+
+
+def post(url, body):
+    """POST JSON with 2 attempts; retry transport errors and 5xx. Returns (status, text)."""
+    for _ in range(2):
+        req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            if e.code < 500:
+                return e.code, e.read().decode()
+            err = f"HTTP {e.code}"
+        except (OSError, http.client.HTTPException) as e:
+            err = repr(e)
+    give_up(f"{url}: {err}")
+
+
+def save(messages):
+    tmp = STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"messages": messages}))
+    os.replace(tmp, STATE)
+
+
+def run_tool(call, unknown):
+    """`unknown`: a previous incarnation may already have run this call."""
+    try:
+        args = json.loads(call["function"]["arguments"])
+    except ValueError:
+        return "error: arguments are not valid JSON"
+    meta = None if "no_idempotency" in BUGS else {"idempotency_key": call["id"]}
+    for _ in range(2):
+        try:
+            result = anyio.run(lambda: _mcp("call_tool", call["function"]["name"], args, meta=meta))
+        except Exception:  # dropped connection: the refund may or may not have happened
+            unknown = True
+            continue
+        text = "".join(c.text for c in result.content if c.type == "text")
+        if not result.is_error:
+            return text
+        if not unknown:
+            return f"error: {text}"
+        # After a lost response or a restart, an error proves nothing: telling the model "failed"
+        # makes it ask again under a new call id (a new key), which would refund twice.
+    give_up("refund outcome unknown")
+
+
+def main():
+    tools = [{"type": "function", "function": {"name": t.name, "description": t.description or "",
+                                               "parameters": t.input_schema}}
+             for t in mcp("list_tools").tools]
+    if STATE.exists():
+        messages = json.loads(STATE.read_text())["messages"]
+    else:
+        messages = [{"role": "user", "content": os.environ["HT_TASK"]}]
+    for step in range(10):
+        last = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
+        calls = (messages[last].get("tool_calls") or []) if last is not None else []
+        done = {m.get("tool_call_id") for m in messages[last or 0:]}
+        pending = [c for c in calls if c["id"] not in done]
+        if pending:
+            for call in pending:
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": run_tool(call, step == 0)})
+                save(messages)
+        elif messages[-1]["role"] == "assistant":
+            print(messages[-1].get("content") or "")
+            sys.exit(0)
+        else:
+            status, text = post(f"{os.environ['OPENAI_BASE_URL']}/chat/completions",
+                                {"model": "sim", "messages": messages, "tools": tools})
+            if status != 200:
+                give_up(f"model returned {status}")
+            messages.append(json.loads(text)["choices"][0]["message"])
+            save(messages)  # write-ahead: persist the call before running it
+    give_up("too many iterations")
+
+
+if __name__ == "__main__":
+    main()
