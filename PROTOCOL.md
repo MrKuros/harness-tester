@@ -18,7 +18,7 @@ Both fake services speak HTTP/1.1 with keep-alive, and accept `Content-Length` o
 
 Fake model, `POST $OPENAI_BASE_URL/chat/completions`:
 - Accepts a standard Chat Completions body (`model`, `messages`, `tools`, …).
-- Returns a standard non-streaming `chat.completion` object. `stream: true` is not supported yet. It returns `400` and is reported as `tester_unsupported`, never as a pass.
+- Returns a standard `chat.completion` object, or a stream (see [Model APIs](#model-apis)).
 - Tool calls arrive in `choices[0].message.tool_calls`. Their ids are `call_1`, `call_2`, …, counting up across the **whole run** (including restarts), so every tool call the model emits has a unique id, just like real providers.
 - `function.arguments` is a JSON string, which can be malformed on purpose.
 - *What* the model asks for depends only on `messages`. Ids and injected faults do not.
@@ -31,6 +31,72 @@ Fake tool services come from the scenario (see [Scenarios](#scenarios)). Each to
 - The harness should pass the success response to the model as the tool result content (JSON text). The scripted model treats a call as done only when it sees `"ok": true` in that result.
 
 For the built-in `refund` scenario this is `POST $HT_TOOLS_URL/refunds` with `{"order_id": string, "amount": number}`.
+
+## Model APIs
+
+Every model API supports `stream: true`. A streamed reply comes as SSE over chunked transfer encoding. Tool-call ids are `call_1`, `call_2`, … in every format.
+
+### OpenAI Chat Completions
+
+`POST $OPENAI_BASE_URL/chat/completions`. When streamed, the events are `data: {chat.completion.chunk}`:
+- a role chunk
+- content deltas
+- per tool call, one chunk with `index`, `id`, `type` and `function.name`, then `function.arguments` fragments
+- a final chunk with `finish_reason` and `usage`
+- `data: [DONE]`
+
+### OpenAI Responses
+
+`POST $OPENAI_BASE_URL/responses`.
+- `input` may be a string or a list of items:
+  - messages: `role`, with string or `input_text`/`output_text` content parts. `developer` is treated as `system`.
+  - `function_call`: `call_id`, `name`, `arguments`
+  - `function_call_output`: `call_id`, `output`
+- `instructions` becomes a system message.
+- Output `function_call` items have `call_id: call_N` and `id: fc_N`.
+- When streamed, events are `event:` + `data:` pairs with `sequence_number`, in this order:
+  - `response.created`, `response.in_progress`
+  - `response.output_item.added`, `response.content_part.added`
+  - `response.output_text.delta` / `.done`, `response.content_part.done`
+  - `response.function_call_arguments.delta` / `.done`
+  - `response.output_item.done`, `response.completed`
+- The fake model is stateless. `previous_response_id`, `conversation` and `item_reference` are reported as `tester_unsupported`; send the full history instead.
+
+### Anthropic Messages
+
+`POST $ANTHROPIC_BASE_URL/v1/messages`. `ANTHROPIC_BASE_URL` is the server root, and the official SDKs append `/v1/messages`.
+- Requires `model`, `max_tokens` and a non-empty `messages`. `system` may be a string or text blocks.
+- Content may be a string or blocks: `text`, `tool_use`, `tool_result`. Other block types are ignored.
+- As with the real API, every `tool_use` must be answered by a `tool_result` in the next message, and every `tool_result` must answer one. Otherwise the reply is `400 invalid_request_error`.
+- Returns a `message` object with `stop_reason` `tool_use` or `end_turn`.
+- When streamed, the events are:
+  - `message_start`, `ping`
+  - per block: `content_block_start`, several `content_block_delta` (`text_delta` / `input_json_delta`), `content_block_stop`
+  - `message_delta`, `message_stop`
+- Malformed tool input:
+  - Streamed: the `partial_json` fragments join into truncated, invalid JSON.
+  - Not streamed: `input` is an object missing required fields, which is what the SDKs' partial parsers produce.
+- Errors have the shape `{"type":"error","error":{"type","message"}}`.
+
+## MCP tools
+
+`HT_MCP_URL` (for example `http://127.0.0.1:PORT/mcp`) is a fake MCP server on the Streamable HTTP transport. It exposes the scenario's tools.
+- Every request is a `POST` with one JSON-RPC message, and every response is `application/json`. There is no SSE. `GET` and `DELETE` return `405`.
+- Protocol `2026-07-28` (stateless):
+  - The client calls `server/discover`. Each request then carries `io.modelcontextprotocol/protocolVersion` in `params._meta`.
+  - The `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers must match the body, otherwise `400` / `-32020`.
+  - An unknown version gets `400` / `-32022`, with `data.supported` listing the versions the server accepts.
+- Protocols `2024-11-05` to `2025-11-25`: `initialize`, then `notifications/initialized` (`202`). No `Mcp-Session-Id` is issued, so replays stay identical.
+- Methods are `tools/list`, `tools/call` and `ping`. Errors:
+  - unknown method: `404` / `-32601`
+  - unknown tool: `400` / `-32602`
+  - bad JSON: `400` / `-32700`
+  - invalid message: `400` / `-32600`
+- Idempotency key: MCP has no header for it, so send it in `params._meta.idempotency_key` of `tools/call`. A repeated key returns the original result.
+- `tools/call` goes through the same fault points as HTTP tools.
+  - Success: `{content: [{type: "text", text: <JSON>}], structuredContent: <JSON>, isError: false}`
+  - A tool failure (for example a `503`): a normal result with `isError: true` and the status in the text.
+  - A lost ack or a kill closes the connection without a response.
 
 ## What the harness must do
 
@@ -48,7 +114,7 @@ Faults are chosen by a seeded decision tape. At most `max_faults` faults happen 
 
 | Point | Faults |
 | --- | --- |
-| Model call | HTTP 500 error; reply lost (connection dropped, tool-call ids still spent); kill the harness on arrival; malformed `arguments` JSON (only if the reply has tool calls) |
+| Model call | HTTP 500 error; reply lost (connection dropped, tool-call ids still spent); kill the harness on arrival; malformed tool arguments (only if the reply has tool calls); `stream_cut` (streaming only: the first half of the events, then the connection closes; SDKs do not retry this) |
 | Tool request | `503` before the effect; kill before the effect. Once an effect has really happened: connection dropped (lost ack), or kill |
 
 A dropped connection means the server closes the socket without sending a response. A kill never sends a response either.

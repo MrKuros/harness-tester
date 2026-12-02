@@ -86,10 +86,14 @@ def test_responses_parse_normalizes_items():
     {"input": "more", "previous_response_id": "resp_1"},
     {"input": "more", "conversation": "conv_1"},
     {"input": [{"type": "item_reference", "id": "fc_1"}]},
-    {"input": 3},
-    [],
 ])
-def test_responses_parse_rejects_what_needs_server_state_or_is_invalid(body):
+def test_responses_server_state_is_reported_as_unsupported_not_invalid(body):
+    with pytest.raises(NotImplementedError):
+        responses.parse(body)
+
+
+@pytest.mark.parametrize("body", [{"input": 3}, []])
+def test_responses_parse_rejects_invalid(body):
     with pytest.raises(ValueError):
         responses.parse(body)
 

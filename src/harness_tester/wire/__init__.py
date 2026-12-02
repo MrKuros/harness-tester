@@ -4,7 +4,8 @@ Each module in this package fakes one model API and defines:
 
     NAME: str
     matches(method, path) -> bool          # path has no query string or trailing slash
-    parse(body) -> (messages, stream)       # normalized messages; raise ValueError if invalid
+    parse(body) -> (messages, stream)       # normalized messages; ValueError if invalid,
+                                            # NotImplementedError if valid but not faked yet
     render(content, tool_calls, model) -> dict                 # non-streaming response body
     render_stream(content, tool_calls, model) -> list[bytes]   # optional: SSE chunks
     error(status, message) -> dict          # error body in this API's shape

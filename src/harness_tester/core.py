@@ -255,8 +255,11 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
     """Fake model endpoint in wire format `fmt`, driven by the scenario's script."""
     try:
         messages, stream = fmt.parse(body)
-    except ValueError as e:
+    except ValueError as e:  # the harness sent an invalid request
         return 400, fmt.error(400, str(e))
+    except NotImplementedError as e:  # valid request the fake cannot serve: the tester's gap, not the harness's
+        sim.log("unsupported", what=f"{fmt.NAME}: {e}")
+        return 400, fmt.error(400, f"harness-tester does not support this yet: {e}")
     if stream and not hasattr(fmt, "render_stream"):
         sim.log("unsupported", what=f"{fmt.NAME} streaming")
         return 400, fmt.error(400, f"harness-tester: {fmt.NAME} streaming is not supported yet")

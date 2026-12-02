@@ -12,7 +12,17 @@ Crash-test your AI agent harness — the runtime around the model — not the mo
 
 Afterwards it checks what actually happened in the world, not what the harness claims. When a check fails, it shrinks the run to the smallest sequence of decisions that still breaks it and writes a repro you can replay exactly.
 
-It works with a harness in **any language**: the harness only needs to talk HTTP. See [PROTOCOL.md](PROTOCOL.md). Harnesses built on the official OpenAI SDKs run unmodified; see [examples/openai_sdk](examples/openai_sdk).
+It works with a harness in **any language**: the harness only needs to talk HTTP. See [PROTOCOL.md](PROTOCOL.md). It fakes three model APIs (OpenAI Chat Completions, OpenAI Responses and Anthropic Messages, each streaming and not) and an MCP tool server. Harnesses built on the official SDKs run unmodified:
+
+| Example | What it uses |
+| --- | --- |
+| [examples/openai_sdk](examples/openai_sdk) | `openai` for Python and Node (chat or Responses, streaming or not), and the OpenAI Agents SDK |
+| [examples/anthropic_sdk](examples/anthropic_sdk) | `anthropic` for Python and Node |
+| [examples/mcp_harness](examples/mcp_harness) | the official MCP clients for Python and TypeScript |
+
+What it has found in real SDK-based harnesses:
+- An OpenAI Agents SDK agent (`Runner` + `SQLiteSession`) refunds twice when it is killed after a tool's effect and before the SDK saves the turn. The tool call is stored only after the tool runs, so the restarted agent re-asks the model and gets a new call id.
+- Harnesses that catch only the SDK's API errors crash on a cut stream, because the OpenAI Node SDK and both Anthropic SDKs raise a different error type for it.
 
 ## Try it
 
@@ -43,7 +53,7 @@ Scenarios are JSON files (task, tools, scripted model, limits), so you can write
 
 ## Status
 
-Early (M0). See [DESIGN.md](DESIGN.md) for the architecture and roadmap.
+Early: M0 and M1 are done. See [DESIGN.md](DESIGN.md) for the architecture and roadmap.
 
 Tests: `uv run pytest`. They include a "bug zoo": a toy harness with switchable, known harness bugs, each of which the tool must find and shrink.
 

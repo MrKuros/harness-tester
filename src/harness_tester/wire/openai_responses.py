@@ -17,7 +17,7 @@ def parse(body) -> tuple[list[dict], bool]:
     if not isinstance(body, dict):
         raise ValueError("body must be a JSON object")
     if body.get("previous_response_id") or body.get("conversation"):
-        raise ValueError("harness-tester keeps no server-side state: previous_response_id and conversation are "
+        raise NotImplementedError("harness-tester keeps no server-side state: previous_response_id and conversation are "
                          "not supported; send the full history in `input`")
     messages = [{"role": "system", "content": body["instructions"]}] if body.get("instructions") else []
     items = body.get("input")
@@ -43,7 +43,7 @@ def parse(body) -> tuple[list[dict], bool]:
             messages.append({"role": "tool", "tool_call_id": item.get("call_id"),
                              "content": out if isinstance(out, str) else _text(out)})
         elif kind != "reasoning":  # reasoning items carry nothing the script reads
-            raise ValueError(f"unsupported input item type {kind!r}")
+            raise NotImplementedError(f"input item type {kind!r}")
     return messages, bool(body.get("stream"))
 
 
