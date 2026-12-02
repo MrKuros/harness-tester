@@ -155,6 +155,8 @@ class Sim:
                     return None
                 # A thread that just got its answer sends its next request soon: wait a window
                 # after each release, so it joins the batch the same way on every replay.
+                # ponytail: a queued request pays up to two windows (arrival + quiet); a harness with
+                # hundreds of queued requests per incarnation could near INCARNATION_TIMEOUT.
                 quiet = self._freed + (PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW) - time.monotonic()
                 free = self._active is None and self._settling == 0
                 if free and quiet <= 0 and self._next() == ticket:
@@ -295,8 +297,12 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
                 body = json.loads(raw) if raw else None
             except (ValueError, RecursionError):  # RecursionError: absurdly deep nesting
                 body = raw.decode(errors="replace")
-            if self.path.split("?")[0] == SAVE_PATH and isinstance(body, dict) and body.get("phase") == "end":
-                return self._reply(sim.save_end(self.gen, str(body.get("point"))))
+            if (self.path.split("?")[0].rstrip("/") == SAVE_PATH
+                    and not (isinstance(body, dict) and body.get("phase") == "begin")):
+                # Not through the gate: an end must reach a gate its own begin holds.
+                if isinstance(body, dict) and body.get("phase") == "end":
+                    return self._reply(sim.save_end(self.gen, str(body.get("point"))))
+                return self._reject(400, 'expected {"point": str, "phase": "begin"|"end"}')
             order_key = f"{self.command} {self.path} {json.dumps(_stable(body), sort_keys=True)}"
             self._reply(sim.handle(self.gen, order_key, lambda: handle(self.command, self.path, self.headers, body)))
 
@@ -600,7 +606,7 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     first: dict[str, Result] = {}
     # The first run injects nothing, so completes_without_faults is always checked, even when a
     # harness makes so many decisions (save points) that a seeded run is never fault-free.
-    for s in [None, *range(seed, seed + runs - 1)]:
+    for s in [None, *range(seed, seed + runs)]:  # so `runs` seeds plus the fault-free run
         r = run(scenario, cmd, Choices(seed=s, p=p) if s is not None else Choices(tape=[]), out.overlap)
         out.runs += 1
         out.overlap |= r.overlap

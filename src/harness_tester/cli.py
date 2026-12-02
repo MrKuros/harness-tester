@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     e = sub.add_parser("explore", help="run many seeded fault schedules against a harness")
     e.add_argument("--scenario", default="refund",
                    help=f"built-in scenario ({', '.join(builtin_names())}) or path to a scenario JSON file")
-    e.add_argument("--runs", type=_count, default=100)
+    e.add_argument("--runs", type=_count, default=100, help="seeded runs (one fault-free run is added)")
     e.add_argument("--seed", type=int, default=0)
     e.add_argument("--p", type=float, default=0.3, help="fault probability per decision")
     e.add_argument("--out", default="repro.json")

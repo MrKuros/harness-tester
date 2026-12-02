@@ -110,7 +110,7 @@ In every model API, if the request offers a scenario tool only as `mcp__<server>
 - When a harness process ends, anything left in its process group is killed. Don't leave helpers running between restarts.
 - It may be killed (`SIGKILL`) at any moment. The kill goes to the harness's whole process group, so wrapper scripts are fine. It is then restarted with the same command and the same `HT_WORKDIR`, and must continue from whatever it persisted there.
 - Each process may run for at most 30 seconds. Longer counts as a hang.
-- With no faults injected, it must finish the task and exit `0`. Otherwise a harness that always gives up would pass. Every exploration starts with one run that injects nothing, to check this.
+- With no faults injected, it must finish the task and exit `0`. Otherwise a harness that always gives up would pass. Every exploration adds one run that injects nothing, before the seeded runs, to check this.
 - It may send requests in parallel. Requests that arrive within a short window of each other (default 5 ms, `--window`) form a batch. They are delivered one at a time, in an order chosen by a separate order stream of decisions: choice 0 is a canonical order by request content. So parallel tool calls get explored in different orders, and a failing order replays exactly. After a request finishes, the next one is picked only once no new request has arrived for a window, so a thread that just got its answer can join the batch. Once a harness has sent parallel requests, the rest of the exploration uses a wider window (50 ms). If a batch is still spread out more than the window allows, for example on an overloaded machine, the replay check reports it as not reproducible.
 
 ## Save points
@@ -121,7 +121,7 @@ A harness's own persistence (checkpoints, sessions, transcripts) is invisible to
 2. Do the save.
 3. `POST $HT_SAVE_URL` with `{"point": "<name>", "phase": "end"}`. The tester may kill the harness here: the save happened, nothing after it did. Otherwise `200 {}`.
 
-`begin` is ordered like any other request, so concurrent saves, and a background save racing the next tool call or model call, are delivered in an order from the order stream. Between `begin` and `end` the tester serves nothing else, so the save cannot overlap another request. Don't make tester requests inside a save, and always send `end`, also when the save fails.
+`begin` is ordered like any other request, so concurrent saves, and a background save racing the next tool call or model call, are delivered in an order from the order stream. Between `begin` and `end` the tester serves nothing else, so the save cannot overlap another request. Don't make tester requests inside a save, and always send `end`, also when the save fails. Never put a client timeout on `begin` (it waits while another save runs), and if you abandon a `begin`, still send `end` once it returns: until then the tester serves nothing else.
 
 `point` names the kind of save (`checkpoint.put`, `session.add_items`). Keep ids, counters and timestamps out of it: it decides the canonical order. An `end` without a `begin` gets `400`.
 

@@ -14,12 +14,14 @@ nothing after it did), and orders concurrent saves, so a race between two saves 
 decision it explores and replays.
 """
 import asyncio
+import concurrent.futures
 import contextlib
 import contextvars
 import functools
 import inspect
 import json
 import os
+import threading
 import urllib.request
 
 URL = os.environ.get("HT_SAVE_URL")
@@ -56,13 +58,35 @@ async def async_save_point(point: str):
     if not URL or _inside.get():
         yield
         return
-    await asyncio.to_thread(_post, point, "begin")
+    begin = _start(_post, point, "begin")
+    try:
+        await asyncio.wrap_future(begin)
+    except asyncio.CancelledError:
+        # The tester may still grant this begin, then hold every request until its end.
+        begin.add_done_callback(lambda f: f.exception() is None and _start(_post, point, "end"))
+        raise
     token = _inside.set(True)
     try:
         yield
     finally:
         _inside.reset(token)
-        await asyncio.to_thread(_post, point, "end")
+        await asyncio.wrap_future(_start(_post, point, "end"))
+
+
+def _start(fn, *args) -> concurrent.futures.Future:
+    """Run `fn` on its own thread, not the default executor: a begin waits inside the tester
+    while another save holds it, and with a pool, waiting begins could take every thread and
+    leave none for that save's end. Cancelling the caller does not stop the request."""
+    future = concurrent.futures.Future()
+    future.set_running_or_notify_cancel()
+
+    def run():
+        try:
+            future.set_result(fn(*args))
+        except BaseException as e:
+            future.set_exception(e)
+    threading.Thread(target=run).start()  # not a daemon: an end still pending at exit gets sent
+    return future
 
 
 def _wrap(obj, name: str, point: str) -> None:

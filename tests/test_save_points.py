@@ -73,3 +73,19 @@ def test_background_save_race_is_found_and_replays():
     assert signature(core.replay(refund, cmd, raced)) == signature(raced)
     s = survey(refund, cmd, runs=60, budget=60)
     assert "one_refund_per_order_id" in s.findings and s.findings["one_refund_per_order_id"].deterministic
+
+
+def test_async_saves_never_starve_their_own_end():
+    r = run(refund, [*FIXTURE, "async-crowd"], Choices(tape=[]))
+    assert len(saves(r)) == 10 and not any(e["kind"] == "timeout" for e in r.events), r.events
+
+
+def test_a_cancelled_async_save_still_ends():
+    r = run(refund, [*FIXTURE, "async-cancel"], Choices(tape=[]))
+    assert [p for k, p in saves(r) if k == "saved"] == ["a", "b", "c"], r.events
+    assert not any(e["kind"] == "timeout" for e in r.events)
+
+
+def test_save_url_with_a_trailing_slash():
+    r = run(refund, [*FIXTURE, "slash"], Choices(tape=[]))
+    assert saves(r) == [("save", "x"), ("saved", "x")], r.events
