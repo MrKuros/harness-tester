@@ -19,4 +19,22 @@ malformed JSON on purpose.
 import importlib
 import pkgutil
 
+
+def check_tool_pairing(messages: list[dict]) -> None:
+    """Like the real APIs: every tool call must be answered by tool results right after it,
+    and every tool result must answer one. Raises ValueError otherwise."""
+    pending: set = set()
+    for m in messages:
+        if m.get("role") == "tool":
+            if m.get("tool_call_id") not in pending:
+                raise ValueError(f"tool result for {m.get('tool_call_id')!r} does not answer a preceding tool call")
+            pending.discard(m["tool_call_id"])
+            continue
+        if pending:
+            raise ValueError(f"tool calls without results: {', '.join(sorted(map(str, pending)))}")
+        pending = {c.get("id") for c in m.get("tool_calls") or []}
+    if pending:
+        raise ValueError(f"tool calls without results: {', '.join(sorted(map(str, pending)))}")
+
+
 FORMATS = [importlib.import_module(f"{__name__}.{m.name}") for m in pkgutil.iter_modules(__path__)]

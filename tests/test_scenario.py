@@ -67,3 +67,34 @@ def test_scenario_from_a_json_file(tmp_path):
     path = tmp_path / "custom.json"
     path.write_text(json.dumps(spec))
     assert load(str(path)).NAME == "custom"
+
+
+# Regressions from review 2.
+
+def test_reserialized_arguments_still_confirm():
+    user = {"role": "user", "content": "x"}
+    asked = {"role": "assistant", "tool_calls": [
+        {"id": "c1", "name": "refund", "arguments": json.dumps({"order_id": "42", "amount": 50.0, "note": None})}]}
+    assert "content" in load("refund").script([user, asked, _result("c1")])
+
+
+def test_confirmation_by_issued_call_id():
+    refund = load("refund")
+    scripted = refund.steps[0]["tool_calls"][0]
+    user = {"role": "user", "content": "x"}
+    asked = {"role": "assistant", "tool_calls": [{"id": "call_1", "name": "refund", "arguments": "{}"}]}
+    assert "content" in refund.script([user, asked, _result("call_1")], {"call_1": scripted})
+
+
+def test_done_requires_matching_argument_values():
+    refund = load("refund")
+    effect = {"kind": "effect", "tool": "refund", "key": None}
+    assert refund.done([{**effect, "args": {"order_id": "42", "amount": 50.0, "extra": 1}}])
+    assert not refund.done([{**effect, "args": {"order_id": "42", "amount": 5000}}])
+
+
+def test_check_args_type_lists():
+    schema = {"properties": {"note": {"type": ["string", "null"]}}}
+    assert _check_args(schema, {"note": None}) is None
+    assert _check_args(schema, {"note": "x"}) is None
+    assert "type" in _check_args(schema, {"note": 3})

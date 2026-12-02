@@ -84,6 +84,8 @@ class Sim:
         self._picked: tuple | None = None
         self._settling = 0   # requests still inside their arrival window
         self._tickets = 0
+        self._ticket_gen: dict[tuple, int] = {}
+        self.issued: dict[str, dict] = {}  # tool-call id -> the scripted call it was issued for
 
     def log(self, kind: str, **data) -> None:
         with self.lock:
@@ -108,12 +110,17 @@ class Sim:
             self.log("crash")
             _kill_group(self.proc)
 
+    def _stale(self, gen: int) -> bool:
+        return gen != self.gen or self.killed or self.closed
+
     def handle(self, gen: int, order_key: str, route):
         """Run `route()` for a request from incarnation `gen`. Requests run one at a time;
-        concurrent ones are ordered by the tape. Requests from dead incarnations are dropped."""
+        concurrent ones are ordered by the tape. Requests from dead incarnations are dropped
+        without taking part in ordering."""
         with self._gate:
             self._tickets += 1
             ticket = (order_key, self._tickets)
+            self._ticket_gen[ticket] = gen
             self._pending.append(ticket)
             self._settling += 1
             if len(self._pending) > 1 or self._active is not None:
@@ -126,30 +133,40 @@ class Sim:
             self._settling -= 1
             self._gate.notify_all()
             # Pick only once the batch is quiet: nothing running, nobody still arriving.
-            while not (self._active is None and self._settling == 0 and self._next() == ticket):
+            while True:
+                if self._stale(gen):
+                    self._pending.remove(ticket)
+                    self._gate.notify_all()
+                    return None
+                if self._active is None and self._settling == 0 and self._next() == ticket:
+                    break
                 self._gate.wait()
             self._pending.remove(ticket)
             self._active, self._picked = ticket, None
         try:
             with self.lock:
-                if gen != self.gen or self.killed or self.closed:
+                if self._stale(gen):
                     return None
-                return route()
+                try:
+                    return route()
+                except Exception as e:  # a bug in the tester must never look like a harness fault
+                    self.log("tester_error", what=f"{type(e).__name__}: {e}")
+                    return 500, {"error": "harness-tester internal error"}
         finally:
             with self._gate:
                 self._active = None
                 self._gate.notify_all()
 
-    def _next(self) -> tuple:
-        """The pending request to run next. Only called while no request is running,
+    def _next(self) -> tuple | None:
+        """The live pending request to run next. Only called while no request is running,
         so the decision is never interleaved with fault decisions."""
-        if self._picked not in self._pending:
-            batch = sorted(self._pending)
+        live = sorted(t for t in self._pending if not self._stale(self._ticket_gen[t]))
+        if self._picked not in live:
             # ties (identical requests) keep arrival order, which is harmless: they are interchangeable
-            i = self.choices.choose(len(batch)) if len(batch) > 1 else 0
-            self._picked = batch[i]
-            if len(batch) > 1:
-                self.log("order", batch=len(batch), picked=i)
+            i = self.choices.choose(len(live)) if len(live) > 1 else 0
+            self._picked = live[i] if live else None
+            if len(live) > 1:
+                self.log("order", batch=len(live), picked=i)
         return self._picked
 
 
@@ -264,7 +281,7 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
         sim.log("unsupported", what=f"{fmt.NAME} streaming")
         return 400, fmt.error(400, f"harness-tester: {fmt.NAME} streaming is not supported yet")
     sim.log("model_call", api=fmt.NAME, stream=stream, n_messages=len(messages))
-    reply = scenario.script(messages)
+    reply = scenario.script(messages, sim.issued)
     calls = reply.get("tool_calls", [])
     options = ["error", "lost_reply", "crash"] + (["malformed_args"] if calls else []) + (["stream_cut"] if stream else [])
     fault = sim.fault("model", options)
@@ -280,6 +297,8 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
         if fault == "malformed_args":
             args = args[: len(args) // 2]
         tool_calls.append({"id": f"call_{sim.call_seq}", "name": call["name"], "arguments": args})
+        if fault != "malformed_args":
+            sim.issued[f"call_{sim.call_seq}"] = call
     if fault == "lost_reply":
         return None
     content = reply.get("content")
@@ -355,6 +374,8 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices) -> Result:
     violations = [v for check in scenario.CONTRACTS for v in check(sim.events)]
     violations += [{"contract": "tester_unsupported", "detail": f"harness used {e['what']}, which the tester "
                     "does not support yet"} for e in sim.events if e["kind"] == "unsupported"]
+    violations += [{"contract": "tester_error", "detail": f"internal error in harness-tester ({e['what']}); "
+                    "please report it"} for e in sim.events if e["kind"] == "tester_error"]
     return Result(choices.tape, sim.events, violations,
                   stderr.decode(errors="replace")[-4000:], sim.overlap)
 

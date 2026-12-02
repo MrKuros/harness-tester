@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from harness_tester.wire import check_tool_pairing
 from harness_tester.wire.openai_chat import _split, _text, error  # noqa: F401 (error is part of the interface)
 
 NAME = "openai_responses"
@@ -44,6 +45,7 @@ def parse(body) -> tuple[list[dict], bool]:
                              "content": out if isinstance(out, str) else _text(out)})
         elif kind != "reasoning":  # reasoning items carry nothing the script reads
             raise NotImplementedError(f"input item type {kind!r}")
+    check_tool_pairing(messages)
     return messages, bool(body.get("stream"))
 
 

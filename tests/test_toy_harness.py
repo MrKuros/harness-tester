@@ -101,3 +101,22 @@ def test_parallel_requests_are_ordered_by_the_tape(monkeypatch):
 
 def test_toy_harness_is_sequential():
     assert not any(run(refund, PYTHON, Choices(seed=s)).overlap for s in range(10))
+
+
+def test_tester_bugs_are_reported_as_tester_errors_not_harness_faults(monkeypatch):
+    broken = load("refund")
+    monkeypatch.setattr(broken, "World", lambda sim: type("W", (), {"handle": lambda *a: 1 / 0, "call": None})())
+    r = run(broken, PYTHON, Choices(tape=[]))
+    assert "tester_error" in {v["contract"] for v in r.violations}
+    assert not any(e["kind"] == "fault" for e in r.events)
+
+
+def test_requests_from_a_killed_process_take_no_ordering_decisions(monkeypatch):
+    monkeypatch.setattr(core, "ARRIVAL_WINDOW", 0.05)
+    monkeypatch.setattr(core, "PARALLEL_WINDOW", 0.1)
+    cmd = [sys.executable, str(Path(__file__).parent / "fixtures" / "parallel_harness.py"), "1", "2", "3"]
+    # pick 0, then crash before its effect: the other two requests die with the process
+    r = run(refund, cmd, Choices(tape=[0, 2]))
+    kinds = [e["kind"] for e in r.events]
+    crash = kinds.index("crash")
+    assert "order" not in kinds[crash:kinds.index("start", crash)]

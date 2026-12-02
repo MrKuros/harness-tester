@@ -22,9 +22,13 @@ def _print_events(events: list[dict]) -> None:
         print(f"  {e['kind']:<12} {fields}")
 
 
+def _set_window(seconds: float) -> None:
+    core.ARRIVAL_WINDOW, core.PARALLEL_WINDOW = seconds, max(4 * seconds, 0.02)
+
+
 def _explore(args) -> int:
     scenario = load(args.scenario)
-    core.ARRIVAL_WINDOW, core.PARALLEL_WINDOW = args.window, max(4 * args.window, core.PARALLEL_WINDOW)
+    _set_window(args.window)
     report = explore(scenario, args.harness, runs=args.runs, seed=args.seed, p=args.p)
     print(f"runs: {report.runs}   faults injected:")
     for name, count in sorted(report.coverage.items()):
@@ -36,14 +40,15 @@ def _explore(args) -> int:
         print("PASS: no contract violations")
         return 0
     shrunk = report.shrunk
-    repro = {"scenario": scenario.spec, "harness": args.harness, "tape": trim(shrunk.tape),
+    repro = {"scenario": scenario.spec, "harness": args.harness, "window": args.window, "tape": trim(shrunk.tape),
              "violations": shrunk.violations, "events": shrunk.events, "stderr": shrunk.stderr}
     with open(args.out, "w") as f:
         json.dump(repro, f, indent=2)
     print("FAIL")
     _print_violations(shrunk.violations)
     print(f"minimal tape: {trim(shrunk.tape)} (from {trim(report.failure.tape)})")
-    print(f"replays identically: {'yes' if report.deterministic else 'NO, the harness is nondeterministic'}")
+    print("replays identically: " + ("yes" if report.deterministic else
+          "NO (the harness is nondeterministic, or its parallel requests arrived further apart than --window)"))
     print("history:")
     _print_events(shrunk.events)
     print(f"repro written to {args.out}; rerun with: harness-tester replay {args.out}")
@@ -53,6 +58,7 @@ def _explore(args) -> int:
 def _replay(args) -> int:
     with open(args.repro) as f:
         repro = json.load(f)
+    _set_window(repro.get("window", core.ARRIVAL_WINDOW))
     r = run(load(repro["scenario"]), repro["harness"], Choices(tape=repro["tape"]))
     _print_events(r.events)
     if r.stderr.strip():

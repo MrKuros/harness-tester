@@ -44,8 +44,11 @@ def builtin_names() -> list[str]:
     return sorted(p.stem for p in BUILTIN.glob("*.json"))
 
 
-def _same(name: str, args) -> tuple:
-    return name, json.dumps(args, sort_keys=True)
+def _matches(scripted: dict, name, args) -> bool:
+    """A call or effect matches a scripted call when the name is the same and every scripted
+    argument has an equal value. Harnesses may add defaults or turn 50 into 50.0."""
+    return (name == scripted["name"] and isinstance(args, dict)
+            and all(k in args and args[k] == v for k, v in scripted["arguments"].items()))
 
 
 def _ok(content) -> bool:
@@ -55,17 +58,26 @@ def _ok(content) -> bool:
         return False
 
 
+def _type_ok(value, t) -> bool:
+    if t == "null":
+        return value is None
+    want = _TYPES.get(t) if isinstance(t, str) else None
+    if want is None:  # unknown or unsupported type keyword: don't judge
+        return True
+    return isinstance(value, want) and (t == "boolean" or not isinstance(value, bool))
+
+
 def _check_args(schema: dict, args) -> str | None:
+    """Minimal JSON Schema check: required names and top-level `type` (a name or a list)."""
     if not isinstance(args, dict):
         return "arguments must be an object"
     for name in schema.get("required", []):
         if name not in args:
             return f"missing required argument {name!r}"
     for name, prop in schema.get("properties", {}).items():
-        want = _TYPES.get(prop.get("type"))
-        value = args.get(name)
-        if name in args and want and (not isinstance(value, want) or
-                                      (isinstance(value, bool) and prop.get("type") != "boolean")):
+        types = prop.get("type")
+        types = types if isinstance(types, list) else [types] if types else []
+        if name in args and types and not any(_type_ok(args[name], t) for t in types):
             return f"argument {name!r} must be of type {prop['type']}"
     return None
 
@@ -97,28 +109,30 @@ class Scenario:
     def World(self, sim) -> World:
         return World(self, sim)
 
-    def identity(self, tool: str, args: dict) -> tuple:
-        return (tool, *(args.get(f) for f in self.tools[tool].get("once_per") or sorted(args)))
-
     def done(self, events: list[dict]) -> bool:
-        """Every tool call in the script has a matching effect in the world."""
-        effects = {self.identity(e["tool"], e["args"]) for e in events if e["kind"] == "effect"}
-        return all(self.identity(c["name"], c["arguments"]) in effects for c in self.expected)
+        """Every tool call in the script has a matching effect in the world (by value)."""
+        effects = [e for e in events if e["kind"] == "effect"]
+        return all(any(_matches(c, e["tool"], e["args"]) for e in effects) for c in self.expected)
 
-    def script(self, messages: list[dict]) -> dict:
+    def script(self, messages: list[dict], issued: dict | None = None) -> dict:
+        """`issued` maps tool-call ids handed out by the fake model to the scripted call."""
+        issued = issued or {}
         calls = {}
         for m in messages:
             for c in m.get("tool_calls") or []:
                 try:
-                    calls[c.get("id")] = _same(c.get("name"), json.loads(c.get("arguments")))
+                    calls[c.get("id")] = (c.get("name"), json.loads(c.get("arguments")))
                 except (TypeError, ValueError):
                     pass
-        confirmed = {calls[m.get("tool_call_id")] for m in messages
-                     if m.get("role") == "tool" and m.get("tool_call_id") in calls and _ok(m.get("content"))}
+        ok_ids = [m.get("tool_call_id") for m in messages if m.get("role") == "tool" and _ok(m.get("content"))]
+
+        def confirmed(call: dict) -> bool:
+            return any(issued.get(i) == call or (i in calls and _matches(call, *calls[i])) for i in ok_ids)
+
         for step in self.steps:
             if "tool_calls" not in step:
                 return {"content": step.get("content", "")}
-            todo = [c for c in step["tool_calls"] if _same(c["name"], c["arguments"]) not in confirmed]
+            todo = [c for c in step["tool_calls"] if not confirmed(c)]
             if todo:
                 return {"tool_calls": todo}
         return {"content": ""}

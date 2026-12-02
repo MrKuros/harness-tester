@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from harness_tester.wire import check_tool_pairing
+
 import json
 
 NAME = "openai_chat"
@@ -33,6 +35,7 @@ def parse(body) -> tuple[list[dict], bool]:
         if m.get("tool_call_id"):
             n["tool_call_id"] = m["tool_call_id"]
         messages.append(n)
+    check_tool_pairing(messages)
     return messages, bool(body.get("stream"))
 
 

@@ -143,3 +143,18 @@ def test_streaming_responses_harness_passes_with_stream_cuts():
     assert report.failure is None, report.failure.violations
     for fault in ("model:stream_cut", "model:malformed_args", "tool:refund:crash_after_effect"):
         assert report.coverage[fault] > 0, f"{fault} never injected"
+
+
+@pytest.mark.parametrize("parse,body", [
+    (chat.parse, {"messages": [{"role": "user", "content": "x"},
+                               {"role": "assistant", "tool_calls": [{"id": "c1", "type": "function",
+                                                                     "function": {"name": "refund", "arguments": "{}"}}]}]}),
+    (chat.parse, {"messages": [{"role": "user", "content": "x"}, {"role": "tool", "tool_call_id": "c9", "content": "{}"}]}),
+    (responses.parse, {"input": [{"role": "user", "content": "x"},
+                                 {"type": "function_call", "call_id": "c1", "name": "refund", "arguments": "{}"}]}),
+    (responses.parse, {"input": [{"role": "user", "content": "x"},
+                                 {"type": "function_call_output", "call_id": "c9", "output": "{}"}]}),
+])
+def test_unanswered_or_orphan_tool_calls_are_rejected_like_the_real_api(parse, body):
+    with pytest.raises(ValueError):
+        parse(body)
