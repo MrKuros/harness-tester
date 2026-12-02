@@ -184,6 +184,17 @@ class Stream:
     cut: bool = False
 
 
+def _stable(body):
+    """Request body minus fields clients fill with counters or random values (JSON-RPC ids,
+    MCP `_meta`), so the canonical order of parallel requests depends only on what they ask."""
+    if not isinstance(body, dict):
+        return body
+    body = {k: v for k, v in body.items() if k != "id"}
+    if isinstance(body.get("params"), dict):
+        body["params"] = {k: v for k, v in body["params"].items() if k != "_meta"}
+    return body
+
+
 def _read_chunked(rfile) -> bytes:
     out = b""
     while size := int(rfile.readline().split(b";")[0].strip() or b"0", 16):
@@ -200,9 +211,9 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
 
         def setup(self):
             super().setup()
-            # ponytail: a connection belongs to the incarnation alive when it was opened.
-            # Exact attribution would map the peer port to a PID.
-            self.gen = sim.gen
+            # A connection belongs to the incarnation alive when it was accepted. One accepted
+            # between a kill and the restart came from the killed process: mark it stale.
+            self.gen = -1 if sim.killed else sim.gen
 
         def do_GET(self):
             self._dispatch()
@@ -222,7 +233,7 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
                 body = json.loads(raw) if raw else None
             except ValueError:
                 body = raw.decode(errors="replace")
-            order_key = f"{self.command} {self.path} {json.dumps(body, sort_keys=True)}"
+            order_key = f"{self.command} {self.path} {json.dumps(_stable(body), sort_keys=True)}"
             out = sim.handle(self.gen, order_key, lambda: handle(self.command, self.path, self.headers, body))
             if out is None:  # lost response or killed harness: close without replying
                 self.close_connection = True
@@ -273,6 +284,7 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
     try:
         messages, stream = fmt.parse(body)
     except ValueError as e:  # the harness sent an invalid request
+        sim.log("model_rejected", api=fmt.NAME, reason=str(e))
         return 400, fmt.error(400, str(e))
     except NotImplementedError as e:  # valid request the fake cannot serve: the tester's gap, not the harness's
         sim.log("unsupported", what=f"{fmt.NAME}: {e}")
@@ -306,7 +318,7 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
     model = body.get("model") or "sim"
     if not stream:
         return 200, fmt.render(content, tool_calls, model)
-    chunks = fmt.render_stream(content, tool_calls, model)
+    chunks = fmt.render_stream(content, tool_calls, model, body)
     if fault == "stream_cut":
         return 200, Stream(chunks[: max(1, len(chunks) // 2)], cut=True)
     return 200, Stream(chunks)

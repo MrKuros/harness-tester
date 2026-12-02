@@ -132,6 +132,8 @@ def test_official_sdk_types_accept_everything_we_render():
         ChatCompletion.model_validate(chat.render(content, calls, "m"), **strict)
         for c in chat_chunks(chat.render_stream(content, calls, "m")):
             ChatCompletionChunk.model_validate(c, **strict)
+        for c in chat_chunks(chat.render_stream(content, calls, "m", {"stream_options": {"include_usage": True}})):
+            ChatCompletionChunk.model_validate(c, **strict)
         Response.model_validate(responses.render(content, calls, "m"), **strict)
         for e in response_events(responses.render_stream(content, calls, "m")):
             TypeAdapter(ResponseStreamEvent).validate_python(e, **strict)
@@ -158,3 +160,11 @@ def test_streaming_responses_harness_passes_with_stream_cuts():
 def test_unanswered_or_orphan_tool_calls_are_rejected_like_the_real_api(parse, body):
     with pytest.raises(ValueError):
         parse(body)
+
+
+def test_chat_stream_usage_follows_include_usage():
+    plain = chat_chunks(chat.render_stream("Hi.", [], "m"))
+    assert all("usage" not in c for c in plain)
+    with_usage = chat_chunks(chat.render_stream("Hi.", [], "m", {"stream_options": {"include_usage": True}}))
+    assert all(c["usage"] is None for c in with_usage[:-1])
+    assert with_usage[-1]["choices"] == [] and with_usage[-1]["usage"]["total_tokens"] == 0

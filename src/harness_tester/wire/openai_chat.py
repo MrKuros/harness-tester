@@ -62,8 +62,12 @@ def _split(s: str, n: int = 3) -> list[str]:
     return [s[i:i + step] for i in range(0, len(s), step)]
 
 
-def render_stream(content: str | None, tool_calls: list[dict], model: str) -> list[bytes]:
+def render_stream(content: str | None, tool_calls: list[dict], model: str, request: dict | None = None) -> list[bytes]:
+    include_usage = bool(((request or {}).get("stream_options") or {}).get("include_usage"))
+
     def chunk(delta, finish=None, **extra):
+        if include_usage:
+            extra.setdefault("usage", None)
         c = {"id": "chatcmpl-sim", "object": "chat.completion.chunk", "created": 0, "model": model,
              "system_fingerprint": None,
              "choices": [{"index": 0, "delta": delta, "logprobs": None, "finish_reason": finish}], **extra}
@@ -76,8 +80,12 @@ def render_stream(content: str | None, tool_calls: list[dict], model: str) -> li
                                           "function": {"name": c["name"], "arguments": ""}}]}))
         out += [chunk({"tool_calls": [{"index": i, "function": {"arguments": part}}]})
                 for part in _split(c["arguments"])]
-    # ponytail: usage rides on the final chunk. Real servers send it in an extra `choices: []` chunk,
-    # and only for stream_options.include_usage, which render_stream cannot see.
-    out.append(chunk({}, "tool_calls" if tool_calls else "stop",
-                     usage={"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}))
+    # With stream_options.include_usage the real API adds `usage: null` to every chunk and sends
+    # usage in one extra chunk with no choices; without it there is no usage at all.
+    out.append(chunk({}, "tool_calls" if tool_calls else "stop"))
+    if include_usage:
+        last = {"id": "chatcmpl-sim", "object": "chat.completion.chunk", "created": 0, "model": model,
+                "system_fingerprint": None, "choices": [],
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}}
+        out.append(b"data: " + json.dumps(last).encode() + b"\n\n")
     return out + [b"data: [DONE]\n\n"]

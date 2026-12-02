@@ -156,6 +156,7 @@ class World:
         for t in self.scenario.tools.values():
             if method == "POST" and t.get("http") == path:
                 return self.call(t["name"], body, headers.get("Idempotency-Key"))
+        self.sim.log("not_found", method=method, path=path)
         return 404, {"error": "not found"}
 
     def call(self, tool: str, args, key: str | None):

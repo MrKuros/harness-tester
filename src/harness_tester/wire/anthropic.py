@@ -146,7 +146,7 @@ def _pieces(s: str, n: int) -> list[str]:
     return [s[i:i + step] for i in range(0, len(s), step)]
 
 
-def render_stream(content: str | None, tool_calls: list[dict], model: str) -> list[bytes]:
+def render_stream(content: str | None, tool_calls: list[dict], model: str, request: dict | None = None) -> list[bytes]:
     """SSE events. Text and tool input arrive in several deltas, so a cut can land mid-block.
     Tool input is streamed as raw `arguments` text, so malformed arguments stay malformed."""
     chunks = [_event("message_start", {"message": _message(model, None, [], 1)}), _event("ping", {})]

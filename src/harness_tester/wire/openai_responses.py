@@ -72,7 +72,7 @@ def render(content: str | None, tool_calls: list[dict], model: str) -> dict:
     return _response(model, _output(content, tool_calls), "completed")
 
 
-def render_stream(content: str | None, tool_calls: list[dict], model: str) -> list[bytes]:
+def render_stream(content: str | None, tool_calls: list[dict], model: str, request: dict | None = None) -> list[bytes]:
     out: list[bytes] = []
 
     def ev(kind, **data):

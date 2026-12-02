@@ -126,7 +126,7 @@ Each run records a list of JSON objects with a `kind` field:
 | kind | fields |
 | --- | --- |
 | `start` | `n`: incarnation number, starting at 0 |
-| `model_call` | `n_messages` |
+| `model_call` | `api`, `stream`, `n_messages` |
 | `model_reply` | `tool_calls`: list of `{id, name}`; `content` |
 | `fault` | `point` (`"model"` or `"tool:<name>"`), `fault` (name) |
 | `crash` | (the tester killed the harness) |
@@ -136,6 +136,9 @@ Each run records a list of JSON objects with a `kind` field:
 | `exit` | `code` |
 | `timeout` | |
 | `unsupported` | `what` (a request feature the tester cannot fake yet) |
+| `model_rejected` | `api`, `reason` (the fake model answered `400` because the request was invalid) |
+| `not_found` | `method`, `path` (the harness called a tool path the scenario doesn't define) |
+| `tester_error` | `what` (an internal error in harness-tester; reported as `tester_error`, never blamed on the harness) |
 | `order` | `batch` (number of concurrent requests), `picked` (index in canonical order) |
 
 A contract is a function `events -> list[{"contract": str, "detail": str}]`. An empty list means pass.
