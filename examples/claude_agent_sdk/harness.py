@@ -11,6 +11,9 @@ The SDK runs the Claude Code CLI as a subprocess; the CLI owns the agent loop, t
   instead. The CLI sends the tool_use id there too, as `_meta["claudecode/toolUseId"]`, but the
   tester only reads `_meta["idempotency_key"]`, and the harness cannot add it: no key.
 - CAS_KEY=args (in-process only): the key names the refund (`refund:<order_id>:<amount>`) instead.
+- CAS_STORE=eager|batched: the SDK mirrors the transcript to a SessionStore (`session_store=`,
+  `session_store_flush=`), here a JSON file per session in $HT_WORKDIR/store replaced atomically.
+  A restart resumes from the store if it has the session.
 - All built-in tools are off (`tools=[]`), only the refund tool is allowed, no settings files are
   loaded, and the CLI keeps its config and transcripts in $HT_WORKDIR/claude-config.
 - Crash recovery: the session id is chosen here and saved in $HT_WORKDIR before the first query.
@@ -32,6 +35,7 @@ from pathlib import Path
 WORK = Path(os.environ["HT_WORKDIR"])
 MCP_URL = os.environ.get("HT_MCP_URL") if os.environ.get("CAS_MCP") == "1" else None
 KEY_FROM_ARGS = os.environ.get("CAS_KEY") == "args"
+STORE_FLUSH = os.environ.get("CAS_STORE")  # None, "eager" or "batched"
 
 
 def isolate_env():
@@ -42,9 +46,10 @@ def isolate_env():
     for k in list(os.environ):
         if k.startswith(("CLAUDE", "ANTHROPIC")) and k not in keep:
             del os.environ[k]
-    home = WORK / "home"
-    home.mkdir(exist_ok=True)
-    os.environ.update(HOME=str(home), CLAUDE_CONFIG_DIR=str(WORK / "claude-config"),
+    for d in ("home", "tmp"):
+        (WORK / d).mkdir(exist_ok=True)
+    os.environ.update(HOME=str(WORK / "home"), TMPDIR=str(WORK / "tmp"),  # a store resume copies config to a temp dir
+                      CLAUDE_CONFIG_DIR=str(WORK / "claude-config"),
                       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_TELEMETRY="1",
                       DISABLE_AUTOUPDATER="1", DISABLE_ERROR_REPORTING="1")
 
@@ -76,6 +81,37 @@ def post_refund(args: dict, key: str | None) -> tuple[str, bool]:
     return f"error: refund service unavailable ({err})", True
 
 
+class FileStore:
+    """SessionStore: one JSON list of transcript entries per session, rewritten via temp file + rename."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        root.mkdir(exist_ok=True)
+
+    def path(self, key) -> Path:  # ponytail: one project per workdir, so project_key is ignored
+        sub = key.get("subpath")
+        return self.root / (key["session_id"] + (f".{sub.replace('/', '_')}" if sub else "") + ".json")
+
+    async def load(self, key):
+        p = self.path(key)
+        return json.loads(p.read_text()) if p.exists() else None
+
+    async def append(self, key, entries):
+        old = await self.load(key) or []
+        seen = {e.get("uuid") for e in old}
+        new = [e for e in entries if e.get("uuid") is None or e["uuid"] not in seen]  # retried batches overlap
+        p = self.path(key)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(old + new))
+        os.replace(tmp, p)  # ponytail: no fsync, enough for SIGKILL; add it for power loss
+        ids = [b.get("id") for e in new for b in ((e.get("message") or {}).get("content") or [])
+               if isinstance(b, dict) and b.get("type") == "tool_use"]
+        print(f"store: +{len(new)} {[e.get('type') for e in new]} tool_use={ids}", file=sys.stderr)
+
+
+STORE = FileStore(WORK / "store") if STORE_FLUSH else None
+
+
 async def list_tools(ctx, params):
     return types.ListToolsResult(tools=[types.Tool(name="refund", description="Refund an order.", inputSchema=SCHEMA)])
 
@@ -99,6 +135,7 @@ def options(session: str, resume: bool) -> ClaudeAgentOptions:
         tools=[], allowed_tools=["mcp__pay__refund"], mcp_servers=servers, strict_mcp_config=True,
         permission_mode="bypassPermissions", setting_sources=[], cwd=str(WORK), max_turns=8,
         **({"resume": session} if resume else {"session_id": session}),
+        **({"session_store": STORE, "session_store_flush": STORE_FLUSH} if STORE else {}),
         stderr=lambda line: print(line, file=sys.stderr))
 
 
@@ -111,7 +148,10 @@ async def run() -> int:
         tmp = state.with_suffix(".tmp")
         tmp.write_text(json.dumps({"id": session}))
         os.replace(tmp, state)  # saved before the CLI can start the session
-    resume = get_session_info(session, directory=str(WORK)) is not None
+    if STORE:
+        resume = bool(await STORE.load({"session_id": session}))
+    else:
+        resume = get_session_info(session, directory=str(WORK)) is not None
     prompt = "Continue." if resume else os.environ["HT_TASK"]
     result = None
     async for msg in query(prompt=prompt, options=options(session, resume)):
