@@ -17,6 +17,7 @@ It works with a harness in **any language**: the harness only needs to talk HTTP
 | Example | What it uses |
 | --- | --- |
 | [examples/openai_sdk](examples/openai_sdk) | `openai` for Python and Node (chat or Responses, streaming or not), and the OpenAI Agents SDK |
+| [examples/openai_agents_js](examples/openai_agents_js) | the OpenAI Agents SDK for JavaScript (`@openai/agents`) |
 | [examples/anthropic_sdk](examples/anthropic_sdk) | `anthropic` for Python and Node |
 | [examples/mcp_harness](examples/mcp_harness) | the official MCP clients for Python and TypeScript |
 
