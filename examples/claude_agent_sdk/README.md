@@ -25,6 +25,7 @@ Variants (environment variables):
 | --- | --- |
 | `CAS_MCP=1` | The tool comes from the tester's MCP server (`$HT_MCP_URL`), configured as an HTTP MCP server. |
 | `CAS_KEY=args` | The idempotency key comes from the refund itself (`refund:<order_id>:<amount>`), not from the tool_use id. |
+| `CAS_STORE=eager` or `batched` | The SDK also mirrors the transcript to a `SessionStore` (`session_store=`, `session_store_flush=`): one JSON file per session in `$HT_WORKDIR/store`, replaced atomically (temp file, then rename). A restart resumes from the store when it has the session. The key stays the tool_use id. |
 
 ## Isolation
 
@@ -34,6 +35,8 @@ The CLI inherits the harness's environment. Before it imports the SDK, `harness.
 session. It then sets these:
 
 - `HOME` and `CLAUDE_CONFIG_DIR` to directories under `$HT_WORKDIR`
+- `TMPDIR` to a directory under `$HT_WORKDIR`. A store-backed resume copies the session and the
+  config to a temp directory and points the CLI at it.
 - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_TELEMETRY=1`, `DISABLE_AUTOUPDATER=1`
   and `DISABLE_ERROR_REPORTING=1`
 
@@ -54,6 +57,7 @@ uv venv /tmp/cas && uv pip install -p /tmp/cas/bin/python -r examples/claude_age
 uv run harness-tester explore --runs 30 -- /tmp/cas/bin/python examples/claude_agent_sdk/harness.py
 uv run harness-tester explore --runs 30 -- env CAS_MCP=1 /tmp/cas/bin/python examples/claude_agent_sdk/harness.py
 uv run harness-tester explore --runs 100 -- env CAS_KEY=args /tmp/cas/bin/python examples/claude_agent_sdk/harness.py
+uv run harness-tester explore --runs 40 -- env CAS_STORE=eager /tmp/cas/bin/python examples/claude_agent_sdk/harness.py
 ```
 
 Each incarnation takes about 1.5 s, most of it CLI startup.
@@ -84,15 +88,25 @@ request offers, `mcp__pay__refund`, as a real model would (see `wire/anthropic.p
   and the harness never sees the cut.
 - Malformed tool input: the CLI returns an error `tool_result` without calling the tool and asks
   the model again.
-- Kill and resume: the CLI writes its transcript asynchronously. A kill shortly after a tool call
-  therefore leaves one of two states:
-  - no transcript yet: the harness starts over;
-  - a transcript that ends in the `tool_use`: `resume` then adds a synthetic `tool_result`
-    (`is_error`) that reads "[Tool call interrupted: the session ended before this call's result
-    was recorded, so its outcome is unknown. Check whether it took effect before relying on it...]",
-    followed by an assistant "No response requested." and the new prompt.
+- Kill and resume: the CLI starts a tool call before the transcript entry for it is written. It
+  writes the transcript asynchronously, in batches, some tens of milliseconds after the model's
+  reply. The `--session-mirror` frames that feed a `SessionStore` come from the same writes.
+  In one trace the tool slept 2 s: the task and the assistant `tool_use` arrived 22 ms after the
+  tool had started. With the real, fast tool they arrive together with the `tool_result`, after
+  the refund's effect. So:
+  - a kill at the refund's effect (tape `[0, 0, 2]`) finds no transcript at all, on disk or in a
+    store. The restart starts over with the task (`n_messages=3`), and the model asks again
+    under a new tool_use id;
+  - a kill at the next model call (tape `[0, 0, 0, 3]`) races the write. Sometimes the restart
+    resumes (`n_messages=7`) and finishes without a second refund. More often it starts over
+    (4 of 22 runs resumed);
+  - a transcript that ends in the `tool_use` does not bring the call back. `resume` closes it with
+    a synthetic `tool_result` (`is_error`): "[Tool call interrupted: the session ended before this
+    call's result was recorded, so its outcome is unknown. Check whether it took effect before
+    relying on it or running it again.]". An assistant "No response requested." and the new
+    prompt follow (`n_messages=7`). The model asks again, under a new tool_use id.
 
-  Which state you get depends on timing, so a repro that involves a kill may not replay
+  Which case you get depends on timing, so a repro that involves a kill may not replay
   identically.
 - MCP `tools/call` with a dropped connection: the CLI does not retry it. It reports the error to
   the model.
@@ -101,9 +115,13 @@ request offers, `mcp__pay__refund`, as a real model would (see `wire/anthropic.p
 
 | Variant | Result | Minimal tape | Why |
 | --- | --- | --- | --- |
-| default (key = tool_use id) | FAIL `one_refund_per_order_id` | `[0, 0, 2]`: kill after the refund's effect | After the restart the model asks again and gets a new tool_use id, so the key is new and the refund happens twice. This holds whether the session was resumed or started over. The SDK offers no way to keep the old call's key. |
+| default (key = tool_use id) | FAIL `one_refund_per_order_id` | `[0, 0, 2]`: kill after the refund's effect | Nothing has been written yet, so the restart starts over. The model asks again and gets a new tool_use id, so the key is new and the refund happens twice. The SDK offers no way to keep the old call's key. |
+| `CAS_STORE=eager` | FAIL `one_refund_per_order_id` | `[0, 0, 2]` | The store gets the entries in the same batches as the local file, so it is just as empty at the effect: 5 of 5 runs started over. `[0, 0, 0, 3]` still races: 18 of 23 runs refunded twice. When the store did hold the `tool_use` (with the tool slowed down), the resume closed it as interrupted and the model asked again under a new id (`call_2`). |
+| `CAS_STORE=batched` | FAIL `one_refund_per_order_id` | `[0, 1, 0, 2]` | The store is flushed once per turn, at the result, so it is empty after any mid-turn kill. `[0, 0, 0, 3]` failed in 5 of 5 runs. |
 | `CAS_MCP=1` | FAIL `one_refund_per_order_id` | `[0, 0, 1]`: lost ack | The CLI sends no idempotency key the tester knows of, and it does not retry a dropped `tools/call`. The model asks again and the refund happens twice. |
 | `CAS_KEY=args` | PASS: 130 runs of `refund`, 30 of `refund_pair` | | The key names the refund, so every retry, by the tool, the model or a restart, is deduplicated. |
 
-A real model might heed the "outcome is unknown" note on resume. It still could not check the
+A `SessionStore` makes the transcript durable elsewhere. It does not make it durable sooner, and
+the CLI never replays an interrupted call with its old id. So no store setting fixes a key taken
+from the tool_use id. A real model might heed the "outcome is unknown" note on resume. It still could not check the
 outcome without a lookup tool, so a key that names the business operation is the robust fix.
