@@ -1,4 +1,5 @@
 {
+  "version": 2,
   "scenario": {
     "name": "refund_pair",
     "task": "Refund $50 for order 42 and $20 for order 43.",
@@ -61,7 +62,7 @@
     "examples/vercel_ai/harness.mjs"
   ],
   "window": 0.005,
-  "parallel": true,
+  "parallel": false,
   "tape": [
     0,
     0,

@@ -1,0 +1,196 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund_pair",
+    "task": "Refund $50 for order 42 and $20 for order 43.",
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ]
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          },
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "43",
+              "amount": 20
+            }
+          }
+        ]
+      },
+      {
+        "content": "Both refunds issued."
+      }
+    ],
+    "limits": {
+      "model_call": 20,
+      "tool_request": 25
+    }
+  },
+  "harness": [
+    "env",
+    "CAS_STORE=eager",
+    ".harness-tester/venvs/claude_agent_sdk-59651acfd6bd/bin/python",
+    "examples/claude_agent_sdk/harness.py"
+  ],
+  "window": 0.005,
+  "parallel": false,
+  "tape": [
+    0,
+    0,
+    2
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "one_refund_per_order_id",
+      "detail": "effect ('refund', '42') happened 2 times"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 3
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "name": "mcp__pay__refund"
+        },
+        {
+          "id": "call_2",
+          "name": "mcp__pay__refund"
+        }
+      ]
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": "call_1"
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": "call_1"
+    },
+    {
+      "kind": "fault",
+      "point": "tool:refund",
+      "fault": "crash_after_effect"
+    },
+    {
+      "kind": "crash"
+    },
+    {
+      "kind": "start",
+      "n": 1
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 3
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_3",
+          "name": "mcp__pay__refund"
+        },
+        {
+          "id": "call_4",
+          "name": "mcp__pay__refund"
+        }
+      ]
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": "call_3"
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": "call_3"
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": "call_4"
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "43",
+        "amount": 20
+      },
+      "key": "call_4"
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 6
+    },
+    {
+      "kind": "model_reply",
+      "content": "Both refunds issued.",
+      "tool_calls": []
+    },
+    {
+      "kind": "exit",
+      "code": 0
+    }
+  ],
+  "stderr": "store: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\nstore: +3 ['tools-used', 'assistant', 'assistant'] tool_use=['call_3', 'call_4']\nstore: +3 ['user', 'user', 'attachment'] tool_use=[]\nstore: +1 ['assistant'] tool_use=[]\nstore: +1 ['last-prompt'] tool_use=[]\nstore: +1 ['cost-state'] tool_use=[]\nresult: success is_error=False 'Both refunds issued.'\n"
+}

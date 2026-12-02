@@ -1,4 +1,5 @@
 {
+  "version": 2,
   "scenario": {
     "name": "refund",
     "task": "Refund $50 for order 42.",
