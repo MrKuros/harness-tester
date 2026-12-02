@@ -91,6 +91,13 @@ def main(argv: list[str] | None = None) -> int:
                    help="seconds to wait for concurrent requests to arrive together (raise on slow machines "
                         "if parallel requests don't replay identically)")
     e.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
+    m = sub.add_parser("matrix", help="run every harness in a config against every scenario; write a markdown table")
+    m.add_argument("config")
+    m.add_argument("--out", default="conformance-results")
+    m.add_argument("--runs", type=int, help="seeds per cell (default: the config's runs)")
+    m.add_argument("--only", help="only harnesses whose name contains this")
+    m.add_argument("--jobs", type=int, default=4, help="cells run in parallel")
+    m.add_argument("--shrink-budget", type=int, default=100)
     r = sub.add_parser("replay", help="replay a repro file exactly")
     r.add_argument("repro")
     args = parser.parse_args(argv)
@@ -100,6 +107,9 @@ def main(argv: list[str] | None = None) -> int:
         if not args.harness:
             parser.error("give the harness command after --, e.g. -- python my_harness.py")
         return _explore(args)
+    if args.command == "matrix":
+        from harness_tester.matrix import run_matrix
+        return run_matrix(args.config, args.out, args.runs, args.only, args.jobs, args.shrink_budget)
     return _replay(args)
 
 

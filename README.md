@@ -38,6 +38,14 @@ uv run harness-tester replay repro.json
 
 Exit code 1 means a contract was violated.
 
+To compare many harnesses at once, list them in a config and run the conformance matrix. It runs every harness against every scenario, writes `MATRIX.md` (a pass/fail table per contract), and saves a replayable repro for each failure. Python harnesses can name a `requirements.txt`; the tester builds the venv once and caches it.
+
+```sh
+uv run harness-tester matrix conformance/matrix.json --out conformance-results
+```
+
+A contract shows as `untested` when the runs never reached the states it is about (for example, no fault after a real effect), so a pass always means the risky case was exercised.
+
 ## Contracts checked (refund scenario)
 
 Scenarios are JSON files (task, tools, scripted model, limits), so you can write your own in any language. See [PROTOCOL.md](PROTOCOL.md#scenarios). Use one with `--scenario path/to/scenario.json`.

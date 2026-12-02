@@ -411,9 +411,11 @@ def _failure(v: dict) -> tuple:
     return (v["contract"], re.sub(r"\d+", "#", v["detail"]))
 
 
-def shrink(scenario: ModuleType, cmd: list[str], failing: Result, budget: int = 200) -> Result:
-    """Greedy shrink: zero out or delete single decisions while the same failure still happens."""
-    target = _failure(failing.violations[0])
+def shrink(scenario: ModuleType, cmd: list[str], failing: Result, budget: int = 200,
+           contract: str | None = None) -> Result:
+    """Greedy shrink: zero out or delete single decisions while the same failure still happens.
+    `contract` picks which of the run's violations to keep (default: the first)."""
+    target = _failure(next(v for v in failing.violations if contract in (None, v["contract"])))
     best = failing
     improved = True
     while improved and budget > 0:
@@ -470,3 +472,41 @@ def explore(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0
             report.deterministic = signature(again) == signature(report.shrunk)
             break
     return report
+
+
+@dataclass
+class Finding:
+    first: Result
+    shrunk: Result
+    deterministic: bool
+
+
+@dataclass
+class Survey:
+    """All seeds run (no early stop); one shrunk finding per violated contract."""
+    runs: int
+    contracts: list[str]
+    coverage: Counter = field(default_factory=Counter)
+    findings: dict[str, Finding] = field(default_factory=dict)
+    overlap: bool = False
+    clean: int = 0  # runs with no fault injected (what completes_without_faults needs)
+
+
+def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3,
+           budget: int = 200) -> Survey:
+    out = Survey(runs=0, contracts=[c.__name__ for c in scenario.CONTRACTS])
+    first: dict[str, Result] = {}
+    for s in range(seed, seed + runs):
+        r = run(scenario, cmd, Choices(seed=s, p=p))
+        out.runs += 1
+        out.overlap |= r.overlap
+        faults = [f"{e['point']}:{e['fault']}" for e in r.events if e["kind"] == "fault"]
+        out.coverage.update(faults)
+        out.clean += not faults
+        for v in r.violations:
+            first.setdefault(v["contract"], r)
+    for name, r in first.items():
+        shrunk = shrink(scenario, cmd, r, budget, contract=name)
+        again = run(scenario, cmd, Choices(tape=trim(shrunk.tape)))
+        out.findings[name] = Finding(r, shrunk, signature(again) == signature(shrunk))
+    return out

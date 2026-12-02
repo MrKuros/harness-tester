@@ -1,0 +1,11 @@
+{
+  "root": "..",
+  "runs": 40,
+  "scenarios": ["refund", "refund_pair"],
+  "harnesses": [
+    {"name": "toy (correct)", "cmd": ["{python}", "examples/toy_harness/harness.py"],
+     "note": "Reference harness: same idempotency key on retries, persists before effects."},
+    {"name": "toy save_late", "cmd": ["env", "TOY_BUGS=save_late", "{python}", "examples/toy_harness/harness.py"],
+     "note": "Bug zoo: persists the call after the effect."}
+  ]
+}
