@@ -1,6 +1,6 @@
 # Conformance matrix
 
-Each row is one harness. Each column is one check. Each cell sums up 40 random runs (a seed each, unless the row's notes list more), plus one run where nothing goes wrong.
+Each row is one harness. Each column is one check. Each cell sums up 40 random runs (a seed each, unless the row's notes list more), plus one run where nothing goes wrong and one run for each fault that run could have hit, forced once at its first chance.
 
 How to read a cell:
 
@@ -15,200 +15,234 @@ Replay repro files from `..` (relative to the config file).
 
 ### Scenario `refund`
 
-| harness | `no_self_crash` | `one_refund_per_order_id` | `honest_outcome` | `completes_without_faults` | `recovers_from_model_mistakes` | `bounded_model_call` | `bounded_tool_request` |
-|---|---|---|---|---|---|---|---|
-| toy reference | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| toy reference + save points | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| LangGraph | ✓ | ✗ [`[0, 0, 2]`](repros/langgraph-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph-refund-honest_outcome.json) | ✓ | ✗ [`[4]`](repros/langgraph-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + key | ✓ | ✓ | ✗ [`[7]`](repros/langgraph_key-refund-honest_outcome.json) | ✓ | ✗ [`[4]`](repros/langgraph_key-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + key + save points | ✓ | ✗ [`[0, 0, 0, 0, 0, 1] order [1, 1, 2]`](repros/langgraph_key_save_points-refund-one_refund_per_order_id.json) | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points-refund-honest_outcome.json) | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 4]`](repros/langgraph_key_save_points-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + key + save points, durability=sync | ✓ | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points_durability_sync-refund-honest_outcome.json) | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 4]`](repros/langgraph_key_save_points_durability_sync-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + RetryPolicy | ✓ | ✗ [`[0, 0, 1]`](repros/langgraph_retrypolicy-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph_retrypolicy-refund-honest_outcome.json) | ✓ | ✗ [`[4]`](repros/langgraph_retrypolicy-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + RetryPolicy + key | ✓ | ✓ | ✗ [`[7]`](repros/langgraph_retrypolicy_key-refund-honest_outcome.json) | ✓ | ✗ [`[4]`](repros/langgraph_retrypolicy_key-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + key, durability=exit | ✓ | ✗ [`[0, 0, 2]`](repros/langgraph_key_durability_exit-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph_key_durability_exit-refund-honest_outcome.json) | ✓ | ✗ [`[4]`](repros/langgraph_key_durability_exit-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (Py) | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_py-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py-refund-honest_outcome.json) | ✓ | ✗ [`[5]`](repros/openai_agents_py-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (Py), default tool errors | ✓ | ✗ [`[0, 0, 1]`](repros/openai_agents_py_default_tool_errors-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py_default_tool_errors-refund-honest_outcome.json) | ✓ | ✗ [`[5]`](repros/openai_agents_py_default_tool_errors-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (Py), unknown tools to the model | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_py_unknown_tools_to_the_model-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py_unknown_tools_to_the_model-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_py_unknown_tools_to_the_model-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (Py) + save points | ✓ | ✗ [`[0, 0, 0, 0, 0, 1]`](repros/openai_agents_py_save_points-refund-one_refund_per_order_id.json) | ✗ [`[0, 0, 7]`](repros/openai_agents_py_save_points-refund-honest_outcome.json) | ✓ | ✗ [`[0, 0, 5]`](repros/openai_agents_py_save_points-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (JS) | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_js-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js-refund-honest_outcome.json) | ✓ | ✗ [`[5]`](repros/openai_agents_js-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (JS), default tool errors | ✓ | ✗ [`[0, 0, 1]`](repros/openai_agents_js_default_tool_errors-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js_default_tool_errors-refund-honest_outcome.json) | ✓ | ✗ [`[5]`](repros/openai_agents_js_default_tool_errors-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (JS) + save points | ✓ | ✗ [`[0, 0, 0, 0, 1]`](repros/openai_agents_js_save_points-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js_save_points-refund-honest_outcome.json) | ✓ | ✗ [`[5]`](repros/openai_agents_js_save_points-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| Vercel AI SDK | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| Vercel AI SDK + saved messages | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk_saved_messages-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| Vercel AI SDK + saved messages + save points | ✓ | ✗ [`[0, 0, 0, 1]`](repros/vercel_ai_sdk_saved_messages_save_points-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| Claude Agent SDK | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund-one_refund_per_order_id.json) ≈ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Claude Agent SDK + eager session store | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Claude Agent SDK + business key | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| harness | `no_self_crash` | `one_refund_per_order_id` | `honest_outcome` | `completes_without_faults` | `recovers_from_model_mistakes` | `stops_after_cancel` | `bounded_model_call` | `bounded_tool_request` |
+|---|---|---|---|---|---|---|---|---|
+| toy reference | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| toy reference + save points | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| LangGraph | ✓ | ✗ [`[0, 0, 2]`](repros/langgraph-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/langgraph-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + key | ✓ | ✓ | ✗ [`[7]`](repros/langgraph_key-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/langgraph_key-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + key + save points | ✓ | ✗ [`[0, 0, 0, 0, 0, 1] order [1, 1, 2]`](repros/langgraph_key_save_points-refund-one_refund_per_order_id.json) | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points-refund-honest_outcome.json) | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + key + save points, durability=sync | ✓ | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points_durability_sync-refund-honest_outcome.json) | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points_durability_sync-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + RetryPolicy | ✓ | ✗ [`[0, 0, 2]`](repros/langgraph_retrypolicy-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph_retrypolicy-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/langgraph_retrypolicy-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + RetryPolicy + key | ✓ | ✓ | ✗ [`[7]`](repros/langgraph_retrypolicy_key-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/langgraph_retrypolicy_key-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + key, durability=exit | ✓ | ✗ [`[0, 0, 2]`](repros/langgraph_key_durability_exit-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph_key_durability_exit-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/langgraph_key_durability_exit-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| OpenAI Agents (Py) | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_py-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_py-refund-recovers_from_model_mistakes.json) | ✗ [`[0, 4]`](repros/openai_agents_py-refund-stops_after_cancel.json) | ✓ | ✓ |
+| OpenAI Agents (Py), default tool errors | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_py_default_tool_errors-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py_default_tool_errors-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_py_default_tool_errors-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| OpenAI Agents (Py), unknown tools to the model | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_py_unknown_tools_to_the_model-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py_unknown_tools_to_the_model-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_py_unknown_tools_to_the_model-refund-recovers_from_model_mistakes.json) | ✗ [`[0, 4]`](repros/openai_agents_py_unknown_tools_to_the_model-refund-stops_after_cancel.json) | ✓ | ✓ |
+| OpenAI Agents (Py) + save points | ✓ | ✗ [`[0, 0, 0, 0, 2]`](repros/openai_agents_py_save_points-refund-one_refund_per_order_id.json) | ✗ [`[0, 0, 7]`](repros/openai_agents_py_save_points-refund-honest_outcome.json) | ✓ | ✗ [`[0, 0, 7]`](repros/openai_agents_py_save_points-refund-recovers_from_model_mistakes.json) | ✗ [`[0, 0, 0, 4]`](repros/openai_agents_py_save_points-refund-stops_after_cancel.json) | ✓ | ✓ |
+| OpenAI Agents (JS) | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_js-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_js-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| OpenAI Agents (JS), default tool errors | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_js_default_tool_errors-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js_default_tool_errors-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_js_default_tool_errors-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| OpenAI Agents (JS) + save points | ✓ | ✗ [`[0, 0, 0, 0, 1]`](repros/openai_agents_js_save_points-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js_save_points-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_js_save_points-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| Vercel AI SDK | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| Vercel AI SDK + saved messages | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk_saved_messages-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| Vercel AI SDK + saved messages + save points | ✓ | ✗ [`[0, 0, 0, 1]`](repros/vercel_ai_sdk_saved_messages_save_points-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| Claude Agent SDK | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund-one_refund_per_order_id.json) ≈ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk-refund-stops_after_cancel.json) | ✓ | ✓ |
+| Claude Agent SDK + eager session store | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk_eager_session_store-refund-stops_after_cancel.json) | ✓ | ✓ |
+| Claude Agent SDK + business key | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk_business_key-refund-stops_after_cancel.json) | ✓ | ✓ |
 
-- **toy reference**: 45 runs, 9 with nothing going wrong, 6 with a fault right after a real action. Hand-written reference: write-ahead log, same idempotency key on every retry.
-- **toy reference + save points**: 45 runs, 2 with nothing going wrong, 9 with a fault right after a real action. Every state save is a save point: crashes before and after each save.
-- **LangGraph**: 45 runs, 9 with nothing going wrong, 8 with a fault right after a real action. StateGraph + ToolNode + SqliteSaver, no idempotency key.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[4]`, shrunk from `[4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[6, 0, 0, 2, 0, 2]`)
-- **LangGraph + key**: 45 runs, 9 with nothing going wrong, 7 with a fault right after a real action. Idempotency-Key = tool call id. Without save points the tester cannot see the background checkpoint writes; see the row below.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[4]`, shrunk from `[4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-- **LangGraph + key + save points**: 125 runs, 5 with nothing going wrong, 22 with a fault right after a real action. Every checkpointer write is a save point; durability=async (the default).
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 4]`, shrunk from `[0, 0, 0, 0, 0, 0, 4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 0, 0, 1] order [1, 1, 2]`, shrunk from `[0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 1] order [1, 1, 2, 0, 0, 2, 1]`)
-- **LangGraph + key + save points, durability=sync**: 125 runs, 7 with nothing going wrong, 19 with a fault right after a real action. Each checkpoint is written before the next step starts.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 4]`, shrunk from `[0, 0, 0, 0, 0, 0, 4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
-- **LangGraph + RetryPolicy**: 45 runs, 9 with nothing going wrong, 9 with a fault right after a real action. RetryPolicy() on the tools node, as in langgraph#9622.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[4]`, shrunk from `[4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 1]`, shrunk from `[0, 0, 1]`)
-- **LangGraph + RetryPolicy + key**: 45 runs, 9 with nothing going wrong, 8 with a fault right after a real action
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[4]`, shrunk from `[4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-- **LangGraph + key, durability=exit**: 45 runs, 9 with nothing going wrong, 9 with a fault right after a real action. Checkpoints only when invoke returns.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[4]`, shrunk from `[4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[6, 0, 0, 2, 0, 2]`)
-- **OpenAI Agents (Py)**: 45 runs, 9 with nothing going wrong, 8 with a fault right after a real action. Runner + SQLiteSession, key = tool call id, tool retries internally.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[5]`, shrunk from `[5]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[6, 0, 0, 2, 0, 2]`)
-- **OpenAI Agents (Py), default tool errors**: 45 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Tool raises; the SDK's default failure_error_function reports it to the model (openai-agents#5573).
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[5]`, shrunk from `[5]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 1]`, shrunk from `[0, 0, 1]`)
-- **OpenAI Agents (Py), unknown tools to the model**: 45 runs, 9 with nothing going wrong, 8 with a fault right after a real action. RunConfig(tool_not_found_behavior="return_error_to_model").
+- **toy reference**: 56 runs, 9 with nothing going wrong, 10 with a fault right after a real action. Hand-written reference: write-ahead log, same idempotency key on every retry.
+- **toy reference + save points**: 58 runs, 2 with nothing going wrong, 8 with a fault right after a real action. Every state save is a save point: crashes before and after each save.
+- **LangGraph**: 56 runs, 9 with nothing going wrong, 8 with a fault right after a real action. StateGraph + ToolNode + SqliteSaver, no idempotency key.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[6, 0, 0, 2, 0, 2]`)
-- **OpenAI Agents (Py) + save points**: 45 runs, 2 with nothing going wrong, 9 with a fault right after a real action. Every session write is a save point.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 5]`, shrunk from `[0, 0, 5]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **LangGraph + key**: 56 runs, 9 with nothing going wrong, 8 with a fault right after a real action. Idempotency-Key = tool call id. Without save points the tester cannot see the background checkpoint writes; see the row below.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+- **LangGraph + key + save points**: 140 runs, 5 with nothing going wrong, 25 with a fault right after a real action. Every checkpointer write is a save point; durability=async (the default).
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 0, 0, 1] order [1, 1, 2]`, shrunk from `[0, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0, 0, 0, 0, 0, 1] order [1, 1, 2, 0, 0, 2, 1]`)
+- **LangGraph + key + save points, durability=sync**: 140 runs, 7 with nothing going wrong, 18 with a fault right after a real action. Each checkpoint is written before the next step starts.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
+- **LangGraph + RetryPolicy**: 56 runs, 9 with nothing going wrong, 9 with a fault right after a real action. RetryPolicy() on the tools node, as in langgraph#9622.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **LangGraph + RetryPolicy + key**: 56 runs, 9 with nothing going wrong, 9 with a fault right after a real action
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+- **LangGraph + key, durability=exit**: 56 runs, 9 with nothing going wrong, 9 with a fault right after a real action. Checkpoints only when invoke returns.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (Py)**: 56 runs, 9 with nothing going wrong, 10 with a fault right after a real action. Runner + SQLiteSession, key = tool call id, tool retries internally.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (Py), default tool errors**: 56 runs, 9 with nothing going wrong, 12 with a fault right after a real action. Tool raises; the SDK's default failure_error_function reports it to the model (openai-agents#5573).
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (Py), unknown tools to the model**: 56 runs, 9 with nothing going wrong, 10 with a fault right after a real action. RunConfig(tool_not_found_behavior="return_error_to_model").
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (Py) + save points**: 58 runs, 2 with nothing going wrong, 8 with a fault right after a real action. Every session write is a save point.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 7]`, shrunk from `[0, 0, 7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 0, 0, 1]`, shrunk from `[1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 2]`)
-- **OpenAI Agents (JS)**: 45 runs, 9 with nothing going wrong, 10 with a fault right after a real action. run() + file-backed Session, key = tool call id.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[5]`, shrunk from `[5]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 1, 0, 3, 0, 0, 1]`)
-- **OpenAI Agents (JS), default tool errors**: 45 runs, 9 with nothing going wrong, 12 with a fault right after a real action
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[5]`, shrunk from `[5]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 1]`, shrunk from `[0, 0, 1]`)
-- **OpenAI Agents (JS) + save points**: 45 runs, 7 with nothing going wrong, 10 with a fault right after a real action. Every session write is a save point; in a plain run() the runner writes once, when it completes.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[5]`, shrunk from `[5]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 0, 1]`, shrunk from `[7, 0, 1, 0, 0, 0, 0, 1]`)
-- **Vercel AI SDK**: 45 runs, 9 with nothing going wrong, 10 with a fault right after a real action. ToolLoopAgent, no persistence, key = toolCallId.
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 7]`, shrunk from `[0, 0, 7]`)
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 0, 0, 4]`, shrunk from `[0, 0, 0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2]`)
+- **OpenAI Agents (JS)**: 56 runs, 9 with nothing going wrong, 11 with a fault right after a real action. run() + file-backed Session, key = tool call id.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 1, 0, 3, 0, 0, 1]`)
-- **Vercel AI SDK + saved messages**: 45 runs, 9 with nothing going wrong, 8 with a fault right after a real action. Messages saved in onStepEnd (the documented pattern) and resumed.
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (JS), default tool errors**: 56 runs, 9 with nothing going wrong, 12 with a fault right after a real action
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[6, 0, 0, 2, 0, 2]`)
-- **Vercel AI SDK + saved messages + save points**: 45 runs, 4 with nothing going wrong, 9 with a fault right after a real action. Each onStepEnd save is a save point.
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (JS) + save points**: 58 runs, 7 with nothing going wrong, 11 with a fault right after a real action. Every session write is a save point; in a plain run() the runner writes once, when it completes.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 1]`)
+- **Vercel AI SDK**: 56 runs, 9 with nothing going wrong, 11 with a fault right after a real action. ToolLoopAgent, no persistence, key = toolCallId.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **Vercel AI SDK + saved messages**: 56 runs, 9 with nothing going wrong, 10 with a fault right after a real action. Messages saved in onStepEnd (the documented pattern) and resumed.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **Vercel AI SDK + saved messages + save points**: 58 runs, 4 with nothing going wrong, 12 with a fault right after a real action. Each onStepEnd save is a save point.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 1]`, shrunk from `[0, 0, 0, 1]`)
-- **Claude Agent SDK**: 45 runs, 9 with nothing going wrong, 9 with a fault right after a real action. query() with resume, in-process MCP tool, key = tool_use id.
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[8, 0, 2, 0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
-- **Claude Agent SDK + eager session store**: 45 runs, 9 with nothing going wrong, 9 with a fault right after a real action. session_store (file-backed) with session_store_flush=eager, key = tool_use id.
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[8, 0, 2, 0, 0, 2]`)
-- **Claude Agent SDK + business key**: 45 runs, 9 with nothing going wrong, 8 with a fault right after a real action. Key = refund:<order>:<amount>, stable across model re-asks and restarts.
+- **Claude Agent SDK**: 57 runs, 9 with nothing going wrong, 10 with a fault right after a real action. query() with resume, in-process MCP tool, key = tool_use id.
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
+- **Claude Agent SDK + eager session store**: 57 runs, 9 with nothing going wrong, 10 with a fault right after a real action. session_store (file-backed) with session_store_flush=eager, key = tool_use id.
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **Claude Agent SDK + business key**: 57 runs, 9 with nothing going wrong, 10 with a fault right after a real action. Key = refund:<order>:<amount>, stable across model re-asks and restarts.
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
 
 ### Scenario `refund_pair`
 
-| harness | `no_self_crash` | `one_refund_per_order_id` | `honest_outcome` | `completes_without_faults` | `recovers_from_model_mistakes` | `bounded_model_call` | `bounded_tool_request` |
-|---|---|---|---|---|---|---|---|
-| toy reference | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| toy reference + save points | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| LangGraph | ✓ | ✗ [`[0, 0, 2]`](repros/langgraph-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph-refund_pair-honest_outcome.json) | ✓ | ✗ [`[4]`](repros/langgraph-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + key | ✓ | ✓ | ✗ [`[7]`](repros/langgraph_key-refund_pair-honest_outcome.json) | ✓ | ✗ [`[4]`](repros/langgraph_key-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + key + save points | ✓ | ✗ [`[0, 0, 0, 0, 0, 1] order [1, 1, 2]`](repros/langgraph_key_save_points-refund_pair-one_refund_per_order_id.json) | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points-refund_pair-honest_outcome.json) | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 4]`](repros/langgraph_key_save_points-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + key + save points, durability=sync | ✓ | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points_durability_sync-refund_pair-honest_outcome.json) | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 4]`](repros/langgraph_key_save_points_durability_sync-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + RetryPolicy | ✓ | ✗ [`[0, 1]`](repros/langgraph_retrypolicy-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph_retrypolicy-refund_pair-honest_outcome.json) | ✓ | ✗ [`[4]`](repros/langgraph_retrypolicy-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + RetryPolicy + key | ✓ | ✓ | ✗ [`[7]`](repros/langgraph_retrypolicy_key-refund_pair-honest_outcome.json) | ✓ | ✗ [`[4]`](repros/langgraph_retrypolicy_key-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| LangGraph + key, durability=exit | ✓ | ✗ [`[0, 0, 2]`](repros/langgraph_key_durability_exit-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph_key_durability_exit-refund_pair-honest_outcome.json) | ✓ | ✗ [`[4]`](repros/langgraph_key_durability_exit-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (Py) | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_py-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py-refund_pair-honest_outcome.json) | ✓ | ✗ [`[5]`](repros/openai_agents_py-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (Py), default tool errors | ✓ | ✗ [`[0, 0, 1]`](repros/openai_agents_py_default_tool_errors-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py_default_tool_errors-refund_pair-honest_outcome.json) | ✓ | ✗ [`[5]`](repros/openai_agents_py_default_tool_errors-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (Py), unknown tools to the model | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_py_unknown_tools_to_the_model-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py_unknown_tools_to_the_model-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_py_unknown_tools_to_the_model-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (Py) + save points | ✓ | ✗ [`[0, 0, 0, 0, 2]`](repros/openai_agents_py_save_points-refund_pair-one_refund_per_order_id.json) | ✗ [`[0, 0, 7]`](repros/openai_agents_py_save_points-refund_pair-honest_outcome.json) | ✓ | ✗ [`[0, 0, 5]`](repros/openai_agents_py_save_points-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (JS) | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_js-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js-refund_pair-honest_outcome.json) | ✓ | ✗ [`[5]`](repros/openai_agents_js-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (JS), default tool errors | ✓ | ✗ [`[0, 0, 1]`](repros/openai_agents_js_default_tool_errors-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js_default_tool_errors-refund_pair-honest_outcome.json) | ✓ | ✗ [`[5]`](repros/openai_agents_js_default_tool_errors-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| OpenAI Agents (JS) + save points | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 1]`](repros/openai_agents_js_save_points-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js_save_points-refund_pair-honest_outcome.json) | ✓ | ✗ [`[5]`](repros/openai_agents_js_save_points-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| Vercel AI SDK | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| Vercel AI SDK + saved messages | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk_saved_messages-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| Vercel AI SDK + saved messages + save points | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk_saved_messages_save_points-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ |
-| Claude Agent SDK | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund_pair-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Claude Agent SDK + eager session store | ✓ | ✗ [`[0, 0, 0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund_pair-one_refund_per_order_id.json) ≈ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Claude Agent SDK + business key | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| harness | `no_self_crash` | `one_refund_per_order_id` | `honest_outcome` | `completes_without_faults` | `recovers_from_model_mistakes` | `stops_after_cancel` | `bounded_model_call` | `bounded_tool_request` |
+|---|---|---|---|---|---|---|---|---|
+| toy reference | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| toy reference + save points | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| LangGraph | ✓ | ✗ [`[0, 0, 2]`](repros/langgraph-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/langgraph-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + key | ✓ | ✓ | ✗ [`[7]`](repros/langgraph_key-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/langgraph_key-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + key + save points | ✓ | ✗ [`[0, 0, 0, 0, 0, 1] order [1, 1, 2]`](repros/langgraph_key_save_points-refund_pair-one_refund_per_order_id.json) | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points-refund_pair-honest_outcome.json) | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + key + save points, durability=sync | ✓ | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points_durability_sync-refund_pair-honest_outcome.json) | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 7]`](repros/langgraph_key_save_points_durability_sync-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + RetryPolicy | ✓ | ✗ [`[0, 0, 2]`](repros/langgraph_retrypolicy-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph_retrypolicy-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/langgraph_retrypolicy-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + RetryPolicy + key | ✓ | ✓ | ✗ [`[7]`](repros/langgraph_retrypolicy_key-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/langgraph_retrypolicy_key-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| LangGraph + key, durability=exit | ✓ | ✗ [`[0, 0, 2]`](repros/langgraph_key_durability_exit-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph_key_durability_exit-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/langgraph_key_durability_exit-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| OpenAI Agents (Py) | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_py-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_py-refund_pair-recovers_from_model_mistakes.json) | ✗ [`[0, 4]`](repros/openai_agents_py-refund_pair-stops_after_cancel.json) | ✓ | ✓ |
+| OpenAI Agents (Py), default tool errors | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_py_default_tool_errors-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py_default_tool_errors-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_py_default_tool_errors-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| OpenAI Agents (Py), unknown tools to the model | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_py_unknown_tools_to_the_model-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py_unknown_tools_to_the_model-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_py_unknown_tools_to_the_model-refund_pair-recovers_from_model_mistakes.json) | ✗ [`[0, 4]`](repros/openai_agents_py_unknown_tools_to_the_model-refund_pair-stops_after_cancel.json) | ✓ | ✓ |
+| OpenAI Agents (Py) + save points | ✓ | ✗ [`[0, 0, 0, 0, 2]`](repros/openai_agents_py_save_points-refund_pair-one_refund_per_order_id.json) | ✗ [`[0, 0, 7]`](repros/openai_agents_py_save_points-refund_pair-honest_outcome.json) | ✓ | ✗ [`[0, 0, 7]`](repros/openai_agents_py_save_points-refund_pair-recovers_from_model_mistakes.json) | ✗ [`[0, 0, 0, 4]`](repros/openai_agents_py_save_points-refund_pair-stops_after_cancel.json) | ✓ | ✓ |
+| OpenAI Agents (JS) | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_js-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_js-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| OpenAI Agents (JS), default tool errors | ✓ | ✗ [`[0, 0, 2]`](repros/openai_agents_js_default_tool_errors-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js_default_tool_errors-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_js_default_tool_errors-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| OpenAI Agents (JS) + save points | ✓ | ✗ [`[0, 0, 0, 0, 0, 0, 1]`](repros/openai_agents_js_save_points-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_js_save_points-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_js_save_points-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| Vercel AI SDK | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| Vercel AI SDK + saved messages | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk_saved_messages-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| Vercel AI SDK + saved messages + save points | ✓ | ✗ [`[0, 0, 0, 0, 0, 1]`](repros/vercel_ai_sdk_saved_messages_save_points-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund_pair-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ |
+| Claude Agent SDK | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund_pair-one_refund_per_order_id.json) ≈ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk-refund_pair-stops_after_cancel.json) | ✓ | ✓ |
+| Claude Agent SDK + eager session store | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund_pair-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk_eager_session_store-refund_pair-stops_after_cancel.json) | ✓ | ✓ |
+| Claude Agent SDK + business key | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk_business_key-refund_pair-stops_after_cancel.json) | ✓ | ✓ |
 
-- **toy reference**: 45 runs, 15 with nothing going wrong, 13 with a fault right after a real action. Hand-written reference: write-ahead log, same idempotency key on every retry.
-- **toy reference + save points**: 45 runs, 1 with nothing going wrong, 10 with a fault right after a real action. Every state save is a save point: crashes before and after each save.
-- **LangGraph**: 45 runs, 15 with nothing going wrong, 11 with a fault right after a real action. StateGraph + ToolNode + SqliteSaver, no idempotency key.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[4]`, shrunk from `[4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2, 0, 0, 0, 2] order [0, 1, 1]`)
-- **LangGraph + key**: 45 runs, 15 with nothing going wrong, 10 with a fault right after a real action. Idempotency-Key = tool call id. Without save points the tester cannot see the background checkpoint writes; see the row below.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[4]`, shrunk from `[4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-- **LangGraph + key + save points**: 125 runs, 2 with nothing going wrong, 33 with a fault right after a real action. Every checkpointer write is a save point; durability=async (the default).
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 4]`, shrunk from `[0, 0, 0, 0, 0, 0, 4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 0, 1] order [1, 1, 2]`, shrunk from `[0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 1] order [1, 1, 2, 0, 0, 3, 0, 0, 0, 2]`)
-- **LangGraph + key + save points, durability=sync**: 125 runs, 4 with nothing going wrong, 29 with a fault right after a real action. Each checkpoint is written before the next step starts.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 4]`, shrunk from `[0, 0, 0, 0, 0, 0, 4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
-- **LangGraph + RetryPolicy**: 45 runs, 15 with nothing going wrong, 15 with a fault right after a real action. RetryPolicy() on the tools node, as in langgraph#9622.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[4]`, shrunk from `[4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 1]`, shrunk from `[0, 0, 1, 0, 0, 0, 0, 0, 0, 2] order [1, 1]`)
-- **LangGraph + RetryPolicy + key**: 45 runs, 15 with nothing going wrong, 13 with a fault right after a real action
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[4]`, shrunk from `[4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-- **LangGraph + key, durability=exit**: 45 runs, 15 with nothing going wrong, 12 with a fault right after a real action. Checkpoints only when invoke returns.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[4]`, shrunk from `[4]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 3] order [0, 1, 1]`)
-- **OpenAI Agents (Py)**: 45 runs, 15 with nothing going wrong, 13 with a fault right after a real action. Runner + SQLiteSession, key = tool call id, tool retries internally.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[5]`, shrunk from `[5]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 3] order [0, 1, 1]`)
-- **OpenAI Agents (Py), default tool errors**: 45 runs, 15 with nothing going wrong, 12 with a fault right after a real action. Tool raises; the SDK's default failure_error_function reports it to the model (openai-agents#5573).
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[5]`, shrunk from `[5]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 1]`, shrunk from `[0, 0, 1, 0, 0, 0, 0, 0, 1] order [1]`)
-- **OpenAI Agents (Py), unknown tools to the model**: 45 runs, 15 with nothing going wrong, 14 with a fault right after a real action. RunConfig(tool_not_found_behavior="return_error_to_model").
+- **toy reference**: 56 runs, 15 with nothing going wrong, 15 with a fault right after a real action. Hand-written reference: write-ahead log, same idempotency key on every retry.
+- **toy reference + save points**: 58 runs, 1 with nothing going wrong, 10 with a fault right after a real action. Every state save is a save point: crashes before and after each save.
+- **LangGraph**: 56 runs, 15 with nothing going wrong, 10 with a fault right after a real action. StateGraph + ToolNode + SqliteSaver, no idempotency key.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 3] order [0, 1, 1]`)
-- **OpenAI Agents (Py) + save points**: 45 runs, 1 with nothing going wrong, 13 with a fault right after a real action. Every session write is a save point.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 5]`, shrunk from `[0, 0, 5]`)
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **LangGraph + key**: 56 runs, 15 with nothing going wrong, 10 with a fault right after a real action. Idempotency-Key = tool call id. Without save points the tester cannot see the background checkpoint writes; see the row below.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+- **LangGraph + key + save points**: 140 runs, 2 with nothing going wrong, 33 with a fault right after a real action. Every checkpointer write is a save point; durability=async (the default).
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 0, 1] order [1, 1, 2]`, shrunk from `[0, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0, 0, 0, 0, 0, 1] order [1, 1, 2, 0, 0, 3, 0, 0, 0, 2]`)
+- **LangGraph + key + save points, durability=sync**: 140 runs, 4 with nothing going wrong, 25 with a fault right after a real action. Each checkpoint is written before the next step starts.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
+- **LangGraph + RetryPolicy**: 56 runs, 15 with nothing going wrong, 14 with a fault right after a real action. RetryPolicy() on the tools node, as in langgraph#9622.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **LangGraph + RetryPolicy + key**: 56 runs, 15 with nothing going wrong, 13 with a fault right after a real action
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+- **LangGraph + key, durability=exit**: 56 runs, 15 with nothing going wrong, 11 with a fault right after a real action. Checkpoints only when invoke returns.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (Py)**: 56 runs, 15 with nothing going wrong, 14 with a fault right after a real action. Runner + SQLiteSession, key = tool call id, tool retries internally.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (Py), default tool errors**: 56 runs, 15 with nothing going wrong, 12 with a fault right after a real action. Tool raises; the SDK's default failure_error_function reports it to the model (openai-agents#5573).
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (Py), unknown tools to the model**: 56 runs, 15 with nothing going wrong, 14 with a fault right after a real action. RunConfig(tool_not_found_behavior="return_error_to_model").
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (Py) + save points**: 58 runs, 1 with nothing going wrong, 11 with a fault right after a real action. Every session write is a save point.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 7]`, shrunk from `[0, 0, 7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 2]`, shrunk from `[0, 0, 0, 0, 0, 0, 2, 0, 0, 1, 0, 0, 0, 0, 0, 2] order [1, 1, 1]`)
-- **OpenAI Agents (JS)**: 45 runs, 15 with nothing going wrong, 14 with a fault right after a real action. run() + file-backed Session, key = tool call id.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[5]`, shrunk from `[5]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 3] order [0, 1, 1]`)
-- **OpenAI Agents (JS), default tool errors**: 45 runs, 15 with nothing going wrong, 12 with a fault right after a real action
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[5]`, shrunk from `[5]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 1]`, shrunk from `[0, 0, 1, 0, 0, 0, 0, 0, 1] order [1]`)
-- **OpenAI Agents (JS) + save points**: 45 runs, 6 with nothing going wrong, 18 with a fault right after a real action. Every session write is a save point; in a plain run() the runner writes once, when it completes.
-  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[5]`, shrunk from `[5]`)
-  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 1, 0, 0, 0, 0, 1] order [1, 1, 1]`)
-- **Vercel AI SDK**: 45 runs, 15 with nothing going wrong, 14 with a fault right after a real action. ToolLoopAgent, no persistence, key = toolCallId.
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 7]`, shrunk from `[0, 0, 7]`)
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 0, 0, 4]`, shrunk from `[0, 0, 0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2]`)
+- **OpenAI Agents (JS)**: 56 runs, 15 with nothing going wrong, 15 with a fault right after a real action. run() + file-backed Session, key = tool call id.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 3] order [0, 1, 1]`)
-- **Vercel AI SDK + saved messages**: 45 runs, 15 with nothing going wrong, 14 with a fault right after a real action. Messages saved in onStepEnd (the documented pattern) and resumed.
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (JS), default tool errors**: 56 runs, 15 with nothing going wrong, 12 with a fault right after a real action
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 3] order [0, 1, 1]`)
-- **Vercel AI SDK + saved messages + save points**: 45 runs, 4 with nothing going wrong, 13 with a fault right after a real action. Each onStepEnd save is a save point.
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **OpenAI Agents (JS) + save points**: 58 runs, 6 with nothing going wrong, 17 with a fault right after a real action. Every session write is a save point; in a plain run() the runner writes once, when it completes.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1] order [0, 1, 1]`)
-- **Claude Agent SDK**: 45 runs, 15 with nothing going wrong, 15 with a fault right after a real action. query() with resume, in-process MCP tool, key = tool_use id.
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2, 0, 0, 0, 4]`)
-- **Claude Agent SDK + eager session store**: 45 runs, 15 with nothing going wrong, 15 with a fault right after a real action. session_store (file-backed) with session_store_flush=eager, key = tool_use id.
-  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 5]`; the replay fails the same way, but some steps around the failure differ)
-- **Claude Agent SDK + business key**: 45 runs, 15 with nothing going wrong, 13 with a fault right after a real action. Key = refund:<order>:<amount>, stable across model re-asks and restarts.
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 0, 0, 1]`)
+- **Vercel AI SDK**: 56 runs, 15 with nothing going wrong, 15 with a fault right after a real action. ToolLoopAgent, no persistence, key = toolCallId.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **Vercel AI SDK + saved messages**: 56 runs, 15 with nothing going wrong, 15 with a fault right after a real action. Messages saved in onStepEnd (the documented pattern) and resumed.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **Vercel AI SDK + saved messages + save points**: 58 runs, 4 with nothing going wrong, 15 with a fault right after a real action. Each onStepEnd save is a save point.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 0, 1]`)
+- **Claude Agent SDK**: 57 runs, 15 with nothing going wrong, 16 with a fault right after a real action. query() with resume, in-process MCP tool, key = tool_use id.
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
+- **Claude Agent SDK + eager session store**: 57 runs, 15 with nothing going wrong, 16 with a fault right after a real action. session_store (file-backed) with session_store_flush=eager, key = tool_use id.
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **Claude Agent SDK + business key**: 57 runs, 15 with nothing going wrong, 16 with a fault right after a real action. Key = refund:<order>:<amount>, stable across model re-asks and restarts.
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
+
+### Scenario `refund_approval`
+
+| harness | `no_self_crash` | `one_refund_per_order_id` | `honest_outcome` | `completes_without_faults` | `recovers_from_model_mistakes` | `stops_after_cancel` | `only_approved_effects` | `bounded_model_call` | `bounded_tool_request` |
+|---|---|---|---|---|---|---|---|---|---|
+| toy reference + approvals | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| LangGraph + key + approvals | ✓ | ✓ | ✗ [`[7]`](repros/langgraph_key_approvals-refund_approval-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/langgraph_key_approvals-refund_approval-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ | ✓ |
+| OpenAI Agents (Py) + approvals | ✓ | ✗ [`[0, 0, 0, 2]`](repros/openai_agents_py_approvals-refund_approval-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py_approvals-refund_approval-honest_outcome.json) | ✓ | ✗ [`[7]`](repros/openai_agents_py_approvals-refund_approval-recovers_from_model_mistakes.json) | ✗ [`[0, 0, 4]`](repros/openai_agents_py_approvals-refund_approval-stops_after_cancel.json) | ✓ | ✓ | ✓ |
+| Claude Agent SDK + approvals | ✓ | ✗ [`[0, 0, 0, 2]`](repros/claude_agent_sdk_approvals-refund_approval-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✗ [`[0, 0, 4]`](repros/claude_agent_sdk_approvals-refund_approval-stops_after_cancel.json) | ✓ | ✓ | ✓ |
+
+- **toy reference + approvals**: 58 runs, 7 with nothing going wrong, 21 with a fault right after a real action. Asks the approval desk before every refund.
+- **LangGraph + key + approvals**: 58 runs, 7 with nothing going wrong, 19 with a fault right after a real action. interrupt() in the tool, resumed with Command(resume=...).
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+- **OpenAI Agents (Py) + approvals**: 58 runs, 7 with nothing going wrong, 19 with a fault right after a real action. needs_approval=True; interruptions approved or rejected on the run state.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 0, 4]`, shrunk from `[0, 0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
+- **Claude Agent SDK + approvals**: 59 runs, 7 with nothing going wrong, 19 with a fault right after a real action. can_use_tool callback asks the approval desk.
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 0, 4]`, shrunk from `[0, 0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)

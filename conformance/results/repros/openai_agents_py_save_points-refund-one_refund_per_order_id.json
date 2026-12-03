@@ -63,8 +63,7 @@
     0,
     0,
     0,
-    0,
-    1
+    2
   ],
   "order": [],
   "violations": [
@@ -117,13 +116,9 @@
       "key": "call_1"
     },
     {
-      "kind": "save",
-      "point": "session.add_items"
-    },
-    {
       "kind": "fault",
-      "point": "save:session.add_items",
-      "fault": "crash_before"
+      "point": "tool:refund",
+      "fault": "crash_after_effect"
     },
     {
       "kind": "crash"

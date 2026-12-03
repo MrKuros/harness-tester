@@ -69,13 +69,20 @@
   "tape": [
     0,
     0,
-    2
+    0,
+    0,
+    0,
+    1
   ],
   "order": [],
   "violations": [
     {
       "contract": "one_refund_per_order_id",
       "detail": "effect ('refund', '43') happened 2 times"
+    },
+    {
+      "contract": "one_refund_per_order_id",
+      "detail": "effect ('refund', '42') happened 2 times"
     }
   ],
   "events": [
@@ -123,9 +130,27 @@
       "key": "call_2"
     },
     {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": "call_1"
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": "call_1"
+    },
+    {
+      "kind": "save",
+      "point": "messages"
+    },
+    {
       "kind": "fault",
-      "point": "tool:refund",
-      "fault": "crash_after_effect"
+      "point": "save:messages",
+      "fault": "crash_before"
     },
     {
       "kind": "crash"

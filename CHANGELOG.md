@@ -10,6 +10,10 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.7.0] - 2026-12-03
+
 Milestones M6 (Ctrl-C) and M7 (approvals).
 
 ### Added (M7: approvals)
@@ -28,10 +32,20 @@ Milestones M6 (Ctrl-C) and M7 (approvals).
 - Matrix rows can list the scenarios they run. Without a list, a row runs every
   scenario whose tools need no approval.
 
+### Findings (M7)
+
+- LangGraph `interrupt()`, OpenAI Agents `needs_approval` and Claude Agent SDK
+  `can_use_tool` all honor a "no" and ask again after a kill while waiting.
+- The OpenAI Agents SDK asks for approval before it checks the tool call's
+  arguments, so a human can be asked about a call with broken JSON. The matrix
+  found it because the example crashed on such a call; the example now rejects
+  it without asking.
+
 ### Changed
 
 - Exploration starts with a run where nothing goes wrong, then forces every
-  fault that run could have injected once, alone, at its first chance. Only
+  fault that run could have injected (each fault at each point) once, alone, at
+  its first chance. Only
   then come the seeds. Coverage no longer depends on how the seeds fall (with
   the new faults, some "one refund per order" cells had become `untested`).
 - Repro files replace the user's home folder with `~` and the working folder
@@ -325,6 +339,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.7.0 | `v0.7.0` | (the commit that sets the version to 0.7.0) | Matrix results for M6 and M7 |
 | 0.6.0 | `v0.6.0` | (the commit that sets the version to 0.6.0) | Matrix results for M5 |
 | 0.5.0 | `v0.5.0` | (the commit that adds this table) | Sets the package version to 0.5.0; the code is that of `6445422` |
 | 0.4.0 | `v0.4.0` | `c251a27` | Ignore local handoff notes |
@@ -332,7 +347,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/MrKuros/harness-tester/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/MrKuros/harness-tester/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MrKuros/harness-tester/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/MrKuros/harness-tester/compare/v0.3.0...v0.4.0

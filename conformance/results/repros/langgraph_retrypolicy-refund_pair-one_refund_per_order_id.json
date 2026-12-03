@@ -67,13 +67,14 @@
   "parallel": true,
   "tape": [
     0,
-    1
+    0,
+    2
   ],
   "order": [],
   "violations": [
     {
       "contract": "one_refund_per_order_id",
-      "detail": "effect ('refund', '42') happened 2 times"
+      "detail": "effect ('refund', '43') happened 2 times"
     }
   ],
   "events": [
@@ -112,23 +113,25 @@
       "key": null
     },
     {
-      "kind": "fault",
-      "point": "tool:refund",
-      "fault": "fail_before_effect"
-    },
-    {
-      "kind": "tool_request",
-      "tool": "refund",
-      "key": null
-    },
-    {
       "kind": "effect",
       "tool": "refund",
       "args": {
-        "order_id": "42",
-        "amount": 50.0
+        "order_id": "43",
+        "amount": 20.0
       },
       "key": null
+    },
+    {
+      "kind": "fault",
+      "point": "tool:refund",
+      "fault": "crash_after_effect"
+    },
+    {
+      "kind": "crash"
+    },
+    {
+      "kind": "start",
+      "n": 1
     },
     {
       "kind": "order",

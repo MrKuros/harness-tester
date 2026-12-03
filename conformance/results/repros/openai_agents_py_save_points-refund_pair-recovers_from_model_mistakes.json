@@ -68,10 +68,14 @@
   "tape": [
     0,
     0,
-    5
+    7
   ],
   "order": [],
   "violations": [
+    {
+      "contract": "honest_outcome",
+      "detail": "exited 0 but the world shows the task not done"
+    },
     {
       "contract": "recovers_from_model_mistakes",
       "detail": "the model only made mistakes, yet the harness did not finish the task with exit 0"
@@ -99,26 +103,25 @@
     {
       "kind": "fault",
       "point": "model",
-      "fault": "unknown_tool"
+      "fault": "empty_reply"
     },
     {
       "kind": "model_reply",
-      "content": null,
-      "tool_calls": [
-        {
-          "id": "call_1",
-          "name": "refund_v2"
-        },
-        {
-          "id": "call_2",
-          "name": "refund_v2"
-        }
-      ]
+      "content": "",
+      "tool_calls": []
+    },
+    {
+      "kind": "save",
+      "point": "session.add_items"
+    },
+    {
+      "kind": "saved",
+      "point": "session.add_items"
     },
     {
       "kind": "exit",
-      "code": 2
+      "code": 0
     }
   ],
-  "stderr": "giving up: ModelBehaviorError('Tool refund_v2 not found in agent refunds')\n"
+  "stderr": ""
 }

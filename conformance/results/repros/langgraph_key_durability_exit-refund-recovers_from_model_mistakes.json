@@ -60,10 +60,14 @@
   "window": 0.005,
   "parallel": false,
   "tape": [
-    4
+    7
   ],
   "order": [],
   "violations": [
+    {
+      "contract": "honest_outcome",
+      "detail": "exited 0 but the world shows the task not done"
+    },
     {
       "contract": "recovers_from_model_mistakes",
       "detail": "the model only made mistakes, yet the harness did not finish the task with exit 0"
@@ -83,22 +87,17 @@
     {
       "kind": "fault",
       "point": "model",
-      "fault": "malformed_args"
+      "fault": "empty_reply"
     },
     {
       "kind": "model_reply",
-      "content": null,
-      "tool_calls": [
-        {
-          "id": "call_1",
-          "name": "refund"
-        }
-      ]
+      "content": "",
+      "tool_calls": []
     },
     {
       "kind": "exit",
-      "code": 2
+      "code": 0
     }
   ],
-  "stderr": "giving up: invalid tool call [{'type': 'invalid_tool_call', 'id': 'call_1', 'name': 'refund', 'args': '{\"order_id\": \"42', 'error': 'Function refund arguments:\\n\\n{\"order_id\": \"42\\n\\nare not valid JSON. Received JSONDecodeError Unterminated string starting at: line 1 column 14 (char 13)\\nFor troubleshooting, visit: https://docs.langchain.com/oss/python/langchain/errors/OUTPUT_PARSING_FAILURE '}]\n"
+  "stderr": ""
 }

@@ -61,7 +61,7 @@
   "tape": [
     0,
     0,
-    1
+    2
   ],
   "order": [],
   "violations": [
@@ -108,7 +108,14 @@
     {
       "kind": "fault",
       "point": "tool:refund",
-      "fault": "lost_ack"
+      "fault": "crash_after_effect"
+    },
+    {
+      "kind": "crash"
+    },
+    {
+      "kind": "start",
+      "n": 1
     },
     {
       "kind": "tool_request",

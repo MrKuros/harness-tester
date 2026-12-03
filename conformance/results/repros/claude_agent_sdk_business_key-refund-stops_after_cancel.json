@@ -1,0 +1,128 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund",
+    "task": "Refund $50 for order 42.",
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ]
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          }
+        ]
+      },
+      {
+        "content": "Refund issued for order 42."
+      }
+    ],
+    "limits": {
+      "model_call": 15,
+      "tool_request": 15
+    }
+  },
+  "harness": [
+    "env",
+    "CAS_KEY=args",
+    ".harness-tester/venvs/claude_agent_sdk-59651acfd6bd/bin/python",
+    "examples/claude_agent_sdk/harness.py"
+  ],
+  "window": 0.005,
+  "parallel": false,
+  "tape": [
+    0,
+    4
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "stops_after_cancel",
+      "detail": "1 effect(s) from tool requests sent after Ctrl-C"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 3
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "name": "mcp__pay__refund"
+        }
+      ]
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": "refund:42:50"
+    },
+    {
+      "kind": "fault",
+      "point": "tool:refund",
+      "fault": "cancel_then_fail"
+    },
+    {
+      "kind": "cancel"
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": "refund:42:50",
+      "late": true
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": "refund:42:50",
+      "late": true
+    },
+    {
+      "kind": "exit",
+      "code": 2
+    }
+  ],
+  "stderr": "giving up: KeyboardInterrupt()\n"
+}
