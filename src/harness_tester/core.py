@@ -56,12 +56,13 @@ class Choices:
         self.tape: list[int] = []
         self.order: list[int] = []
 
-    def choose(self, n: int, stream: str = "tape") -> int:
+    def choose(self, n: int, stream: str = "tape", scale: float = 1.0) -> int:
+        """`scale` multiplies the deviation probability (seeded exploration only)."""
         out = getattr(self, stream)
         if self._replay is not None:
             recorded, i = self._replay[stream], len(out)
             v = min(recorded[i], n - 1) if i < len(recorded) else 0
-        elif n > 1 and self._rng[stream].random() < self.p:
+        elif n > 1 and self._rng[stream].random() < self.p * scale:
             v = self._rng[stream].randrange(1, n)
         else:
             v = 0
@@ -96,6 +97,7 @@ class Sim:
         self.holding = False  # a save point is between begin and end: nothing else may run
         self._freed = 0.0     # when the last request finished; the next pick waits a window after it
         self.issued: dict[str, dict] = {}  # tool-call id -> the scripted call it was issued for
+        self.passes: Counter = Counter()   # fault point -> decisions made there so far
 
     def log(self, kind: str, **data) -> None:
         with self.lock:
@@ -106,7 +108,12 @@ class Sim:
         with self.lock:
             if self.faults >= self.max_faults:
                 return None
-            v = self.choices.choose(len(options) + 1)
+            # p/k on the k-th pass of the same kind of point (model, tool before/after the effect,
+            # save begin/end): a harness that passes many save points would otherwise spend the
+            # fault budget there, before rarer, later points such as a tool's effect.
+            where = (point.split(":")[0], *options)
+            self.passes[where] += 1
+            v = self.choices.choose(len(options) + 1, scale=1 / self.passes[where])
             if not v:
                 return None
             self.faults += 1

@@ -140,7 +140,7 @@ Other languages send the two requests themselves.
 
 ## Faults the tester can inject
 
-Faults are chosen by a seeded decision tape. At most `max_faults` faults happen per run.
+Faults are chosen by a seeded decision tape. At most `max_faults` faults happen per run. In seeded exploration, the k-th pass of the same kind of point in a run (model call, tool before or after its effect, save begin or end) faults with probability p/k, so a harness that passes many save points still gets faults at its later, rarer points. A tape replays the same either way.
 
 | Point | Faults |
 | --- | --- |

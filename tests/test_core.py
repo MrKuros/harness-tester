@@ -177,3 +177,14 @@ def test_contracts_count_effects_with_list_valued_fields():
     check = at_most_once("once", lambda e: (e["tool"], e["args"]["tags"]))
     events = [{"kind": "effect", "tool": "t", "args": {"tags": ["a", {"b": 1}]}}] * 2
     assert check(events) and "2 times" in check(events)[0]["detail"]
+
+
+def test_fault_probability_falls_with_each_pass_of_the_same_kind_of_point():
+    sim = core.Sim(Choices(seed=1, p=1.0), max_faults=10**6)
+    sim.crash = lambda: None
+    # p=1: the first pass of each kind always faults, whatever the point's name
+    assert sim.fault("tool:refund", ["fail_before_effect", "crash_before_effect"])
+    assert sim.fault("tool:refund", ["lost_ack", "crash_after_effect"])  # after the effect: its own kind
+    assert sim.fault("save:a", ["crash_before"])
+    hits = sum(bool(sim.fault(f"save:{i}", ["crash_before"])) for i in range(2000))  # the same kind: p/k
+    assert 4 < hits < 14  # about ln(2000) ~ 7.6
