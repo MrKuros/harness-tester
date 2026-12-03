@@ -117,3 +117,12 @@ def test_old_repro_warns(tmp_path, capsys):
     (tmp_path / "old.json").write_text(json.dumps(repro))
     assert main(["replay", str(tmp_path / "old.json")]) == 1
     assert "older harness-tester" in capsys.readouterr().err
+
+
+def test_replay_marks_tell_a_different_history_from_a_lost_failure():
+    from types import SimpleNamespace as F
+
+    from harness_tester.matrix import _mark
+    assert _mark(F(deterministic=True, reproduced=True)) == ""
+    assert _mark(F(deterministic=False, reproduced=True)) == " ≈"
+    assert _mark(F(deterministic=False, reproduced=False)) == " ⚠"

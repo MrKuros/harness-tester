@@ -591,7 +591,8 @@ def replay(scenario: ModuleType, cmd: list[str], r: Result) -> Result:
 class Finding:
     first: Result
     shrunk: Result
-    deterministic: bool
+    deterministic: bool     # the replay matched exactly: decisions, history, failures
+    reproduced: bool = True  # the replay at least failed the same way (same contract and detail)
 
 
 @dataclass
@@ -628,7 +629,9 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     for name, r in first.items():
         shrunk = shrink(scenario, cmd, r, budget, contract=name)
         again = replay(scenario, cmd, shrunk)
-        out.findings[name] = Finding(r, shrunk, signature(again) == signature(shrunk))
+        target = _failure(next(v for v in shrunk.violations if v["contract"] == name))
+        out.findings[name] = Finding(r, shrunk, signature(again) == signature(shrunk),
+                                     target in map(_failure, again.violations))
     return out
 
 
@@ -640,13 +643,15 @@ class Report:
     shrunk: Result | None = None
     deterministic: bool | None = None
     overlap: bool = False
+    reproduced: bool | None = None
 
 
 def explore(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3) -> Report:
     """Run seeds until a contract fails; shrink that failure and check it replays identically."""
     s = survey(scenario, cmd, runs, seed, p, stop=True)
     f = next(iter(s.findings.values()), None)
-    return Report(s.runs, s.coverage, f and f.first, f and f.shrunk, f and f.deterministic, s.overlap)
+    return Report(s.runs, s.coverage, f and f.first, f and f.shrunk, f and f.deterministic, s.overlap,
+                  f and f.reproduced)
 
 
 REPRO_VERSION = 2  # 2: delivery order has its own decision stream (`order`)

@@ -99,6 +99,10 @@ def _detail(f, contract: str) -> str:
     return next((v["detail"] for v in f.shrunk.violations if v["contract"] == contract), "")
 
 
+def _mark(f) -> str:
+    return "" if f.deterministic else " ≈" if f.reproduced else " ⚠"
+
+
 def _table(name: str, scenario, rows: list[tuple[dict, Survey | Exception]]) -> list[str]:
     columns = [c.__name__ for c in scenario.CONTRACTS]
     columns += sorted({c for _, s in rows if isinstance(s, Survey) for c in s.findings} - set(columns))
@@ -116,7 +120,7 @@ def _table(name: str, scenario, rows: list[tuple[dict, Survey | Exception]]) -> 
             f = s.findings.get(c)
             if f:
                 cells.append(f"✗ [`{_tape(f.shrunk)}`](repros/{_slug(h['name'], name, c)}.json)"
-                             + ("" if f.deterministic else " ⚠"))
+                             + _mark(f))
             else:
                 cells.append("✓" if tested(c, s, scenario) else "untested")
         lines.append(f"| {h['name']} | " + " | ".join(cells) + " |")
@@ -125,7 +129,8 @@ def _table(name: str, scenario, rows: list[tuple[dict, Survey | Exception]]) -> 
                        + (f". {h['note']}" if h.get("note") else ""))
         for c, f in s.findings.items():
             details.append(f"  - `{c}`: {_detail(f, c)} (tape `{_tape(f.shrunk)}` from `{_tape(f.first)}`"
-                           + ("" if f.deterministic else "; does not replay identically") + ")")
+                           + ("" if f.deterministic else "; the failure replays but the history around it differs"
+                              if f.reproduced else "; the replay did not fail the same way") + ")")
     return lines + ["", *details, ""]
 
 
@@ -167,8 +172,9 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
     (out_dir / "repros").mkdir(parents=True, exist_ok=True)
     failed = 0
     lines = ["# Conformance matrix", "",
-             f"{runs} seeded runs per cell. ✓ pass, ✗ fail (minimal tape, linked repro; ⚠ = repro does not "
-             "replay identically), untested = the runs never reached the states the contract is about (for "
+             f"{runs} seeded runs per cell. ✓ pass, ✗ fail (minimal tape, linked repro; ≈ = the repro fails the "
+             "same way but the history around it differs, because the harness itself is nondeterministic; ⚠ = the "
+             "repro did not fail the same way when replayed), untested = the runs never reached the states the contract is about (for "
              "at-most-once: both a lost ack and a kill after a real effect of that tool). Replay repros from "
              f"`{config.get('root', '.')}` relative to the config.", ""]
     for name, scenario in scenarios.items():

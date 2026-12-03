@@ -64,6 +64,7 @@ def _explore(args) -> int:
     print(f"minimal tape: {trim(shrunk.tape)} (from {trim(report.failure.tape)})"
           + (f", delivery order: {trim(shrunk.order)}" if trim(shrunk.order) else ""))
     print("replays identically: " + ("yes" if report.deterministic else
+          "no, but it fails the same way (the history around the failure differs)" if report.reproduced else
           "NO (the harness is nondeterministic, or its parallel requests arrived further apart than --window)"))
     print("history:")
     _print_events(shrunk.events)
