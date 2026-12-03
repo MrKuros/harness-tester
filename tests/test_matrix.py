@@ -26,8 +26,7 @@ def test_matrix_marks_failures_with_replayable_repros(tmp_path, monkeypatch):
     table = (tmp_path / "out" / "MATRIX.md").read_text()
     good = next(line for line in table.splitlines() if line.startswith("| good |"))
     late = next(line for line in table.splitlines() if line.startswith("| late |"))
-    # 30 seeds may not run every model mistake alone, so recovery may be untested; nothing else
-    assert "✗" not in good and good.count("untested") <= 1
+    assert "✗" not in good and "untested" not in good
     assert "✗ [`[0, 0, 2]`](repros/late-refund-one_refund_per_order_id.json)" in late
     assert main(["replay", str(tmp_path / "out" / "repros" / "late-refund-one_refund_per_order_id.json")]) == 1
 
@@ -38,8 +37,8 @@ def test_untested_when_no_post_effect_fault_was_reached(tmp_path, monkeypatch):
     (tmp_path / "m.json").write_text(json.dumps(config))
     assert run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out")) == 0
     row = next(line for line in (tmp_path / "out" / "MATRIX.md").read_text().splitlines() if line.startswith("| good"))
-    # with p=0 nothing goes wrong: at-most-once and recovery from model mistakes are untested
-    assert row.count("untested") == 2 and "✓" in row
+    # with p=0 only the fixed runs inject anything (one model mistake each): at-most-once is untested
+    assert row.count("untested") == 1 and "✓" in row
 
 
 def test_run_with_a_hand_written_tape(capsys):
@@ -137,9 +136,9 @@ def test_a_harness_can_ask_for_more_runs_and_the_cli_overrides_it(tmp_path, monk
     (tmp_path / "m.json").write_text(json.dumps(config))
     run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"))
     table = (tmp_path / "out" / "MATRIX.md").read_text()
-    assert "**few**: 3 runs" in table and "**more**: 5 runs" in table  # plus the fault-free run
+    assert "**few**: 7 runs" in table and "**more**: 9 runs" in table  # plus 5 fixed runs (clean + 4 mistakes)
     run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"), runs=1)
-    assert "**more**: 2 runs" in (tmp_path / "out" / "MATRIX.md").read_text()
+    assert "**more**: 6 runs" in (tmp_path / "out" / "MATRIX.md").read_text()
 
 
 def test_recovery_counts_as_tested_only_when_every_injected_mistake_ran_alone():

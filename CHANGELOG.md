@@ -19,8 +19,8 @@ Milestone M5: model mistakes.
   left out) and `empty_reply` (no text, no tool call). They come after the old
   faults on a tape, so saved tapes keep their meaning.
 - New check `recovers_from_model_mistakes`: if the only faults in a run were
-  model mistakes, the harness must still finish the task. The matrix marks it
-  `untested` until a run had only mistakes.
+  model mistakes, the harness must still finish the task. Every exploration now
+  also runs each mistake once on its own, so this check is always exercised.
 - Bug zoo switch `trust_empty_reply`.
 - `AGENTS_TOOL_NOT_FOUND` in the OpenAI Agents examples (Py and JS).
 

@@ -49,18 +49,22 @@ class Choices:
     not two requests happened to arrive close enough together to form a batch."""
 
     def __init__(self, seed: int | None = None, tape: list[int] | None = None, p: float = 0.3,
-                 order: list[int] | None = None):
+                 order: list[int] | None = None, force: str | None = None):
         self._rng = {"tape": random.Random(seed), "order": random.Random(f"order-{seed}")}
         replaying = tape is not None or order is not None
         self._replay = {"tape": list(tape or []), "order": list(order or [])} if replaying else None
         self.p = p
         self.tape: list[int] = []
         self.order: list[int] = []
+        self.force = force  # a fault name to pick the first time it is offered (written to the tape as usual)
 
-    def choose(self, n: int, stream: str = "tape", scale: float = 1.0) -> int:
-        """`scale` multiplies the deviation probability (seeded exploration only)."""
+    def choose(self, n: int, stream: str = "tape", scale: float = 1.0, value: int | None = None) -> int:
+        """`scale` multiplies the deviation probability (seeded exploration only). `value`: the
+        decision is already made (a forced fault); just record it."""
         out = getattr(self, stream)
-        if self._replay is not None:
+        if value is not None:
+            v = value
+        elif self._replay is not None:
             recorded, i = self._replay[stream], len(out)
             v = min(recorded[i], n - 1) if i < len(recorded) else 0
         elif n > 1 and self._rng[stream].random() < self.p * scale:
@@ -114,7 +118,11 @@ class Sim:
             # fault budget there, before rarer, later points such as a tool's effect.
             where = (point.split(":")[0], *options)
             self.passes[where] += 1
-            v = self.choices.choose(len(options) + 1, scale=1 / self.passes[where])
+            if self.choices.force in options:
+                v = self.choices.choose(len(options) + 1, value=options.index(self.choices.force) + 1)
+                self.choices.force = None
+            else:
+                v = self.choices.choose(len(options) + 1, scale=1 / self.passes[where])
             if not v:
                 return None
             self.faults += 1
@@ -637,10 +645,12 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     Once a run shows concurrent requests, all later runs (and shrinking) use the wide window."""
     out = Survey(runs=0, contracts=[c.__name__ for c in scenario.CONTRACTS])
     first: dict[str, Result] = {}
-    # The first run injects nothing, so completes_without_faults is always checked, even when a
-    # harness makes so many decisions (save points) that a seeded run is never fault-free.
-    for s in [None, *range(seed, seed + runs)]:  # so `runs` seeds plus the fault-free run
-        r = run(scenario, cmd, Choices(seed=s, p=p) if s is not None else Choices(tape=[]), out.overlap)
+    # Before the seeds: one run that injects nothing, so completes_without_faults is always
+    # checked (a harness with many save points is never fault-free by chance), and one run per
+    # model mistake with only that mistake, so recovery from each one is always checked.
+    fixed = [Choices(tape=[])] + [Choices(tape=[], force=kind) for kind in MISTAKES]
+    for choices in [*fixed, *(Choices(seed=s, p=p) for s in range(seed, seed + runs))]:
+        r = run(scenario, cmd, choices, out.overlap)
         out.runs += 1
         out.overlap |= r.overlap
         faults = [f"{e['point']}:{e['fault']}" for e in r.events if e["kind"] == "fault"]

@@ -245,3 +245,11 @@ def test_streamed_empty_chat_reply_starts_with_empty_text_like_the_real_api():
     from harness_tester.wire import openai_chat
     first = json.loads(openai_chat.render_stream("", [], "m")[0].decode()[6:])
     assert first["choices"][0]["delta"]["content"] == ""
+
+
+def test_a_forced_fault_is_injected_once_and_replays_from_the_tape():
+    toy = [sys.executable, str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")]
+    r = run(load("refund"), toy, Choices(tape=[], force="empty_reply"))
+    assert [e["fault"] for e in r.events if e["kind"] == "fault"] == ["empty_reply"]
+    assert core.trim(r.tape) == [7]
+    assert core.signature(core.replay(load("refund"), toy, r)) == core.signature(r)

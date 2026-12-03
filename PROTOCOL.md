@@ -166,7 +166,7 @@ Time:
 With nothing going wrong:
 
 - With no faults injected, the harness must finish the task and exit `0`. Otherwise, a harness that always gives up would pass.
-- To check this, every exploration adds one run that injects nothing. This run comes before the seeded runs.
+- To check this, every exploration adds one run that injects nothing. It also adds one run for each model mistake, with only that mistake, to check `recovers_from_model_mistakes`. These runs come before the seeded runs.
 
 Requests sent at the same time:
 
