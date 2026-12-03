@@ -230,11 +230,12 @@ Milestone M0: the black-box core.
 
 ## Tags
 
-Each version is tagged at the last commit of its milestone.
+Each version is tagged at the last commit of its milestone. Before 0.5.0 the package
+version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
-| 0.5.0 | `v0.5.0` | `6445422` | README: shorter, plainer |
+| 0.5.0 | `v0.5.0` | (the commit that adds this table) | Sets the package version to 0.5.0; the code is that of `6445422` |
 | 0.4.0 | `v0.4.0` | `c251a27` | Ignore local handoff notes |
 | 0.3.0 | `v0.3.0` | `404fd62` | Fix review findings: process cleanup, harness input errors, route priority, argument checks |
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
