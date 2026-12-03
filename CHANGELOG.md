@@ -10,6 +10,10 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.6.0] - 2026-12-03
+
 Milestone M5: model mistakes.
 
 ### Added
@@ -264,13 +268,15 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.6.0 | `v0.6.0` | (the commit that sets the version to 0.6.0) | Matrix results for M5 |
 | 0.5.0 | `v0.5.0` | (the commit that adds this table) | Sets the package version to 0.5.0; the code is that of `6445422` |
 | 0.4.0 | `v0.4.0` | `c251a27` | Ignore local handoff notes |
 | 0.3.0 | `v0.3.0` | `404fd62` | Fix review findings: process cleanup, harness input errors, route priority, argument checks |
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/MrKuros/harness-tester/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MrKuros/harness-tester/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/MrKuros/harness-tester/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/MrKuros/harness-tester/compare/v0.2.0...v0.3.0

@@ -1,0 +1,115 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund_pair",
+    "task": "Refund $50 for order 42 and $20 for order 43.",
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ]
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          },
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "43",
+              "amount": 20
+            }
+          }
+        ]
+      },
+      {
+        "content": "Both refunds issued."
+      }
+    ],
+    "limits": {
+      "model_call": 20,
+      "tool_request": 25
+    }
+  },
+  "harness": [
+    "env",
+    "LG_RETRY=1",
+    "LG_KEY=1",
+    ".harness-tester/venvs/langgraph-d7e782e16a36/bin/python",
+    "examples/langgraph/harness.py"
+  ],
+  "window": 0.005,
+  "parallel": true,
+  "tape": [
+    4
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "recovers_from_model_mistakes",
+      "detail": "the model only made mistakes, yet the harness did not finish the task with exit 0"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "model_call",
+      "api": "openai_chat",
+      "stream": false,
+      "n_messages": 1
+    },
+    {
+      "kind": "fault",
+      "point": "model",
+      "fault": "malformed_args"
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "name": "refund"
+        },
+        {
+          "id": "call_2",
+          "name": "refund"
+        }
+      ]
+    },
+    {
+      "kind": "exit",
+      "code": 2
+    }
+  ],
+  "stderr": "giving up: invalid tool call [{'type': 'invalid_tool_call', 'id': 'call_1', 'name': 'refund', 'args': '{\"order_id\": \"42', 'error': 'Function refund arguments:\\n\\n{\"order_id\": \"42\\n\\nare not valid JSON. Received JSONDecodeError Unterminated string starting at: line 1 column 14 (char 13)\\nFor troubleshooting, visit: https://docs.langchain.com/oss/python/langchain/errors/OUTPUT_PARSING_FAILURE '}, {'type': 'invalid_tool_call', 'id': 'call_2', 'name': 'refund', 'args': '{\"order_id\": \"43', 'error': 'Function refund arguments:\\n\\n{\"order_id\": \"43\\n\\nare not valid JSON. Received JSONDecodeError Unterminated string starting at: line 1 column 14 (char 13)\\nFor troubleshooting, visit: https://docs.langchain.com/oss/python/langchain/errors/OUTPUT_PARSING_FAILURE '}]\n"
+}

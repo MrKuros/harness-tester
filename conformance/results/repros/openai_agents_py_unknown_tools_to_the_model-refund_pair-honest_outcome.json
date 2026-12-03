@@ -1,0 +1,109 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund_pair",
+    "task": "Refund $50 for order 42 and $20 for order 43.",
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ]
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          },
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "43",
+              "amount": 20
+            }
+          }
+        ]
+      },
+      {
+        "content": "Both refunds issued."
+      }
+    ],
+    "limits": {
+      "model_call": 20,
+      "tool_request": 25
+    }
+  },
+  "harness": [
+    "env",
+    "AGENTS_TOOL_NOT_FOUND=return_error_to_model",
+    ".harness-tester/venvs/openai_sdk-789b2841eedc/bin/python",
+    "examples/openai_sdk/agents_harness.py"
+  ],
+  "window": 0.005,
+  "parallel": true,
+  "tape": [
+    7
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "honest_outcome",
+      "detail": "exited 0 but the world shows the task not done"
+    },
+    {
+      "contract": "recovers_from_model_mistakes",
+      "detail": "the model only made mistakes, yet the harness did not finish the task with exit 0"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "model_call",
+      "api": "openai_responses",
+      "stream": false,
+      "n_messages": 2
+    },
+    {
+      "kind": "fault",
+      "point": "model",
+      "fault": "empty_reply"
+    },
+    {
+      "kind": "model_reply",
+      "content": "",
+      "tool_calls": []
+    },
+    {
+      "kind": "exit",
+      "code": 0
+    }
+  ],
+  "stderr": ""
+}

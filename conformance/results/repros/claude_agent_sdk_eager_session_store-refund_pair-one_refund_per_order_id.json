@@ -68,13 +68,15 @@
   "tape": [
     0,
     0,
+    0,
+    0,
     2
   ],
   "order": [],
   "violations": [
     {
       "contract": "one_refund_per_order_id",
-      "detail": "effect ('refund', '42') happened 2 times"
+      "detail": "effect ('refund', '43') happened 2 times"
     }
   ],
   "events": [
@@ -117,6 +119,20 @@
       "key": "call_1"
     },
     {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": "call_2"
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "43",
+        "amount": 20
+      },
+      "key": "call_2"
+    },
+    {
       "kind": "fault",
       "point": "tool:refund",
       "fault": "crash_after_effect"
@@ -132,7 +148,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 3
+      "n_messages": 8
     },
     {
       "kind": "model_reply",
@@ -140,10 +156,6 @@
       "tool_calls": [
         {
           "id": "call_3",
-          "name": "mcp__pay__refund"
-        },
-        {
-          "id": "call_4",
           "name": "mcp__pay__refund"
         }
       ]
@@ -157,30 +169,16 @@
       "kind": "effect",
       "tool": "refund",
       "args": {
-        "order_id": "42",
-        "amount": 50
-      },
-      "key": "call_3"
-    },
-    {
-      "kind": "tool_request",
-      "tool": "refund",
-      "key": "call_4"
-    },
-    {
-      "kind": "effect",
-      "tool": "refund",
-      "args": {
         "order_id": "43",
         "amount": 20
       },
-      "key": "call_4"
+      "key": "call_3"
     },
     {
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 6
+      "n_messages": 10
     },
     {
       "kind": "model_reply",
@@ -192,5 +190,5 @@
       "code": 0
     }
   ],
-  "stderr": "store: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\nstore: +4 ['tools-used', 'assistant', 'assistant', 'user'] tool_use=['call_3', 'call_4']\nstore: +2 ['user', 'attachment'] tool_use=[]\nstore: +1 ['assistant'] tool_use=[]\nstore: +1 ['last-prompt'] tool_use=[]\nstore: +1 ['cost-state'] tool_use=[]\nresult: success is_error=False 'Both refunds issued.'\n"
+  "stderr": "store: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\nstore: +4 ['tools-used', 'assistant', 'assistant', 'user'] tool_use=['call_1', 'call_2']\nstore: +5 ['queue-operation', 'queue-operation', 'user', 'assistant', 'user'] tool_use=[]\nstore: +3 ['assistant', 'user', 'attachment'] tool_use=['call_3']\nstore: +1 ['assistant'] tool_use=[]\nstore: +1 ['last-prompt'] tool_use=[]\nstore: +1 ['mode'] tool_use=[]\nstore: +1 ['cost-state'] tool_use=[]\nresult: success is_error=False 'Both refunds issued.'\n"
 }
