@@ -1,0 +1,248 @@
+# Changelog
+
+All notable changes to this project are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/). Before 1.0, any minor version may
+break things.
+
+Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone).
+"Findings" are bugs the tester found in other projects, each with a repro.
+
+## [Unreleased]
+
+Nothing yet.
+
+## [0.5.0] - 2026-12-03
+
+Milestone M4: save points in more of the framework examples.
+
+### Added
+
+- `harness_tester_shim.mjs`: a save point helper for JavaScript with no
+  dependencies. Nested saves count once, `end` is sent even on error, and it
+  does nothing outside the tester.
+- Python helper: generic `wrap_methods`. `wrap_checkpointer` now uses it.
+- Save points in the examples: `AGENTS_SAVE_POINTS=1` (Python `SQLiteSession`,
+  JS `FileSession`) and `VERCEL_SAVE_POINTS=1` (save in `onStepEnd`).
+- Framework tests pin a crash just before and just after each save.
+- Diagrams: save point kill moments, the LangGraph async save race, and when
+  the Python and JS Agents SDKs save.
+
+### Changed
+
+- Each harness in a matrix config can set its own number of runs (`"runs"`),
+  and the LangGraph save point rows use 120 seeds. The race needs three order choices and a crash at the right
+  save, so 40 seeds found it only in some runs.
+- All docs rewritten in short, plain sentences. New README for the toy harness.
+  `MATRIX.md` starts with a guide to reading a cell.
+- The Claude Agent SDK session store is left out of save points: the CLI
+  decides on its own timing how entries are grouped into saves.
+
+### Fixed
+
+- The nested save guard (Python contextvar, JS `AsyncLocalStorage`) is cleared
+  when the save ends. Before, a task started inside a save but saving after it
+  ended was silently skipped.
+- `wrap_methods` raises a clear `TypeError` when a plain `def` returns an
+  awaitable, instead of ending the save point before the write runs.
+- Vercel example: the SDK swallows `onStepEnd` errors, so a failed save now
+  gives up on purpose.
+
+### Findings
+
+- `@openai/agents` (JS) 0.23.1 writes the session only once, when a plain
+  `run()` finishes. Python writes the input and then each turn. A crash mid-run
+  in JS starts over.
+
+## [0.4.0] - 2026-12-03
+
+Milestone M3: save points.
+
+### Added
+
+- Save points: a harness wraps each of its own saves in `POST $HT_SAVE_URL`
+  `begin` and `end`. The tester can kill it at either end and orders saves that
+  happen at the same time, using the same tape, shrink, replay and matrix.
+- `harness_tester_shim` for Python (standard library only): `save_point`,
+  `async_save_point` and `wrap_checkpointer` for LangGraph. It is on
+  `PYTHONPATH` under the tester and does nothing outside it.
+- Toy harness: `TOY_SAVE_POINTS=1` and the bug switch `save_async`.
+- LangGraph example: `LG_SAVE_POINTS=1`.
+- Every survey starts with one run without faults, so
+  `completes_without_faults` is always checked.
+- Matrix and explore mark a repro that fails the same way but with a different
+  history (`≈`), apart from one that did not fail the same way (`⚠`).
+
+### Changed
+
+- Seeded faults use p/k on the k-th pass of the same kind of point. With save
+  points a run passes many save decisions before the tool's effect, and a flat
+  p spent the fault budget there. Old tapes replay the same.
+- After each release the gate waits a quiet window before it picks, so a thread
+  that just got its answer joins the batch on every replay. Wide window is now
+  50 ms (was 20 ms).
+
+### Fixed
+
+- `async_save_point` sends `begin` and `end` on their own threads, not the
+  default executor, which `begin` calls could fill up.
+- A save cancelled while its `begin` waits still sends `end`. Before, the gate
+  stayed held until the incarnation timed out.
+- Every non-`begin` request to the save path skips the gate, so an `end` always
+  reaches the gate its `begin` holds.
+- `survey` runs every requested seed plus the run without faults, instead of
+  dropping the last seed.
+
+### Findings
+
+- LangGraph with the default `durability="async"` (the
+  [#8039](https://github.com/langchain-ai/langgraph/issues/8039) /
+  [#9240](https://github.com/langchain-ai/langgraph/issues/9240) kind): the
+  tools step can make its effect before the checkpoint that holds the call is
+  written. A crash there loses the call id, so a key based on it cannot stop
+  the repeat. `durability="sync"` passes. Black-box runs missed this in 60
+  seeds.
+
+## [0.3.0] - 2026-12-02
+
+Milestone M2: real frameworks.
+
+### Added
+
+- `harness-tester matrix`: runs every contract per harness and scenario, marks
+  a cell `untested` when the risky states were never reached, and caches Python
+  environments per requirements file.
+- `run --tape` for hand-written decision tapes.
+- Order decisions get their own stream on the tape. Repro files record order,
+  parallel and window.
+- Examples: LangGraph (with a `RetryPolicy` variant), OpenAI Agents SDK JS,
+  Vercel AI SDK, Claude Agent SDK (with MCP, key and `CAS_STORE` variants). The
+  Python Agents example gets a default tool error variant.
+- Opt-in framework tests (`HT_FRAMEWORK_TESTS=1`) and a guide to reading tapes.
+- Example dependencies are pinned in requirements files.
+
+### Changed
+
+- MCP-style tool names (`mcp__<server>__<tool>`) are resolved in the core for
+  every model API.
+- Once a harness sends parallel requests, explore, survey, shrink and replay
+  keep the wide window.
+
+### Fixed
+
+- Replay, shrink and repro use the window a run started with, not a later one.
+  This caused false "does not replay identically" reports.
+- Matrix: redo a setup that did not finish, `--out` is relative to the caller,
+  a cell that errors shows as error instead of stopping the matrix, bad configs
+  are rejected, and at-most-once counts as tested only after a lost ack and a
+  kill after an effect of that tool.
+- CLI rejects bad tapes, negative windows, `--runs < 1` and a missing `--out`
+  directory. Old repros without an order stream get a warning.
+- Harness stderr goes to a file and the process group is killed after every
+  incarnation, so leftover child processes no longer hang the run.
+- Bad model, MCP and tool requests count as the harness's fault, not
+  `tester_error`. Runs with tester-side problems report only those.
+- Scenario tool paths win over the model and MCP routes. Request bodies are
+  capped at 16 MiB.
+
+### Findings
+
+- LangGraph `RetryPolicy()` pays twice when a reply is lost
+  ([#9622](https://github.com/langchain-ai/langgraph/issues/9622)), and its
+  retry of a whole step repeats a sibling call that already worked.
+- OpenAI Agents SDK default tool error handling pays twice when a reply is lost
+  ([openai-agents#5573](https://github.com/openai/openai-agents-python/issues/5573)).
+- OpenAI Agents SDK (JS), Vercel AI SDK (saving in `onStepEnd`) and Claude
+  Agent SDK (even with `session_store_flush="eager"`) lose a tool call killed
+  after its effect, so the refund is paid again after restart.
+- LangGraph `tools_condition` ignores `invalid_tool_calls` and ends the run as
+  if it worked.
+- `@openai/agents` (JS) throws a raw undici error when a stream is cut.
+
+## [0.2.0] - 2026-12-02
+
+Milestone M1: more model APIs, MCP and JSON scenarios.
+
+### Added
+
+- Model APIs as pluggable wire formats, one module each, found automatically.
+- Streaming (SSE) and a `stream_cut` fault.
+- OpenAI Chat Completions streaming, the OpenAI Responses API (plain and
+  streaming), and the Anthropic Messages API (plain and streaming).
+- A fake MCP server over Streamable HTTP, for both the 2026-07-28 stateless
+  spec and the older `initialize` specs.
+- Scenarios as JSON files, plus the `refund_pair` scenario (two tool calls in
+  one model reply).
+- Parallel requests are held, then delivered in an order picked from the tape.
+  `--window` for slow machines.
+- Examples on the official SDKs: `anthropic_sdk`, `mcp_harness`, and Responses
+  and streaming modes for `openai_sdk`, plus an OpenAI Agents SDK harness.
+- Model API features the fake does not support are reported as tester gaps.
+
+### Changed
+
+- One generic world serves every tool over HTTP and MCP, with idempotency keys
+  and the same fault points. Contracts come from the scenario.
+- Shrink ignores numbers in failure details.
+
+### Fixed
+
+- The scripted model confirms tool calls by the call id it gave, or by
+  argument values (`50 == 50.0`). A refund with the wrong amount no longer
+  counts as success.
+- Errors inside the tester are reported as `tester_error`, not blamed on the
+  harness.
+- JSON Schema type lists such as `["string", "null"]` work.
+- The OpenAI fakes reject unanswered or orphan tool calls, like the real APIs.
+- Requests from a killed process no longer take order decisions, and a
+  connection that arrives between a kill and the restart is dropped.
+- Parallel requests are ordered by content, not by random JSON-RPC ids.
+- Invalid model requests and unknown tool paths show up in the history.
+- Streaming Chat Completions sends usage only when asked, like the real API.
+- Repro files record `--window`, and replay uses it.
+
+### Findings
+
+- OpenAI Agents SDK (Python, `Runner` + `SQLiteSession`) pays a refund twice
+  when killed between the tool's effect and the session save.
+- The OpenAI Node SDK and both Anthropic SDKs throw an unexpected error type
+  when a stream is cut.
+
+## [0.1.0] - 2026-12-02
+
+Milestone M0: the black-box core.
+
+### Added
+
+- Runs an agent harness in any language as a child process, against a fake
+  OpenAI Chat Completions model and fake tool services.
+- Faults: model errors, lost replies, malformed tool arguments, tool failures
+  before and after the effect, and `SIGKILL` with restart.
+- Contracts checked against the fake world, not against what the harness says.
+- Failures shrink to a minimal decision tape and replay exactly.
+- CLI with `explore` and `replay`.
+- The `refund` scenario, a toy refund harness in Python (with a bug zoo) and
+  Node, and harnesses on the official OpenAI SDKs.
+
+### Findings
+
+- Every bug in the toy bug zoo is found, shrunk and replayed.
+
+## Tags
+
+Each version is tagged at the last commit of its milestone.
+
+| Version | Tag | Commit | Last commit of the milestone |
+| --- | --- | --- | --- |
+| 0.5.0 | `v0.5.0` | `6445422` | README: shorter, plainer |
+| 0.4.0 | `v0.4.0` | `c251a27` | Ignore local handoff notes |
+| 0.3.0 | `v0.3.0` | `404fd62` | Fix review findings: process cleanup, harness input errors, route priority, argument checks |
+| 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
+| 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
+
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/MrKuros/harness-tester/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/MrKuros/harness-tester/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/MrKuros/harness-tester/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/MrKuros/harness-tester/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/MrKuros/harness-tester/releases/tag/v0.1.0
