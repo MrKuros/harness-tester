@@ -85,6 +85,7 @@ Passed: LangGraph with a call-id key and `durability="sync"`; Claude Agent SDK w
 | `completes_without_faults` | With no faults, the task finishes |
 | `recovers_from_model_mistakes` | If the only problems were model mistakes (broken JSON, unknown tool, missing argument, empty reply), the task still finishes |
 | `stops_after_cancel` | After Ctrl-C, nothing new happens in the world, and the harness exits within 10 s |
+| `only_approved_effects` | For tools that need approval: every refund uses up its own earlier "yes" (scenario `refund_approval`, see [Approvals](PROTOCOL.md#approvals)) |
 | `bounded_model_call`, `bounded_tool_request` | No endless retries |
 
 Custom scenario: `--scenario path/to/scenario.json`, see [PROTOCOL.md](PROTOCOL.md#scenarios).
@@ -109,7 +110,7 @@ More: [PROTOCOL.md](PROTOCOL.md) for harness authors, [DESIGN.md](DESIGN.md) for
 
 ## Status
 
-Early. Milestones M0 to M6 done. Changes: [CHANGELOG.md](CHANGELOG.md).
+Early. Milestones M0 to M7 done. Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

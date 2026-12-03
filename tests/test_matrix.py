@@ -33,12 +33,19 @@ def test_matrix_marks_failures_with_replayable_repros(tmp_path, monkeypatch):
 
 def test_untested_when_no_post_effect_fault_was_reached(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    config = {"runs": 3, "p": 0.0, "scenarios": ["refund"], "harnesses": [{"name": "good", "cmd": [sys.executable, TOY]}]}
+    # Asks the model once, then gives up: no refund ever happens, so no fault can follow one.
+    quitter = ("import json, os, urllib.request\n"
+               "urllib.request.urlopen(urllib.request.Request(os.environ['OPENAI_BASE_URL'] + '/chat/completions', "
+               "json.dumps({'model': 'm', 'messages': [{'role': 'user', 'content': 'x'}]}).encode(), "
+               "{'Content-Type': 'application/json'})).read()\nraise SystemExit(2)\n")
+    config = {"runs": 3, "scenarios": ["refund"], "harnesses": [{"name": "quitter", "cmd": [sys.executable, "-c", quitter]}]}
     (tmp_path / "m.json").write_text(json.dumps(config))
-    assert run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out")) == 0
-    row = next(line for line in (tmp_path / "out" / "MATRIX.md").read_text().splitlines() if line.startswith("| good"))
-    # with p=0 only the fixed runs inject anything (one model mistake each): at-most-once is untested
-    assert row.count("untested") == 1 and "✓" in row
+    run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"))
+    table = (tmp_path / "out" / "MATRIX.md").read_text().splitlines()
+    header = [c.strip(" `") for c in next(line for line in table if line.startswith("| harness")).split("|")]
+    row = [c.strip() for c in next(line for line in table if line.startswith("| quitter")).split("|")]
+    assert row[header.index("one_refund_per_order_id")] == "untested"
+    assert row[header.index("completes_without_faults")].startswith("✗")
 
 
 def test_run_with_a_hand_written_tape(capsys):
@@ -136,9 +143,9 @@ def test_a_harness_can_ask_for_more_runs_and_the_cli_overrides_it(tmp_path, monk
     (tmp_path / "m.json").write_text(json.dumps(config))
     run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"))
     table = (tmp_path / "out" / "MATRIX.md").read_text()
-    assert "**few**: 10 runs" in table and "**more**: 12 runs" in table  # plus 8 fixed runs (clean, 4 mistakes, 3 Ctrl-C)
+    assert "**few**: 17 runs" in table and "**more**: 19 runs" in table  # plus a clean run and 14 forced faults
     run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"), runs=1)
-    assert "**more**: 9 runs" in (tmp_path / "out" / "MATRIX.md").read_text()
+    assert "**more**: 16 runs" in (tmp_path / "out" / "MATRIX.md").read_text()
 
 
 def test_recovery_counts_as_tested_only_when_every_injected_mistake_ran_alone():
@@ -151,3 +158,16 @@ def test_recovery_counts_as_tested_only_when_every_injected_mistake_ran_alone():
     assert not tested("recovers_from_model_mistakes", s, None)
     s.only_mistakes["empty_reply"] = 1
     assert tested("recovers_from_model_mistakes", s, None)
+
+
+def test_a_harness_can_limit_its_scenarios(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    config = {"runs": 1, "p": 0.0, "scenarios": ["refund", "refund_approval"], "harnesses": [
+        {"name": "plain", "cmd": [sys.executable, TOY]},  # no list: skips scenarios with approvals
+        {"name": "approving", "scenarios": ["refund_approval"], "cmd": ["env", "TOY_APPROVALS=1", sys.executable, TOY]}]}
+    (tmp_path / "m.json").write_text(json.dumps(config))
+    run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"))
+    approval = (tmp_path / "out" / "MATRIX.md").read_text().split("### Scenario `refund_approval`")[1]
+    assert "| plain |" not in approval and "| approving |" in approval
+    plain = (tmp_path / "out" / "MATRIX.md").read_text().split("### Scenario `refund_approval`")[0]
+    assert "| plain |" in plain and "| approving |" not in plain

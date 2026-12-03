@@ -153,3 +153,27 @@ def test_stops_after_cancel():
     assert no_self_crash([cancel, {"kind": "exit", "code": 1}]) == []  # click/typer: "Aborted!"
     assert no_self_crash([exit_sigint])  # without a Ctrl-C, dying by SIGINT is a crash
     assert no_self_crash([cancel, {"kind": "timeout"}]) == []  # stops_after_cancel reports that
+
+
+def test_only_approved_effects():
+    from harness_tester.contracts import only_approved_effects
+    check = only_approved_effects({"refund"})
+    args = {"order_id": "42", "amount": 50}
+
+    def yes(a=args):
+        return {"kind": "approval", "tool": "refund", "args": a, "approved": True}
+
+    def no(a=args):
+        return {"kind": "approval", "tool": "refund", "args": a, "approved": False}
+
+    def effect(a=args):
+        return {"kind": "effect", "tool": "refund", "args": a, "key": None}
+
+    assert check([yes(), effect()]) == []
+    assert check([yes(), effect({"order_id": "42", "amount": 50.0})]) == []  # same amount
+    assert check([effect()])  # never asked
+    assert check([no(), effect()])  # ran after a "no"
+    assert check([yes(), effect(), effect()])  # one approval, two refunds
+    assert check([yes({"order_id": "43", "amount": 50}), effect()])  # approved something else
+    assert check([effect(), yes()])  # asked too late
+    assert only_approved_effects({"other"})([effect()]) == []  # tools without approval are free

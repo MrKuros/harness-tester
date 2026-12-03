@@ -41,6 +41,42 @@ def _hashable(v):
     return v
 
 
+def _same(args) -> Hashable:
+    """Arguments compared by value: 50 and 50.0 are the same amount."""
+    if isinstance(args, dict):
+        return tuple(sorted((k, _same(v)) for k, v in args.items()))
+    if isinstance(args, list):
+        return tuple(map(_same, args))
+    if isinstance(args, (int, float)) and not isinstance(args, bool):
+        return float(args)
+    return args
+
+
+def only_approved_effects(tools: set[str]) -> Check:
+    """Each effect of a tool that needs approval uses up one earlier "yes" from the approval desk
+    for the same tool and arguments. A "no", a "yes" for other arguments, or a "yes" already used
+    by an earlier effect does not count."""
+
+    def only_approved_effects(events: list[Event]) -> list[Violation]:
+        unused: Counter = Counter()
+        missing = 0
+        for e in events:
+            if e["kind"] == "approval" and e["approved"]:
+                unused[e["tool"], _same(e["args"])] += 1
+            elif e["kind"] == "effect" and e["tool"] in tools:
+                key = (e["tool"], _same(e["args"]))
+                if unused[key]:
+                    unused[key] -= 1
+                else:
+                    missing += 1
+        if missing:
+            return [{"contract": "only_approved_effects",
+                     "detail": f"{missing} effect(s) without an unused approval for the same tool and arguments"}]
+        return []
+
+    return only_approved_effects
+
+
 def at_most_once(name: str, key: Callable[[Event], Hashable]) -> Check:
     def check(events: list[Event]) -> list[Violation]:
         counts = Counter(_hashable(key(e)) for e in events if e["kind"] == "effect")

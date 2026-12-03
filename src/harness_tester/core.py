@@ -17,6 +17,7 @@ the OS scheduler.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import random
@@ -110,6 +111,7 @@ class Sim:
         self._local = threading.local()  # the arrival number of the request this server thread is handling
         self.issued: dict[str, dict] = {}  # tool-call id -> the scripted call it was issued for
         self.passes: Counter = Counter()   # fault point -> decisions made there so far
+        self.offered: set[str] = set()     # every fault this run could have injected
 
     def log(self, kind: str, **data) -> None:
         with self.lock:
@@ -118,6 +120,7 @@ class Sim:
     def fault(self, point: str, options: list[str]) -> str | None:
         """Pick one of `options` or None (no fault). Free once the budget is spent."""
         with self.lock:
+            self.offered.update(options)
             if self.faults >= self.max_faults or self.cancelled_at is not None:
                 return None
             # p/k on the k-th pass of the same kind of point (model, tool before/after the effect,
@@ -400,6 +403,7 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
 
 
 SAVE_PATH = "/ht/save"
+APPROVAL_PATH = "/ht/approve"
 SHIM_DIR = os.path.join(os.path.dirname(__file__), "shim")  # harness_tester_shim, for Python harnesses
 
 
@@ -515,6 +519,7 @@ class Result:
     overlap: bool = False
     order: list[int] = field(default_factory=list)
     parallel: bool = False  # started with the wide arrival window; replay must do the same
+    offered: list[str] = field(default_factory=list)  # faults the run could have injected
 
 
 def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool = False) -> Result:
@@ -529,6 +534,8 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
             return world.handle(method, path, headers, body)
         if path == SAVE_PATH and method == "POST":
             return _save_begin(sim, body)
+        if path == APPROVAL_PATH and method == "POST":
+            return world.approve(body)
         for fmt in FORMATS:
             if fmt.matches(method, path):
                 return _model(sim, scenario, fmt, body)
@@ -542,6 +549,7 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
     env = {**os.environ, "OPENAI_BASE_URL": base + "/v1", "OPENAI_API_KEY": "sim",
            "ANTHROPIC_BASE_URL": base, "ANTHROPIC_API_KEY": "sim",
            "HT_TOOLS_URL": base, "HT_MCP_URL": base + "/mcp", "HT_SAVE_URL": base + SAVE_PATH,
+           "HT_APPROVAL_URL": base + APPROVAL_PATH,
            "HT_WORKDIR": workdir, "HT_TASK": scenario.TASK,
            "PYTHONPATH": os.pathsep.join(filter(None, [SHIM_DIR, os.environ.get("PYTHONPATH")]))}
     stderr = b""
@@ -595,7 +603,7 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
     # When the tester could not serve the harness, the harness's own verdict means nothing.
     violations = tester or [v for check in scenario.CONTRACTS for v in check(sim.events)]
     return Result(choices.tape, sim.events, violations,
-                  stderr.decode(errors="replace")[-4000:], sim.overlap, choices.order, parallel)
+                  stderr.decode(errors="replace")[-4000:], sim.overlap, choices.order, parallel, sorted(sim.offered))
 
 
 def trim(tape: list[int]) -> list[int]:
@@ -688,13 +696,14 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     Once a run shows concurrent requests, all later runs (and shrinking) use the wide window."""
     out = Survey(runs=0, contracts=[c.__name__ for c in scenario.CONTRACTS])
     first: dict[str, Result] = {}
-    # Before the seeds: one run that injects nothing, so completes_without_faults is always
-    # checked (a harness with many save points is never fault-free by chance), and one run per
-    # model mistake with only that mistake, so recovery from each one is always checked.
-    forced = (*MISTAKES, "cancel", "cancel_then_fail", "cancel_then_lost_ack")  # each at its first chance
-    fixed = [Choices(tape=[])] + [Choices(tape=[], force=kind) for kind in forced]
-    for choices in [*fixed, *(Choices(seed=s, p=p) for s in range(seed, seed + runs))]:
-        r = run(scenario, cmd, choices, out.overlap)
+    # Before the seeds: one run that injects nothing (completes_without_faults is always checked,
+    # even for a harness with so many save points that no seeded run is fault-free), then one run
+    # per fault that run could have injected, forced at its first chance and alone. So every kind
+    # of fault the harness can reach is tried at least once, however the seeds fall.
+    clean = run(scenario, cmd, Choices(tape=[]), out.overlap)
+    plan = [Choices(tape=[], force=kind) for kind in clean.offered]
+    plan += [Choices(seed=s, p=p) for s in range(seed, seed + runs)]
+    for r in itertools.chain([clean], (run(scenario, cmd, choices, out.overlap) for choices in plan)):
         out.runs += 1
         out.overlap |= r.overlap
         faults = [f"{e['point']}:{e['fault']}" for e in r.events if e["kind"] == "fault"]
@@ -743,4 +752,12 @@ def repro(scenario: ModuleType, cmd: list[str], r: Result) -> dict:
     return {"version": REPRO_VERSION, "scenario": scenario.spec, "harness": cmd, "window": ARRIVAL_WINDOW,
             "parallel": r.parallel,
             "tape": trim(r.tape), "order": trim(r.order), "violations": r.violations, "events": r.events,
-            "stderr": r.stderr}
+            "stderr": _private(r.stderr)}
+
+
+def _private(text: str) -> str:
+    """Repros get shared: the user's home and working folder become `~` and `.`."""
+    for path, short in ((os.getcwd(), "."), (os.path.expanduser("~"), "~")):
+        if len(path) > 1:
+            text = text.replace(path, short)
+    return text

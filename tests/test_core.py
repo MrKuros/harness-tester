@@ -312,3 +312,36 @@ def test_save_points_are_not_held_after_ctrl_c():
               "raise SystemExit(2)\n")
     r = run(load("refund"), [sys.executable, "-c", script], Choices(tape=[], force="cancel"))
     assert not any(e["kind"] == "timeout" for e in r.events) and {"kind": "exit", "code": 2} in r.events, r.events
+
+
+APPROVING_TOY = ["env", "TOY_APPROVALS=1", *TOY]
+
+
+@pytest.mark.parametrize("force", [None, "deny", "crash_while_waiting"])
+def test_approval_desk_with_the_reference(force):
+    r = run(load("refund_approval"), APPROVING_TOY, Choices(tape=[], force=force))
+    assert not r.violations, r.violations
+    answers = [e["approved"] for e in r.events if e["kind"] == "approval"]
+    assert answers[-1] is True and answers.count(False) == (force == "deny")
+
+
+def test_approval_bugs_are_caught():
+    ignored = run(load("refund_approval"), ["env", "TOY_BUGS=ignore_deny", *APPROVING_TOY], Choices(tape=[], force="deny"))
+    assert {v["contract"] for v in ignored.violations} == {"only_approved_effects"}
+    never_asked = run(load("refund_approval"), TOY, Choices(tape=[]))
+    assert {v["contract"] for v in never_asked.violations} == {"only_approved_effects"}
+
+
+def test_repros_do_not_carry_the_users_home_or_working_folder(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    home = os.path.expanduser("~")
+    r = core.Result(tape=[], events=[], violations=[], stderr=f'File "{home}/x/y.py"\nFile "{tmp_path}/z.py"')
+    out = core.repro(load("refund"), ["true"], r)["stderr"]
+    assert home not in out and str(tmp_path) not in out and "~/x/y.py" in out and "./z.py" in out
+
+
+def test_survey_forces_every_fault_the_clean_run_could_have_injected():
+    from harness_tester.core import survey
+    s = survey(load("refund"), TOY, runs=0)
+    assert s.runs == 15 and s.clean == 1  # 1 clean + 14 forced, each fault alone
+    assert all(n >= 1 for n in s.coverage.values()) and len(s.coverage) == 14

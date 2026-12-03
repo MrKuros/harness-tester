@@ -5,6 +5,8 @@ markdown table of contract results, with a shrunk repro file for each failure.
       "root": "..",                       # paths below are relative to this (default: the config's dir)
       "runs": 40,                         # seeds per cell; "p" sets the fault probability (0.3)
                                           # a harness may set its own "runs" (--runs overrides all)
+                                          # and "scenarios" (the ones it runs; default: all whose
+                                          # tools need no approval)
       "scenarios": ["refund", "refund_pair"],
       "harnesses": [
         {"name": "toy", "cmd": ["{python}", "examples/toy_harness/harness.py"]},
@@ -94,6 +96,8 @@ def tested(contract: str, s: Survey, scenario) -> bool:
         return any(all(s.coverage[f"tool:{t}:{k}"] for k in POST_EFFECT) for t in tools)
     if contract == "completes_without_faults":
         return s.clean > 0
+    if contract == "only_approved_effects":  # a "no" from the approval desk, and a real effect
+        return any(k.endswith(":deny") for k, n in s.coverage.items() if n) and s.clean > 0
     if contract == "stops_after_cancel":  # a Ctrl-C at a model call and one at a tool request
         hits = [k for k, n in s.coverage.items() if n and k.split(":")[-1].startswith("cancel")]
         return any(k.startswith("model:") for k in hits) and any(k.startswith("tool:") for k in hits)
@@ -196,7 +200,11 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
                 return job, e
 
         with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-            results = list(pool.map(one, [(h, name) for name in scenarios for h in harnesses]))
+            # A harness may list the scenarios it runs. Without a list it runs every scenario whose
+            # tools need no approval: asking the approval desk is something a harness opts into.
+            plain = [n for n, sc in scenarios.items() if not getattr(sc, "needs_approval", None)]
+            jobs = [(h, name) for name in scenarios for h in harnesses if name in h.get("scenarios", plain)]
+            results = list(pool.map(one, jobs))
     finally:
         os.chdir(cwd)
 

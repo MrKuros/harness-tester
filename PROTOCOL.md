@@ -33,6 +33,7 @@ The tester starts your harness command with these environment variables:
 | `HT_WORKDIR` | An empty folder. It stays in place when the harness is restarted during one run. The harness keeps its saved state here. |
 | `HT_TASK` | The user's task, as plain text. Use it as the first user message. |
 | `HT_SAVE_URL` | The address for save points. Using it is optional. See [Save points](#save-points). |
+| `HT_APPROVAL_URL` | The approval desk, where the harness asks a "human" before a tool that needs approval. See [Approvals](#approvals). |
 | `PYTHONPATH` | The tester's folder that holds `harness_tester_shim` comes first, so a Python harness can import it. |
 
 
@@ -247,6 +248,34 @@ await savePoint("session.add_items", () => writeItems(items));
 
 Harnesses in other languages send the two requests themselves.
 
+## Approvals
+
+Some harnesses ask a human before they run a risky tool. The tester plays that human at the approval desk:
+
+1. Before running the tool, `POST $HT_APPROVAL_URL` with `{"tool": "<name>", "arguments": {...}, "call_id": "<id, optional>"}`.
+2. The answer is `200 {"approved": true}` or `200 {"approved": false}`. The tester may also kill the harness while it waits.
+3. On `false`, don't run the tool. Tell the model it was denied, as the tool result.
+
+Ask every time you are about to run the tool, also after a restart. Don't put a client timeout on the request: a human may take a while.
+
+In a scenario, a tool with `"approval": true` needs this. The `only_approved_effects` check then counts approvals: each real effect of that tool must use up one earlier "yes" for the same tool and the same arguments. These fail it: running the tool after a "no", using one "yes" for two effects (for example after a crash and restart), approving one set of arguments and running another, asking after the effect, or never asking. The built-in scenario `refund_approval` is `refund` with this flag.
+
+Every exploration of a scenario with approvals adds one run with a "no" at the first approval.
+
+```mermaid
+sequenceDiagram
+  participant H as Harness
+  participant A as Approval desk
+  participant S as Refund service
+  H->>A: May I refund order 42, $50? (call_1)
+  A-->>H: no
+  Note over H: tells the model "denied"
+  H->>A: May I refund order 42, $50? (call_2)
+  A-->>H: yes
+  H->>S: refund order 42, $50
+  Note over S: uses up the "yes"
+```
+
 ## Faults the tester can cause
 
 A fault is something the tester makes go wrong on purpose.
@@ -263,6 +292,7 @@ The tester picks faults from a decision tape: a list of numbers, one per decisio
 | Model call (all replies) | `cancel`: Ctrl-C while the reply is on its way; the reply still arrives |
 | Tool request | `503` before the effect; kill before the effect; `cancel` (Ctrl-C, then the request goes through); `cancel_then_fail` (Ctrl-C, then `503`). Once an effect has really happened: connection dropped (lost ack); kill; `cancel_then_lost_ack` (Ctrl-C, then the connection is dropped) |
 | Save point | kill at `begin` (`crash_before`); kill at `end` (`crash_after`) |
+| Approval | answer "no" (`deny`); kill while the harness waits (`crash_while_waiting`) |
 
 An effect is the real action of a tool, for example the refund actually being made. A dropped connection means the server closes the connection without sending a response. A kill never sends a response either.
 
@@ -276,6 +306,7 @@ You use a tape with `harness-tester run --tape`.
 - A tool request makes one decision before the effect: 1 = 503, 2 = kill, 3 = Ctrl-C, 4 = Ctrl-C then 503. If the effect happened, it makes one more decision after it: 1 = lost ack, 2 = kill, 3 = Ctrl-C then lost ack.
 - After a Ctrl-C, no more fault decisions are made.
 - A save point makes one decision at `begin` and one at `end`: 1 = kill.
+- An approval request makes one decision: 1 = "no", 2 = kill.
 - Once `max_faults` is used up, no more fault decisions are made.
 - The delivery order of parallel requests has its own decision stream (`--order`, 0 = canonical order). So a fault tape means the same thing whether or not two requests happened to arrive together.
 
@@ -306,6 +337,7 @@ Each run records a list of JSON objects, one per event. Each object has a `kind`
 | `order` | `batch` (number of concurrent requests), `picked` (index in canonical order) |
 | `save` | `point` (a save point's `begin` was delivered) |
 | `saved` | `point` (its `end` arrived: the save happened) |
+| `approval` | `tool`, `args`, `call_id`, `approved` (the approval desk's answer) |
 
 A contract is a rule that the run must follow. In code, it is a function `events -> list[{"contract": str, "detail": str}]`. An empty list means the run passes.
 
@@ -313,7 +345,7 @@ If a run has `unsupported` or `tester_error` events, only those are reported (as
 
 ## Scenarios
 
-A scenario describes one test: the task, the tools, what the model says, and the limits. It is a JSON file, so you can write one in any language. Pass a built-in name or a file path with `--scenario`. The built-in scenarios are in `src/harness_tester/scenarios/`: `refund`, and `refund_pair` (two tool calls in one model reply).
+A scenario describes one test: the task, the tools, what the model says, and the limits. It is a JSON file, so you can write one in any language. Pass a built-in name or a file path with `--scenario`. The built-in scenarios are in `src/harness_tester/scenarios/`: `refund`, `refund_pair` (two tool calls in one model reply), and `refund_approval` (`refund`, but the refund needs approval).
 
 ```json
 {
@@ -340,4 +372,5 @@ A scenario describes one test: the task, the tools, what the model says, and the
   - `completes_without_faults`
   - `recovers_from_model_mistakes`: when the only faults in a run were model mistakes (`malformed_args`, `unknown_tool`, `missing_args`, `empty_reply`), the harness must still finish the task and exit 0. A good harness tells the model what went wrong and lets it try again.
   - `stops_after_cancel`: after Ctrl-C, no tool request sent after it takes effect, and the harness exits within 10 seconds
+  - `only_approved_effects`: only for scenarios with a tool marked `"approval": true` (see [Approvals](#approvals))
   - `bounded_<kind>` for each entry in `limits`

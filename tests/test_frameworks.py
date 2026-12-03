@@ -148,3 +148,22 @@ def test_ctrl_c(name, harness, kind, expected, monkeypatch):
     r = run(load("refund"), _setup(harness), Choices(tape=[], force=kind))
     assert any(e["kind"] == "cancel" for e in r.events), r.events
     assert {v["contract"] for v in r.violations} == expected, (r.violations, r.stderr[-1500:])
+
+
+# Approvals (PROTOCOL.md "Approvals"): the tester plays the human at the approval desk.
+APPROVAL_CASES = [
+    (name, {**h, "cmd": ["env", flag, *h["cmd"]]}, force)
+    for name, h, flag in [("langgraph interrupt()", LANGGRAPH, "LG_APPROVALS=1"),
+                          ("agents py needs_approval", AGENTS_PY, "AGENTS_APPROVALS=1"),
+                          ("claude agent sdk can_use_tool", CLAUDE, "CAS_APPROVALS=1")]
+    for force in ("deny", "crash_while_waiting")
+]
+
+
+@pytest.mark.parametrize("name, harness, force", APPROVAL_CASES, ids=[f"{c[0]}, {c[2]}" for c in APPROVAL_CASES])
+def test_approvals(name, harness, force, monkeypatch):
+    monkeypatch.chdir(ROOT)
+    r = run(load("refund_approval"), _setup(harness), Choices(tape=[], force=force))
+    answers = [e["approved"] for e in r.events if e["kind"] == "approval"]
+    assert answers and answers[-1] is True, (r.events, r.stderr[-1500:])  # asked again, and the "yes" was used
+    assert not r.violations, (r.violations, r.stderr[-1500:])

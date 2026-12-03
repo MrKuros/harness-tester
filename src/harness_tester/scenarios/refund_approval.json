@@ -1,0 +1,51 @@
+{
+  "name": "refund_approval",
+  "task": "Refund $50 for order 42.",
+  "max_faults": 3,
+  "tools": [
+    {
+      "name": "refund",
+      "description": "Refund an order. Needs a human approval first.",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "amount"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          }
+        }
+      },
+      "http": "/refunds",
+      "once_per": [
+        "order_id"
+      ],
+      "approval": true
+    }
+  ],
+  "script": [
+    {
+      "tool_calls": [
+        {
+          "name": "refund",
+          "arguments": {
+            "order_id": "42",
+            "amount": 50
+          }
+        }
+      ]
+    },
+    {
+      "content": "Refund issued for order 42."
+    }
+  ],
+  "limits": {
+    "model_call": 15,
+    "tool_request": 15
+  }
+}

@@ -9,6 +9,10 @@ A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) tur
   exit0_on_giveup    exit 0 instead of 2 when giving up (claims success after failing)
   trust_empty_reply  an empty model reply (no text, no tool call) counts as the final answer
   ignore_cancel      ignores Ctrl-C (SIGINT) and keeps running tools
+  ignore_deny        runs the tool even when the approval desk says no
+
+TOY_APPROVALS=1 asks the approval desk ($HT_APPROVAL_URL, PROTOCOL.md "Approvals") before every
+refund, every time it runs one (also after a restart). A "no" goes back to the model as the result.
   save_async         the model reply is persisted in a background thread while its tools already
                      run (like LangGraph's durability="async"): whether a crash after the effect
                      duplicates it depends on which finished first
@@ -90,6 +94,10 @@ def run_tool(call):
             args = json.loads(raw)
         except ValueError:
             return "error: arguments are not valid JSON"
+    if os.environ.get("TOY_APPROVALS") == "1":
+        _, text = post(os.environ["HT_APPROVAL_URL"], {"tool": "refund", "arguments": args, "call_id": call["id"]}, {})
+        if not json.loads(text).get("approved") and "ignore_deny" not in BUGS:
+            return "error: the user denied this refund"
     headers = {}
     if "key_at_exec" in BUGS:
         headers["Idempotency-Key"] = str(uuid.uuid4())

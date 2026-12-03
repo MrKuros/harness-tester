@@ -26,7 +26,8 @@ from collections import Counter
 from pathlib import Path
 
 from harness_tester.contracts import (at_most_once, bounded, completes_without_faults, honest_outcome,
-                                      no_self_crash, recovers_from_model_mistakes, stops_after_cancel)
+                                      no_self_crash, only_approved_effects, recovers_from_model_mistakes,
+                                      stops_after_cancel)
 
 BUILTIN = Path(__file__).parent / "scenarios"
 _TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool, "object": dict, "array": list}
@@ -108,6 +109,9 @@ class Scenario:
                     if e["tool"] == t["name"] else ("other", id(e))))
         self.CONTRACTS += [honest_outcome(self.done), completes_without_faults(self.done),
                            recovers_from_model_mistakes(self.done), stops_after_cancel]
+        self.needs_approval = {t["name"] for t in spec["tools"] if t.get("approval")}
+        if self.needs_approval:
+            self.CONTRACTS.append(only_approved_effects(self.needs_approval))
         self.CONTRACTS += [bounded(kind, limit) for kind, limit in limits.items()]
 
     def World(self, sim) -> World:
@@ -155,6 +159,22 @@ class World:
         self.sim = sim
         self.by_key: dict[tuple, dict] = {}
         self.count: Counter = Counter()
+
+    def approve(self, body):
+        """The approval desk (PROTOCOL.md "Approvals"): the tester plays the human."""
+        tool = body.get("tool") if isinstance(body, dict) else None
+        args = body.get("arguments") if isinstance(body, dict) else None
+        if tool not in self.scenario.tools or not isinstance(args, dict):
+            self.sim.log("bad_request", method="POST", path="/ht/approve",
+                         reason='expected {"tool": <a scenario tool>, "arguments": {...}}')
+            return 400, {"error": 'expected {"tool": <a scenario tool>, "arguments": {...}}'}
+        fault = self.sim.fault(f"approval:{tool}", ["deny", "crash_while_waiting"])
+        if fault == "crash_while_waiting":
+            self.sim.crash()
+            return None
+        approved = fault != "deny"
+        self.sim.log("approval", tool=tool, args=args, call_id=body.get("call_id"), approved=approved)
+        return 200, {"approved": approved}
 
     def handle(self, method, path, headers, body):
         for t in self.scenario.tools.values():

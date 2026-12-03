@@ -14,6 +14,9 @@ The SDK runs the Claude Code CLI as a subprocess; the CLI owns the agent loop, t
 - CAS_STORE=eager|batched: the SDK mirrors the transcript to a SessionStore (`session_store=`,
   `session_store_flush=`), here a JSON file per session in $HT_WORKDIR/store replaced atomically.
   A restart resumes from the store if it has the session.
+- CAS_APPROVALS=1: the refund needs approval. The CLI asks the SDK's `can_use_tool` callback, which
+  asks the tester's approval desk ($HT_APPROVAL_URL, PROTOCOL.md "Approvals") and answers
+  PermissionResultAllow or PermissionResultDeny. The refund is then not in `allowed_tools`.
 - All built-in tools are off (`tools=[]`), only the refund tool is allowed, no settings files are
   loaded, and the CLI keeps its config and transcripts in $HT_WORKDIR/claude-config.
 - Crash recovery: the session id is chosen here and saved in $HT_WORKDIR before the first query.
@@ -36,6 +39,7 @@ WORK = Path(os.environ["HT_WORKDIR"])
 MCP_URL = os.environ.get("HT_MCP_URL") if os.environ.get("CAS_MCP") == "1" else None
 KEY_FROM_ARGS = os.environ.get("CAS_KEY") == "args"
 STORE_FLUSH = os.environ.get("CAS_STORE")  # None, "eager" or "batched"
+APPROVALS = os.environ.get("CAS_APPROVALS") == "1"
 
 
 def isolate_env():
@@ -57,7 +61,8 @@ def isolate_env():
 isolate_env()
 
 import mcp.types as types  # noqa: E402  (isolate the env before any import can read it)
-from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, get_session_info, query  # noqa: E402
+from claude_agent_sdk import (ClaudeAgentOptions, PermissionResultAllow, PermissionResultDeny,  # noqa: E402
+                              ResultMessage, get_session_info, query)
 from mcp.server import Server  # noqa: E402
 
 SCHEMA = {"type": "object", "required": ["order_id", "amount"],
@@ -125,6 +130,20 @@ async def call_tool(ctx, params):
     return types.CallToolResult(content=[types.TextContent(type="text", text=text)], isError=is_error)
 
 
+def ask_desk(tool: str, args: dict, call_id) -> bool:
+    body = json.dumps({"tool": tool, "arguments": args, "call_id": call_id}).encode()
+    req = urllib.request.Request(os.environ["HT_APPROVAL_URL"], body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:  # no timeout: a human may take a while
+        return json.loads(r.read())["approved"]
+
+
+async def can_use_tool(tool_name, tool_input, context):
+    tool = tool_name.rsplit("__", 1)[-1]  # mcp__pay__refund -> refund
+    if await asyncio.to_thread(ask_desk, tool, tool_input, context.tool_use_id):
+        return PermissionResultAllow()
+    return PermissionResultDeny(message="The user denied this refund.")
+
+
 def options(session: str, resume: bool) -> ClaudeAgentOptions:
     if MCP_URL:
         servers = {"pay": {"type": "http", "url": MCP_URL}}
@@ -132,8 +151,10 @@ def options(session: str, resume: bool) -> ClaudeAgentOptions:
         servers = {"pay": {"type": "sdk", "name": "pay",
                            "instance": Server("pay", on_list_tools=list_tools, on_call_tool=call_tool)}}
     return ClaudeAgentOptions(
-        tools=[], allowed_tools=["mcp__pay__refund"], mcp_servers=servers, strict_mcp_config=True,
-        permission_mode="bypassPermissions", setting_sources=[], cwd=str(WORK), max_turns=8,
+        tools=[], allowed_tools=[] if APPROVALS else ["mcp__pay__refund"], mcp_servers=servers,
+        strict_mcp_config=True, permission_mode="default" if APPROVALS else "bypassPermissions",
+        **({"can_use_tool": can_use_tool} if APPROVALS else {}),
+        setting_sources=[], cwd=str(WORK), max_turns=8,
         **({"resume": session} if resume else {"session_id": session}),
         **({"session_store": STORE, "session_store_flush": STORE_FLUSH} if STORE else {}),
         stderr=lambda line: print(line, file=sys.stderr))

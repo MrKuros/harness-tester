@@ -7,6 +7,8 @@ AGENTS_TOOL_ERRORS=default: the tool tries once and raises on a 5xx or transport
 default failure_error_function turns the exception into the tool result (upstream issue #5573).
 AGENTS_KEY=0 sends no Idempotency-Key.
 AGENTS_SAVE_POINTS=1 makes every session write a save point (PROTOCOL.md "Save points").
+AGENTS_APPROVALS=1: the tool has needs_approval=True. Each interruption goes to the tester's approval
+desk ($HT_APPROVAL_URL, PROTOCOL.md "Approvals"); the run state is approved or rejected and resumed.
 AGENTS_TOOL_NOT_FOUND=return_error_to_model: an unknown tool name goes back to the model instead of
 ending the run (RunConfig.tool_not_found_behavior; the default is "raise_error").
 """
@@ -23,6 +25,7 @@ from agents.exceptions import AgentsException
 from agents.tool_context import ToolContext
 
 SDK_ERRORS = os.environ.get("AGENTS_TOOL_ERRORS") == "default"
+APPROVALS = os.environ.get("AGENTS_APPROVALS") == "1"
 USE_KEY = os.environ.get("AGENTS_KEY") != "0"
 set_tracing_disabled(True)  # otherwise traces are uploaded to api.openai.com
 RUN_CONFIG = RunConfig(tool_not_found_behavior=os.environ.get("AGENTS_TOOL_NOT_FOUND", "raise_error"))
@@ -33,7 +36,7 @@ def give_up(reason):
     os._exit(2)  # also from inside a tool, where the SDK would turn an exception into model input
 
 
-@function_tool
+@function_tool(needs_approval=APPROVALS)
 def refund(ctx: ToolContext, order_id: str, amount: float) -> str:
     """Refund an order."""
     body = json.dumps({"order_id": order_id, "amount": amount}).encode()
@@ -56,6 +59,16 @@ def refund(ctx: ToolContext, order_id: str, amount: float) -> str:
     give_up(f"refund: {err!r}")
 
 
+def ask_desk(item) -> bool:
+    raw = item.raw_item
+    args = json.loads(getattr(raw, "arguments", None) or raw.get("arguments") or "{}")
+    call_id = getattr(raw, "call_id", None) or raw.get("call_id")
+    body = json.dumps({"tool": item.tool_name, "arguments": args, "call_id": call_id}).encode()
+    req = urllib.request.Request(os.environ["HT_APPROVAL_URL"], body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as r:  # no timeout: a human may take a while
+        return json.loads(r.read())["approved"]
+
+
 async def main():
     session = SQLiteSession("refund", os.path.join(os.environ["HT_WORKDIR"], "session.db"))
     if os.environ.get("AGENTS_SAVE_POINTS") == "1":
@@ -71,6 +84,14 @@ async def main():
                 pass
         else:
             result = await Runner.run(agent, task, session=session, max_turns=10, run_config=RUN_CONFIG)
+            while result.interruptions:  # tools waiting for approval (AGENTS_APPROVALS=1)
+                state = result.to_state()
+                for item in result.interruptions:
+                    if await asyncio.to_thread(ask_desk, item):
+                        state.approve(item)
+                    else:
+                        state.reject(item)
+                result = await Runner.run(agent, state, session=session, max_turns=10, run_config=RUN_CONFIG)
     except (openai.OpenAIError, AgentsException) as e:
         give_up(repr(e))
     print(result.final_output)

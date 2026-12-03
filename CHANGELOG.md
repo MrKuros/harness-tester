@@ -10,7 +10,34 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
-Milestone M6: Ctrl-C.
+Milestones M6 (Ctrl-C) and M7 (approvals).
+
+### Added (M7: approvals)
+
+- An approval desk (`HT_APPROVAL_URL`): the harness asks before a tool that
+  needs approval, and the tester plays the human. It says yes, says no
+  (`deny`), or kills the harness while it waits (`crash_while_waiting`).
+- Tools can be marked `"approval": true`. New built-in scenario
+  `refund_approval`, and a new check `only_approved_effects`: every effect of
+  such a tool uses up its own earlier "yes" for the same tool and arguments.
+- Approval support in the toy (`TOY_APPROVALS=1`, bug switch `ignore_deny`),
+  LangGraph (`LG_APPROVALS=1`, `interrupt()`), the OpenAI Agents SDK
+  (`AGENTS_APPROVALS=1`, `needs_approval`) and the Claude Agent SDK
+  (`CAS_APPROVALS=1`, `can_use_tool`). All four pass a "no" and a kill while
+  waiting.
+- Matrix rows can list the scenarios they run. Without a list, a row runs every
+  scenario whose tools need no approval.
+
+### Changed
+
+- Exploration starts with a run where nothing goes wrong, then forces every
+  fault that run could have injected once, alone, at its first chance. Only
+  then come the seeds. Coverage no longer depends on how the seeds fall (with
+  the new faults, some "one refund per order" cells had become `untested`).
+- Repro files replace the user's home folder with `~` and the working folder
+  with `.` in the harness's error output.
+
+### Added (M6: Ctrl-C)
 
 ### Added
 

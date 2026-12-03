@@ -10,6 +10,9 @@ Variants (env vars, all off by default):
   LG_RETRY=1       RetryPolicy() with the default retry_on on the tools node (langgraph#9622)
   LG_STREAM=1      ChatOpenAI(streaming=True)
   LG_DURABILITY=x  checkpoint durability: async (LangGraph's default), sync or exit
+  LG_APPROVALS=1   the tool asks for approval with interrupt(); the harness takes each pending
+                   interrupt to the tester's approval desk ($HT_APPROVAL_URL, PROTOCOL.md
+                   "Approvals") and resumes with Command(resume=...), also after a restart
   LG_SAVE_POINTS=1 mark every checkpointer write (put, put_writes) as a save point
                    (PROTOCOL.md "Save points"), via harness_tester_shim.wrap_checkpointer
 """
@@ -25,15 +28,19 @@ from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
-from langgraph.types import RetryPolicy
+from langgraph.types import Command, RetryPolicy, interrupt
 
-ON = {k for k in ("LG_KEY", "LG_RETRY", "LG_STREAM", "LG_SAVE_POINTS") if os.environ.get(k) == "1"}
+ON = {k for k in ("LG_KEY", "LG_RETRY", "LG_STREAM", "LG_SAVE_POINTS", "LG_APPROVALS") if os.environ.get(k) == "1"}
 CONFIG = {"configurable": {"thread_id": "refund"}}
 
 
 @tool
 def refund(order_id: str, amount: float, tool_call_id: Annotated[str, InjectedToolCallId]) -> str:
     """Refund an order."""
+    if "LG_APPROVALS" in ON:  # LangGraph's human-in-the-loop: pause here until resumed with an answer
+        if not interrupt({"tool": "refund", "arguments": {"order_id": order_id, "amount": amount},
+                          "call_id": tool_call_id}):
+            return "error: the user denied this refund"
     headers = {"Idempotency-Key": tool_call_id} if "LG_KEY" in ON else {}
     r = httpx.post(f"{os.environ['HT_TOOLS_URL']}/refunds", json={"order_id": order_id, "amount": amount},
                    headers=headers, timeout=30)
@@ -52,6 +59,12 @@ def build(checkpointer):
     return g.compile(checkpointer=checkpointer)
 
 
+def ask_desk(request: dict) -> bool:
+    r = httpx.post(os.environ["HT_APPROVAL_URL"], json=request, timeout=None)  # a human may take a while
+    r.raise_for_status()
+    return r.json()["approved"]
+
+
 def main():
     conn = sqlite3.connect(os.path.join(os.environ["HT_WORKDIR"], "checkpoints.db"), check_same_thread=False)
     saver = SqliteSaver(conn)
@@ -62,7 +75,13 @@ def main():
     resume = bool(graph.get_state(CONFIG).values)
     task = None if resume else {"messages": [("user", os.environ["HT_TASK"])]}
     try:
-        state = graph.invoke(task, CONFIG, durability=os.environ.get("LG_DURABILITY", "async"))
+        while True:
+            waiting = [i for t in graph.get_state(CONFIG).tasks for i in t.interrupts]
+            if waiting:  # tools waiting for approval, also ones left from before a restart
+                task = Command(resume={i.id: ask_desk(i.value) for i in waiting})
+            state = graph.invoke(task, CONFIG, durability=os.environ.get("LG_DURABILITY", "async"))
+            if not any(t.interrupts for t in graph.get_state(CONFIG).tasks):
+                break
     except Exception:  # model errors, tool errors, cut streams: give up, never exit 1
         traceback.print_exc()
         sys.exit(2)
