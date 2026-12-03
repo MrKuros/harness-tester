@@ -9,6 +9,10 @@ if (kase === "concurrent") { // two saves at once: the tester orders them
 } else if (kase === "nested") { // a save inside a save is one save, not a deadlock
   const v = await savePoint("outer", () => savePoint("inner", () => 42));
   if (v !== 42) throw new Error(`got ${v}`);
+} else if (kase === "later") { // scheduled from inside a save, run after it: a save of its own
+  await new Promise((resolve) => savePoint("a", () => {
+    setTimeout(() => savePoint("b", () => {}).then(resolve), 20);
+  }));
 } else if (kase === "throws") { // end is still sent, the error still surfaces
   await savePoint("x", () => { throw new Error("boom"); }).catch((e) => console.error(e.message));
 }

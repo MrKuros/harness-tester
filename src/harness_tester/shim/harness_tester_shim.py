@@ -26,7 +26,13 @@ import threading
 import urllib.request
 
 URL = os.environ.get("HT_SAVE_URL")
-_inside = contextvars.ContextVar("harness_tester_save_point", default=False)  # nested saves are one save
+# The save this context is inside, as a one-item list that is cleared when the save ends: a task or
+# thread started inside a save copies the context, and must not count as nested after it ended.
+_inside = contextvars.ContextVar("harness_tester_save_point", default=[False])
+
+
+def _nested() -> bool:
+    return _inside.get()[0]
 
 
 def _post(point: str, phase: str) -> None:
@@ -42,21 +48,23 @@ def _post(point: str, phase: str) -> None:
 def save_point(point: str):
     """Mark the block as one save. `point` names the kind of save; keep it free of ids,
     counters and timestamps, since it decides the canonical order of concurrent saves."""
-    if not URL or _inside.get():
+    if not URL or _nested():
         yield
         return
     _post(point, "begin")
-    token = _inside.set(True)
+    active = [True]
+    token = _inside.set(active)
     try:
         yield
     finally:  # also on error: the tester holds every other request until `end`
+        active[0] = False
         _inside.reset(token)
         _post(point, "end")
 
 
 @contextlib.asynccontextmanager
 async def async_save_point(point: str):
-    if not URL or _inside.get():
+    if not URL or _nested():
         yield
         return
     begin = _start(_post, point, "begin")
@@ -66,10 +74,12 @@ async def async_save_point(point: str):
         # The tester may still grant this begin, then hold every request until its end.
         begin.add_done_callback(lambda f: f.exception() is None and _start(_post, point, "end"))
         raise
-    token = _inside.set(True)
+    active = [True]
+    token = _inside.set(active)
     try:
         yield
     finally:
+        active[0] = False
         _inside.reset(token)
         await asyncio.wrap_future(_start(_post, point, "end"))
 
@@ -101,7 +111,14 @@ def _wrap(obj, name: str, point: str) -> None:
         @functools.wraps(method)
         def wrapper(*args, **kwargs):
             with save_point(point):
-                return method(*args, **kwargs)
+                result = method(*args, **kwargs)
+            if inspect.isawaitable(result):  # the work runs when awaited, after the save point ended
+                close = getattr(result, "close", None)
+                if close:
+                    close()  # a coroutine that will never run: no "never awaited" warning
+                raise TypeError(f"harness_tester_shim.wrap_methods: {name} returned an awaitable; declare it "
+                                "`async def` so the save point can wait for it")
+            return result
     setattr(obj, name, wrapper)
 
 

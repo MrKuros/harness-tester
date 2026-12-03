@@ -69,9 +69,14 @@ if (last.role === "assistant" && !last.content.some?.((p) => p.type === "tool-ca
 }
 // Each step's response.messages is its assistant message plus, if tools ran, one tool message.
 // They are only available once the step's tools have finished.
+// The SDK catches and drops errors thrown by onStepEnd, so a failed save would go unnoticed.
 const onStepEnd = PERSIST ? async (step) => {
   messages.push(...step.response.messages);
-  await savePoint("messages", () => save(messages));
+  try {
+    await savePoint("messages", () => save(messages));
+  } catch (e) {
+    giveUp(`saving messages: ${e}`);
+  }
 } : undefined;
 
 try {

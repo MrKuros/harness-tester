@@ -45,7 +45,7 @@
      "cmd": ["env", "AGENTS_TOOL_ERRORS=default", "node", "examples/openai_agents_js/harness.mjs"]},
     {"name": "OpenAI Agents (JS) + save points", "npm": "examples/openai_agents_js",
      "cmd": ["env", "AGENTS_SAVE_POINTS=1", "node", "examples/openai_agents_js/harness.mjs"],
-     "note": "Every session write is a save point; the runner writes once, when run() completes."},
+     "note": "Every session write is a save point; in a plain run() the runner writes once, when it completes."},
 
     {"name": "Vercel AI SDK", "npm": "examples/vercel_ai",
      "cmd": ["node", "examples/vercel_ai/harness.mjs"],

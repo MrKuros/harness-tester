@@ -33,12 +33,14 @@ It fails `one_refund_per_order_id` with the minimal tape `[0, 0, 2]`, like the P
 right after the refund succeeds. The restarted process has no record of the call, the model asks
 again with a new call id, so the idempotency key differs and the refund happens twice.
 
-Save points show when the session is written: once, when `run()` completes, streamed or not
-(0.23.1). The task, the model's tool call, the tool result and the final answer all go in one
+Save points show when the session is written in a plain `run(agent, input, { session })`: once,
+when `run()` completes, streamed or not (0.23.1). The task, the model's tool call, the tool result and the final answer all go in one
 `addItems` call after the last turn (`@openai/agents-core` `dist/run.mjs`: the runner hands
 `persistResult` to `#runIndividualNonStream`, which calls it on completion and on error paths). So a
 crash anywhere in a multi-turn run restarts it from the task, not only a crash between a tool and its
-turn's save. The Python SDK writes the input first and then each turn. Pinned in
+turn's save. Other paths write mid-run and are not tested here: resuming after a tool approval
+(`needsApproval`) writes right after the approved tool runs, input staged with `RunState.addInput()`
+is written before the model call, and an interrupted run is written when `run()` returns. The Python SDK writes the input first and then each turn. Pinned in
 `tests/test_frameworks.py`: a crash just before that one write refunds twice (`[0, 0, 0, 0, 1]`), just
 after it nothing repeats (`[0, 0, 0, 0, 0, 1]`).
 

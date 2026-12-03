@@ -33,10 +33,11 @@ def test_shim_is_a_no_op_outside_the_tester(monkeypatch):
 
 
 def test_concurrent_saves_are_ordered_by_the_order_stream():
-    first = run(refund, [*FIXTURE, "threads"], Choices(tape=[]))
+    # parallel=True: the wide window, as exploration uses once it has seen concurrent requests
+    first = run(refund, [*FIXTURE, "threads"], Choices(tape=[]), parallel=True)
     assert saves(first) == [("save", "a"), ("saved", "a"), ("save", "b"), ("saved", "b")]
     assert {"kind": "order", "batch": 2, "picked": 0} in first.events
-    flipped = run(refund, [*FIXTURE, "threads"], Choices(tape=[], order=[1]))
+    flipped = run(refund, [*FIXTURE, "threads"], Choices(tape=[], order=[1]), parallel=True)
     assert saves(flipped) == [("save", "b"), ("saved", "b"), ("save", "a"), ("saved", "a")]
     assert flipped.stderr.split() == ["b", "a"]  # the block itself ran in that order
 
@@ -103,9 +104,9 @@ needs_node = pytest.mark.skipif(not shutil.which("node"), reason="node not insta
 
 @needs_node
 def test_js_concurrent_saves_are_ordered():
-    first = run(refund, [*JS_FIXTURE, "concurrent"], Choices(tape=[]))
+    first = run(refund, [*JS_FIXTURE, "concurrent"], Choices(tape=[]), parallel=True)
     assert saves(first) == [("save", "a"), ("saved", "a"), ("save", "b"), ("saved", "b")]
-    flipped = run(refund, [*JS_FIXTURE, "concurrent"], Choices(tape=[], order=[1]))
+    flipped = run(refund, [*JS_FIXTURE, "concurrent"], Choices(tape=[], order=[1]), parallel=True)
     assert saves(flipped) == [("save", "b"), ("saved", "b"), ("save", "a"), ("saved", "a")]
     assert flipped.stderr.split() == ["b", "a"]
 
@@ -126,3 +127,15 @@ def test_js_helper_is_a_no_op_outside_the_tester(tmp_path):
                          env={k: v for k, v in os.environ.items() if k != "HT_SAVE_URL"},
                          capture_output=True, text=True, timeout=30)
     assert out.stdout.strip() == "7", out.stderr
+
+
+@pytest.mark.parametrize("cmd", [pytest.param(FIXTURE, id="python"),
+                                 pytest.param(JS_FIXTURE, id="js", marks=needs_node)])
+def test_a_save_scheduled_inside_another_but_run_after_it_is_its_own_save(cmd):
+    r = run(refund, [*cmd, "later"], Choices(tape=[]))
+    assert saves(r) == [("save", "a"), ("saved", "a"), ("save", "b"), ("saved", "b")], (r.events, r.stderr)
+
+
+def test_wrapping_a_plain_def_that_returns_an_awaitable_fails_loudly():
+    r = run(refund, [*FIXTURE, "awaitable"], Choices(tape=[]))
+    assert r.stderr.split() == ["TypeError"], r.stderr

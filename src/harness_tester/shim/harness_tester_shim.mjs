@@ -10,10 +10,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 const URL = process.env.HT_SAVE_URL;
-const inside = new AsyncLocalStorage(); // nested saves are one save
+// The save this async context is inside, cleared when it ends: work scheduled from inside a save
+// (a timer, an unawaited promise) inherits the context, and must not count as nested afterwards.
+const inside = new AsyncLocalStorage();
 
 async function post(point, phase) {
-  // No timeout: begin waits while another save runs, and a crash is a kill, not an answer.
+  // No timeout of our own: begin waits while another save runs, and a crash is a kill, not an
+  // answer. (Node's fetch still gives up after 300 s without response headers.)
   const r = await fetch(URL, { method: "POST", headers: { "Content-Type": "application/json" },
                                body: JSON.stringify({ point, phase }) });
   await r.text();
@@ -23,11 +26,13 @@ async function post(point, phase) {
 // Run `fn` (sync or async) as one save. `point` names the kind of save; keep ids, counters and
 // timestamps out of it, since it decides the canonical order of concurrent saves.
 export async function savePoint(point, fn) {
-  if (!URL || inside.getStore()) return fn();
+  if (!URL || inside.getStore()?.active) return fn();
   await post(point, "begin");
+  const save = { active: true };
   try {
-    return await inside.run(true, fn);
+    return await inside.run(save, fn);
   } finally { // also on error: the tester holds every other request until `end`
+    save.active = false;
     await post(point, "end");
   }
 }
