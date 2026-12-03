@@ -10,7 +10,28 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
-Nothing yet.
+Milestone M6: Ctrl-C.
+
+### Added
+
+- Ctrl-C faults: the tester sends `SIGINT` to the harness's process group while
+  a model reply is on its way (`cancel`), or as a tool request arrives
+  (`cancel`, `cancel_then_fail` with a 503, `cancel_then_lost_ack` after the
+  effect). The request already on its way still goes through; there is no
+  restart after a Ctrl-C. New options come last on a tape.
+- New check `stops_after_cancel`: no tool request sent after the Ctrl-C may
+  take effect, and the harness must exit within 10 seconds. `no_self_crash`
+  accepts exit code 130 or death by `SIGINT` after a Ctrl-C.
+- Every exploration adds one run with a Ctrl-C at the first model call.
+- `tool_request` and `effect` events carry `late: true` when the request was
+  sent after the Ctrl-C.
+- Bug zoo switch `ignore_cancel`.
+
+### Findings
+
+- In the OpenAI Agents SDK (Python) and the Claude Agent SDK, a sync tool runs
+  in a worker thread. Ctrl-C does not stop it, Python waits for it at exit, and
+  a retry inside the tool pays the refund after the Ctrl-C.
 
 ## [0.6.0] - 2026-12-03
 

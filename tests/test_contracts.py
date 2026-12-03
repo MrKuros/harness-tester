@@ -138,3 +138,17 @@ def test_recovers_from_model_mistakes():
     assert check([mistake, done])  # claimed done, nothing happened
     assert check([mistake, kill, gave_up]) == []  # other faults: giving up is allowed
     assert check([gave_up]) == []  # no faults: completes_without_faults covers it
+
+
+def test_stops_after_cancel():
+    from harness_tester.contracts import no_self_crash, stops_after_cancel
+    cancel, exit_sigint = {"kind": "cancel"}, {"kind": "exit", "code": -2}
+    on_its_way = {"kind": "effect", "tool": "refund", "args": {}, "key": "k"}
+    late = {**on_its_way, "late": True}
+    assert stops_after_cancel([cancel, on_its_way, exit_sigint]) == []
+    assert stops_after_cancel([cancel, late, exit_sigint])[0]["contract"] == "stops_after_cancel"
+    assert stops_after_cancel([cancel, {"kind": "timeout"}])
+    assert stops_after_cancel([late]) == []  # no Ctrl-C, nothing to check
+    assert no_self_crash([cancel, exit_sigint]) == [] and no_self_crash([cancel, {"kind": "exit", "code": 130}]) == []
+    assert no_self_crash([exit_sigint])  # without a Ctrl-C, dying by SIGINT is a crash
+    assert no_self_crash([cancel, {"kind": "timeout"}]) == []  # stops_after_cancel reports that

@@ -151,6 +151,7 @@ Exit codes:
 - Exit `0` when it believes the task is done.
 - Exit `2` when it gives up cleanly (it knows it failed).
 - Any other exit code counts as a crash. Running longer than the time limit also counts as a crash.
+- After Ctrl-C (see below), stopping with `130` or by the `SIGINT` signal itself is fine too.
 
 Crashes and restarts:
 
@@ -158,6 +159,14 @@ Crashes and restarts:
 - The kill goes to the harness's whole process group (the harness plus every program it started). So wrapper scripts are fine.
 - After a kill, the tester starts the harness again with the same command and the same `HT_WORKDIR`. The harness must continue from whatever it saved there.
 - When a harness process ends, the tester kills anything left in its process group. Don't leave helper programs running between restarts.
+
+Ctrl-C:
+
+- The tester may press Ctrl-C: it sends `SIGINT` (the signal a terminal sends on Ctrl-C) to the whole process group. It does this while the harness waits for a model reply, or as a tool request arrives.
+- The reply or request that was already on its way still goes through. A refund requested before the Ctrl-C may still happen.
+- After that, nothing new may happen in the outside world: no tool request sent after the Ctrl-C may take effect. A retry that the service ignores because of its idempotency key is fine.
+- The harness must exit within 10 seconds. It is not restarted.
+- The `stops_after_cancel` check covers this. Every exploration adds one run with a Ctrl-C at the first model call.
 
 Time:
 
@@ -249,7 +258,8 @@ The tester picks faults from a decision tape: a list of numbers, one per decisio
 | Point | Faults |
 | --- | --- |
 | Model call | HTTP 500 error; reply lost (connection dropped, tool-call ids still spent); kill the harness on arrival; malformed tool arguments (only if the reply has tool calls); `stream_cut` (streaming only: the first half of the events, then the connection closes; SDKs do not retry this); and three mistakes a real model makes: `unknown_tool` (it calls a tool that was never offered, named `<tool>_v2`), `missing_args` (valid JSON, but a required argument is left out) and `empty_reply` (no text and no tool call) |
-| Tool request | `503` before the effect; kill before the effect. Once an effect has really happened: connection dropped (lost ack), or kill |
+| Model call (all replies) | `cancel`: Ctrl-C while the reply is on its way; the reply still arrives |
+| Tool request | `503` before the effect; kill before the effect; `cancel` (Ctrl-C, then the request goes through); `cancel_then_fail` (Ctrl-C, then `503`). Once an effect has really happened: connection dropped (lost ack); kill; `cancel_then_lost_ack` (Ctrl-C, then the connection is dropped) |
 | Save point | kill at `begin` (`crash_before`); kill at `end` (`crash_after`) |
 
 An effect is the real action of a tool, for example the refund actually being made. A dropped connection means the server closes the connection without sending a response. A kill never sends a response either.
@@ -260,8 +270,9 @@ You use a tape with `harness-tester run --tape`.
 
 - Each decision is one number. The numbers are in the order the decisions happen.
 - 0 always means "no fault".
-- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call gives a value for a required argument), empty reply (unless the scripted reply is already empty). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply.
-- A tool request makes one decision before the effect: 1 = 503, 2 = kill. If the effect happened, it makes one more decision after it: 1 = lost ack, 2 = kill.
+- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call gives a value for a required argument), empty reply (unless the scripted reply is already empty). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply. Ctrl-C (`cancel`) is always the last number: 8 for a refund reply that is not streamed, 5 for a final text reply.
+- A tool request makes one decision before the effect: 1 = 503, 2 = kill, 3 = Ctrl-C, 4 = Ctrl-C then 503. If the effect happened, it makes one more decision after it: 1 = lost ack, 2 = kill, 3 = Ctrl-C then lost ack.
+- After a Ctrl-C, no more fault decisions are made.
 - A save point makes one decision at `begin` and one at `end`: 1 = kill.
 - Once `max_faults` is used up, no more fault decisions are made.
 - The delivery order of parallel requests has its own decision stream (`--order`, 0 = canonical order). So a fault tape means the same thing whether or not two requests happened to arrive together.
@@ -279,8 +290,9 @@ Each run records a list of JSON objects, one per event. Each object has a `kind`
 | `model_reply` | `tool_calls`: list of `{id, name}`; `content` |
 | `fault` | `point` (`"model"` or `"tool:<name>"`), `fault` (name) |
 | `crash` | (the tester killed the harness) |
-| `tool_request` | `tool`, `key` (`Idempotency-Key` or null) |
-| `effect` | `tool`, `args`, `key` |
+| `cancel` | (the tester pressed Ctrl-C: `SIGINT` to the process group) |
+| `tool_request` | `tool`, `key` (`Idempotency-Key` or null), `late` (true if sent after a Ctrl-C) |
+| `effect` | `tool`, `args`, `key`, `late` (true if its request was sent after a Ctrl-C) |
 | `dedup` | `tool`, `key` |
 | `exit` | `code` |
 | `timeout` | |
@@ -325,4 +337,5 @@ A scenario describes one test: the task, the tools, what the model says, and the
   - `honest_outcome`: exit 0 only if every scripted tool call has a matching effect
   - `completes_without_faults`
   - `recovers_from_model_mistakes`: when the only faults in a run were model mistakes (`malformed_args`, `unknown_tool`, `missing_args`, `empty_reply`), the harness must still finish the task and exit 0. A good harness tells the model what went wrong and lets it try again.
+  - `stops_after_cancel`: after Ctrl-C, no tool request sent after it takes effect, and the harness exits within 10 seconds
   - `bounded_<kind>` for each entry in `limits`

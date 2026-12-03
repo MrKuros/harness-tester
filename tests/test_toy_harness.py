@@ -41,6 +41,7 @@ BUG_ZOO = {
     "no_arg_validation": "no_self_crash",
     "exit0_on_giveup": "honest_outcome",
     "trust_empty_reply": "honest_outcome",
+    "ignore_cancel": "stops_after_cancel",
 }
 
 

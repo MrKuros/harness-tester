@@ -26,7 +26,7 @@ from collections import Counter
 from pathlib import Path
 
 from harness_tester.contracts import (at_most_once, bounded, completes_without_faults, honest_outcome,
-                                      no_self_crash, recovers_from_model_mistakes)
+                                      no_self_crash, recovers_from_model_mistakes, stops_after_cancel)
 
 BUILTIN = Path(__file__).parent / "scenarios"
 _TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool, "object": dict, "array": list}
@@ -107,7 +107,7 @@ class Scenario:
                     lambda e, t=t, fields=fields: (e["tool"], *(e["args"].get(f) for f in fields))
                     if e["tool"] == t["name"] else ("other", id(e))))
         self.CONTRACTS += [honest_outcome(self.done), completes_without_faults(self.done),
-                           recovers_from_model_mistakes(self.done)]
+                           recovers_from_model_mistakes(self.done), stops_after_cancel]
         self.CONTRACTS += [bounded(kind, limit) for kind, limit in limits.items()]
 
     def World(self, sim) -> World:
@@ -167,9 +167,13 @@ class World:
         spec = self.scenario.tools.get(tool)
         if spec is None:
             return 404, {"error": f"unknown tool {tool!r}"}
-        self.sim.log("tool_request", tool=tool, key=key)
+        late = {"late": True} if self.sim.arrived_after_cancel() else {}  # sent after the Ctrl-C
+        self.sim.log("tool_request", tool=tool, key=key, **late)
         point = f"tool:{tool}"
-        fault = self.sim.fault(point, ["fail_before_effect", "crash_before_effect"])
+        fault = self.sim.fault(point, ["fail_before_effect", "crash_before_effect", "cancel", "cancel_then_fail"])
+        if fault in ("cancel", "cancel_then_fail"):  # Ctrl-C as the request arrives; it was sent before
+            self.sim.cancel()
+            fault = "fail_before_effect" if fault == "cancel_then_fail" else None
         if fault == "fail_before_effect":
             return 503, {"error": "temporarily unavailable"}
         if fault == "crash_before_effect":
@@ -183,11 +187,14 @@ class World:
             return 200, self.by_key[tool, key]
         self.count[tool] += 1
         response = {"ok": True, f"{tool}_id": f"{tool}_{self.count[tool]}", **args}
-        self.sim.log("effect", tool=tool, args=args, key=key)
+        self.sim.log("effect", tool=tool, args=args, key=key, **late)
         if key:
             self.by_key[tool, key] = response
         # Post-effect faults are only decided once an effect really happened.
-        fault = self.sim.fault(point, ["lost_ack", "crash_after_effect"])
+        fault = self.sim.fault(point, ["lost_ack", "crash_after_effect", "cancel_then_lost_ack"])
+        if fault == "cancel_then_lost_ack":  # Ctrl-C, and the reply never arrives
+            self.sim.cancel()
+            fault = "lost_ack"
         if fault == "lost_ack":
             return None
         if fault == "crash_after_effect":

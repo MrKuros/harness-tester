@@ -125,3 +125,26 @@ def test_model_mistakes(name, harness, tape, expected, monkeypatch):
     r = run(load("refund"), _setup(harness), Choices(tape=tape))
     assert any(e["kind"] == "fault" for e in r.events), r.events
     assert {v["contract"] for v in r.violations} == expected, (r.violations, r.stderr[-1500:])
+
+
+# Ctrl-C (PROTOCOL.md "Faults"): forced at its first chance. cancel_then_fail = Ctrl-C as the refund
+# request arrives, which then fails with 503 (retried by the example tools).
+CANCEL_CASES = [
+    # Sync tools run in a worker thread: Ctrl-C stops the main thread, Python waits for the worker,
+    # and the tool's retry pays the refund after the Ctrl-C.
+    ("agents py, retry after ctrl-c", AGENTS_PY, "cancel_then_fail", {"stops_after_cancel"}),
+    ("claude agent sdk, retry after ctrl-c", CLAUDE, "cancel_then_fail", {"stops_after_cancel"}),
+    ("agents js, retry after ctrl-c", AGENTS_JS, "cancel_then_fail", set()),
+    ("vercel, retry after ctrl-c", VERCEL, "cancel_then_fail", set()),
+    ("langgraph, ctrl-c at model call", LANGGRAPH, "cancel", set()),
+]
+
+
+@pytest.mark.parametrize("name, harness, kind, expected", CANCEL_CASES, ids=[c[0] for c in CANCEL_CASES])
+def test_ctrl_c(name, harness, kind, expected, monkeypatch):
+    if harness.get("npm") and not shutil.which("node"):
+        pytest.skip("node not installed")
+    monkeypatch.chdir(ROOT)
+    r = run(load("refund"), _setup(harness), Choices(tape=[], force=kind))
+    assert any(e["kind"] == "cancel" for e in r.events), r.events
+    assert {v["contract"] for v in r.violations} == expected, (r.violations, r.stderr[-1500:])

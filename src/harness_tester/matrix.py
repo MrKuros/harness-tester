@@ -94,6 +94,8 @@ def tested(contract: str, s: Survey, scenario) -> bool:
         return any(all(s.coverage[f"tool:{t}:{k}"] for k in POST_EFFECT) for t in tools)
     if contract == "completes_without_faults":
         return s.clean > 0
+    if contract == "stops_after_cancel":
+        return any(k.endswith(":cancel") for k, n in s.coverage.items() if n)
     if contract == "recovers_from_model_mistakes":  # every kind of mistake injected, each alone in some run
         injected = {k for k in MISTAKES if s.coverage[f"model:{k}"]}
         return bool(injected) and injected <= set(s.only_mistakes)

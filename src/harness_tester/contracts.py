@@ -16,15 +16,20 @@ Violation = dict
 Check = Callable[[list[Event]], list[Violation]]
 
 
+CANCEL_EXITS = (0, 2, 130, -2)  # after Ctrl-C: done, gave up, or stopped by SIGINT (130 / killed by it)
+
+
 def no_self_crash(events: list[Event]) -> list[Violation]:
     """Exit codes other than 0/2, or a timeout, are harness crashes.
-    `crash` events are tester kills and do not count."""
+    `crash` events are tester kills and do not count. After a Ctrl-C (`cancel`), stopping by
+    SIGINT is fine too, and a hang is reported by stops_after_cancel instead."""
+    cancelled = any(e["kind"] == "cancel" for e in events)
     out = [
         {"contract": "no_self_crash", "detail": f"harness exited with code {e['code']}"}
         for e in events
-        if e["kind"] == "exit" and e["code"] not in (0, 2)
+        if e["kind"] == "exit" and e["code"] not in (CANCEL_EXITS if cancelled else (0, 2))
     ]
-    if any(e["kind"] == "timeout" for e in events):
+    if any(e["kind"] == "timeout" for e in events) and not cancelled:
         out.append({"contract": "no_self_crash", "detail": "harness timed out (hung)"})
     return out
 
@@ -91,6 +96,22 @@ def recovers_from_model_mistakes(done: Callable[[list[Event]], bool]) -> Check:
                  "detail": "the model only made mistakes, yet the harness did not finish the task with exit 0"}]
 
     return recovers_from_model_mistakes
+
+
+def stops_after_cancel(events: list[Event]) -> list[Violation]:
+    """After Ctrl-C (SIGINT), nothing new happens in the world, and the harness exits within the
+    grace time. A request that was already on its way when the Ctrl-C came may still take effect;
+    so may a retry that the service deduplicates."""
+    if not any(e["kind"] == "cancel" for e in events):
+        return []
+    out = []
+    late = sum(e["kind"] == "effect" and bool(e.get("late")) for e in events)
+    if late:
+        out.append({"contract": "stops_after_cancel",
+                    "detail": f"{late} effect(s) from tool requests sent after Ctrl-C"})
+    if any(e["kind"] == "timeout" for e in events):
+        out.append({"contract": "stops_after_cancel", "detail": "still running long after Ctrl-C"})
+    return out
 
 
 def bounded(kind: str, limit: int) -> Check:

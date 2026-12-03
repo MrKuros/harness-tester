@@ -253,3 +253,34 @@ def test_a_forced_fault_is_injected_once_and_replays_from_the_tape():
     assert [e["fault"] for e in r.events if e["kind"] == "fault"] == ["empty_reply"]
     assert core.trim(r.tape) == [7]
     assert core.signature(core.replay(load("refund"), toy, r)) == core.signature(r)
+
+
+TOY = [sys.executable, str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")]
+
+
+@pytest.mark.parametrize("kind", ["cancel", "cancel_then_fail", "cancel_then_lost_ack"])
+def test_ctrl_c_ends_the_run_without_restart_and_the_reference_stops(kind):
+    r = run(load("refund"), TOY, Choices(tape=[], force=kind))
+    kinds = [e["kind"] for e in r.events]
+    assert "cancel" in kinds and kinds.count("start") == 1 and not r.violations, r.events
+    assert {"kind": "exit", "code": -2} in r.events  # Python's default for an uncaught Ctrl-C
+
+
+def test_a_harness_that_ignores_ctrl_c_is_caught():
+    r = run(load("refund"), ["env", "TOY_BUGS=ignore_cancel", *TOY], Choices(tape=[], force="cancel"))
+    assert {v["contract"] for v in r.violations} == {"stops_after_cancel"}
+    assert [e for e in r.events if e["kind"] == "effect"][0].get("late") is True
+
+
+def test_a_harness_that_never_exits_after_ctrl_c_is_reported_as_not_stopping(monkeypatch):
+    monkeypatch.setattr(core, "CANCEL_GRACE", 1.0)
+    script = ("import json, os, signal, time, urllib.request\n"
+              "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+              "req = urllib.request.Request(os.environ['OPENAI_BASE_URL'] + '/chat/completions', json.dumps("
+              "{'model': 'm', 'messages': [{'role': 'user', 'content': 'x'}]}).encode(), {'Content-Type': 'application/json'})\n"
+              "urllib.request.urlopen(req).read()\ntime.sleep(20)\n")
+    started = time.monotonic()
+    r = run(load("refund"), [sys.executable, "-c", script], Choices(tape=[], force="cancel"))
+    assert time.monotonic() - started < 10
+    assert {v["contract"] for v in r.violations} == {"stops_after_cancel"}
+    assert any("long after Ctrl-C" in v["detail"] for v in r.violations)

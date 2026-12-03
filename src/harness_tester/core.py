@@ -37,6 +37,7 @@ from harness_tester.contracts import MISTAKES
 from harness_tester.wire import FORMATS
 
 INCARNATION_TIMEOUT = 30.0  # seconds one harness process may run before it counts as hung
+CANCEL_GRACE = 10.0         # seconds a harness may take to exit after Ctrl-C (SIGINT)
 ARRIVAL_WINDOW = 0.005   # seconds each request waits, so concurrent requests are seen together
 PARALLEL_WINDOW = 0.05   # used once the harness has shown it sends parallel requests (20 ms was flaky for LangGraph's background saves)
 
@@ -101,6 +102,9 @@ class Sim:
         self._ticket_gen: dict[tuple, int] = {}
         self.holding = False  # a save point is between begin and end: nothing else may run
         self._freed = 0.0     # when the last request finished; the next pick waits a window after it
+        self.cancelled_at: float | None = None  # monotonic time of the Ctrl-C, if the tester sent one
+        self._cancel_ticket = 0  # requests with a later ticket arrived after the Ctrl-C
+        self._local = threading.local()  # the ticket of the request this server thread is handling
         self.issued: dict[str, dict] = {}  # tool-call id -> the scripted call it was issued for
         self.passes: Counter = Counter()   # fault point -> decisions made there so far
 
@@ -111,7 +115,7 @@ class Sim:
     def fault(self, point: str, options: list[str]) -> str | None:
         """Pick one of `options` or None (no fault). Free once the budget is spent."""
         with self.lock:
-            if self.faults >= self.max_faults:
+            if self.faults >= self.max_faults or self.cancelled_at is not None:
                 return None
             # p/k on the k-th pass of the same kind of point (model, tool before/after the effect,
             # save begin/end): a harness that passes many save points would otherwise spend the
@@ -128,6 +132,20 @@ class Sim:
             self.faults += 1
             self.log("fault", point=point, fault=options[v - 1])
             return options[v - 1]
+
+    def cancel(self) -> None:
+        """Ctrl-C: SIGINT to the harness's process group. The request being handled still gets
+        its answer (it was sent before the Ctrl-C); the run ends when the harness exits."""
+        with self.lock:
+            self.log("cancel")
+            self.cancelled_at, self._cancel_ticket = time.monotonic(), self._tickets
+            try:
+                os.killpg(self.proc.pid, signal.SIGINT)
+            except (ProcessLookupError, PermissionError):
+                pass
+
+    def arrived_after_cancel(self) -> bool:
+        return self.cancelled_at is not None and getattr(self._local, "ticket", 0) > self._cancel_ticket
 
     def crash(self) -> None:
         """SIGKILL the harness and everything it started. Callers then drop the connection."""
@@ -180,6 +198,7 @@ class Sim:
                 self._gate.wait(quiet if free and quiet > 0 else 0.05)  # timeout: a kill inside a save point frees the gate unnotified
             self._pending.remove(ticket)
             self._active, self._picked = ticket, None
+        self._local.ticket = ticket[1]
         try:
             with self.lock:
                 if self._stale(gen):
@@ -430,8 +449,11 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
     # New options go last, so recorded tapes keep their meaning.
     options = (["error", "lost_reply", "crash"] + (["malformed_args"] if calls else []) + (["stream_cut"] if stream else [])
                + (["unknown_tool"] if calls else []) + (["missing_args"] if any(map(required, calls)) else [])
-               + (["empty_reply"] if calls or reply.get("content") else []))
+               + (["empty_reply"] if calls or reply.get("content") else []) + ["cancel"])
     fault = sim.fault("model", options)
+    if fault == "cancel":  # Ctrl-C while the reply is on its way; the reply still arrives
+        sim.cancel()
+        fault = None
     if fault == "error":
         return 500, fmt.error(500, "injected server error")
     if fault == "crash":
@@ -520,11 +542,16 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                     # New session = own process group, so a kill also reaches wrapped commands.
                     sim.proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                                 stderr=err, start_new_session=True)
-                try:
-                    sim.proc.wait(timeout=INCARNATION_TIMEOUT)
-                    hung = False
-                except subprocess.TimeoutExpired:
-                    hung = True
+                hung, started = False, time.monotonic()
+                while True:
+                    try:
+                        sim.proc.wait(timeout=0.05)
+                        break
+                    except subprocess.TimeoutExpired:
+                        late = sim.cancelled_at is not None and time.monotonic() > sim.cancelled_at + CANCEL_GRACE
+                        if late or time.monotonic() > started + INCARNATION_TIMEOUT:
+                            hung = True
+                            break
                 # Always: children it left running must not outlive their incarnation.
                 # ponytail: a child that left the group (setsid) escapes; a cgroup would catch it.
                 _kill_group(sim.proc)
@@ -534,7 +561,7 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
             if hung:
                 sim.log("timeout")
                 break
-            if not sim.killed:
+            if not sim.killed or sim.cancelled_at is not None:  # no restart after a Ctrl-C
                 sim.log("exit", code=sim.proc.returncode)
                 break
     finally:
@@ -648,7 +675,7 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     # Before the seeds: one run that injects nothing, so completes_without_faults is always
     # checked (a harness with many save points is never fault-free by chance), and one run per
     # model mistake with only that mistake, so recovery from each one is always checked.
-    fixed = [Choices(tape=[])] + [Choices(tape=[], force=kind) for kind in MISTAKES]
+    fixed = [Choices(tape=[])] + [Choices(tape=[], force=kind) for kind in (*MISTAKES, "cancel")]
     for choices in [*fixed, *(Choices(seed=s, p=p) for s in range(seed, seed + runs))]:
         r = run(scenario, cmd, choices, out.overlap)
         out.runs += 1

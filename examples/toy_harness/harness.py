@@ -8,6 +8,7 @@ A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) tur
   no_arg_validation  json.loads(arguments) unguarded: malformed arguments crash the process (exit 1)
   exit0_on_giveup    exit 0 instead of 2 when giving up (claims success after failing)
   trust_empty_reply  an empty model reply (no text, no tool call) counts as the final answer
+  ignore_cancel      ignores Ctrl-C (SIGINT) and keeps running tools
   save_async         the model reply is persisted in a background thread while its tools already
                      run (like LangGraph's durability="async"): whether a crash after the effect
                      duplicates it depends on which finished first
@@ -18,6 +19,7 @@ can crash around saves and order a background save against the tool call it race
 import http.client
 import json
 import os
+import signal
 import sys
 import threading
 import urllib.error
@@ -99,6 +101,8 @@ def run_tool(call):
 
 def main():
     global background
+    if "ignore_cancel" in BUGS:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
     if STATE.exists():
         messages = json.loads(STATE.read_text())["messages"]
     else:
