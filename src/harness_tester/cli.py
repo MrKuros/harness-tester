@@ -95,7 +95,8 @@ def _replay(args) -> int:
               "parallel requests into the fault tape; for a harness that sends parallel requests it may not "
               "replay as recorded.", file=sys.stderr)
     _set_window(max(0.0, float(repro.get("window", core.ARRIVAL_WINDOW))))
-    r = run(load(repro["scenario"]), repro["harness"], Choices(tape=repro["tape"], order=repro.get("order", [])),
+    harness = [os.path.expanduser(a) if a.startswith("~/") else a for a in repro["harness"]]  # repros hide home
+    r = run(load(repro["scenario"]), harness, Choices(tape=repro["tape"], order=repro.get("order", [])),
             repro.get("parallel", False))
     _print_events(r.events)
     if r.stderr.strip():

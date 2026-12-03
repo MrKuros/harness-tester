@@ -96,7 +96,7 @@ def tested(contract: str, s: Survey, scenario) -> bool:
         return any(all(s.coverage[f"tool:{t}:{k}"] for k in POST_EFFECT) for t in tools)
     if contract == "completes_without_faults":
         return s.clean > 0
-    if contract == "only_approved_effects":  # a "no" from the approval desk, and a real effect
+    if contract == "only_approved_effects":  # a "no" from the approval desk, and a run that finished
         return any(k.endswith(":deny") for k, n in s.coverage.items() if n) and s.clean > 0
     if contract == "stops_after_cancel":  # a Ctrl-C at a model call and one at a tool request
         hits = [k for k, n in s.coverage.items() if n and k.split(":")[-1].startswith("cancel")]
@@ -116,7 +116,7 @@ def header(runs: int, root: str) -> list[str]:
     return ["# Conformance matrix", "",
              "Each row is one harness. Each column is one check. Each cell sums up "
              f"{runs} random runs (a seed each, unless the row's notes list more), plus one run where nothing "
-             "goes wrong.", "",
+             "goes wrong and one run for each fault that run could have hit, forced once at its first chance.", "",
              "How to read a cell:", "",
              "- ✓: the check passed in every run.",
              "- ✗: the check failed. The cell shows the shortest decision list that still fails it, and links "
@@ -177,6 +177,11 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
             for h in config.get("harnesses", [])):
         raise ConfigError(f"{config_path}: expected {{\"scenarios\": [...], \"harnesses\": "
                           "[{\"name\": str, \"cmd\": [...]}, ...]}")
+    for h in config.get("harnesses", []):
+        if "scenarios" in h and not (isinstance(h["scenarios"], list)
+                                     and all(name in config["scenarios"] for name in h["scenarios"])):
+            raise ConfigError(f"{h['name']}: \"scenarios\" must be a list of names from the top-level "
+                              f"\"scenarios\" ({', '.join(config['scenarios'])})")
     harnesses = [h for h in config.get("harnesses", []) if not only or only in h["name"]]
     if not harnesses:
         raise ConfigError(f"no harnesses to run in {config_path}" + (f" matching {only!r}" if only else ""))

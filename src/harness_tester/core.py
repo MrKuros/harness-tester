@@ -60,7 +60,9 @@ class Choices:
         self.p = p
         self.tape: list[int] = []
         self.order: list[int] = []
-        self.force = force  # a fault name to pick the first time it is offered (written to the tape as usual)
+        # A fault to pick the first time it is offered, as "point:fault" (e.g. "tool:refund:cancel")
+        # or just the fault's name (its first point). Written to the tape as usual.
+        self.force = force
 
     def choose(self, n: int, stream: str = "tape", scale: float = 1.0, value: int | None = None) -> int:
         """`scale` multiplies the deviation probability (seeded exploration only). `value`: the
@@ -120,7 +122,7 @@ class Sim:
     def fault(self, point: str, options: list[str]) -> str | None:
         """Pick one of `options` or None (no fault). Free once the budget is spent."""
         with self.lock:
-            self.offered.update(options)
+            self.offered.update(f"{point}:{o}" for o in options)
             if self.faults >= self.max_faults or self.cancelled_at is not None:
                 return None
             # p/k on the k-th pass of the same kind of point (model, tool before/after the effect,
@@ -128,8 +130,9 @@ class Sim:
             # fault budget there, before rarer, later points such as a tool's effect.
             where = (point.split(":")[0], *options)
             self.passes[where] += 1
-            if self.choices.force in options:
-                v = self.choices.choose(len(options) + 1, value=options.index(self.choices.force) + 1)
+            forced = next((o for o in options if self.choices.force in (o, f"{point}:{o}")), None)
+            if forced:
+                v = self.choices.choose(len(options) + 1, value=options.index(forced) + 1)
                 self.choices.force = None
             else:
                 v = self.choices.choose(len(options) + 1, scale=1 / self.passes[where])
@@ -749,15 +752,18 @@ REPRO_VERSION = 2  # 2: delivery order has its own decision stream (`order`)
 
 def repro(scenario: ModuleType, cmd: list[str], r: Result) -> dict:
     """A replayable record of a run (`harness-tester replay`), run from the same directory."""
-    return {"version": REPRO_VERSION, "scenario": scenario.spec, "harness": cmd, "window": ARRIVAL_WINDOW,
+    return {"version": REPRO_VERSION, "scenario": scenario.spec, "harness": _private(cmd), "window": ARRIVAL_WINDOW,
             "parallel": r.parallel,
             "tape": trim(r.tape), "order": trim(r.order), "violations": r.violations, "events": r.events,
             "stderr": _private(r.stderr)}
 
 
-def _private(text: str) -> str:
-    """Repros get shared: the user's home and working folder become `~` and `.`."""
-    for path, short in ((os.getcwd(), "."), (os.path.expanduser("~"), "~")):
-        if len(path) > 1:
-            text = text.replace(path, short)
-    return text
+def _private(value):
+    """Repros get shared: the user's home and working folder become `~` and `.`. Whole folder
+    names only, the longer path first (the working folder is usually inside home)."""
+    if isinstance(value, list):
+        return [_private(v) for v in value]
+    for path, short in sorted(((os.getcwd(), "."), (os.path.expanduser("~"), "~")), key=lambda p: -len(p[0])):
+        if path.rstrip("/"):  # never "/"
+            value = re.sub(re.escape(path.rstrip("/")) + r"(?=/|\b|$)", short, value)
+    return value

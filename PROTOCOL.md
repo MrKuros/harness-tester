@@ -169,7 +169,7 @@ Ctrl-C:
 - The harness must exit within 10 seconds of the Ctrl-C. It is not restarted.
 - After a Ctrl-C, save points are not held: a `begin` is answered, but other requests may run before its `end`.
 - The tester waits 50 ms after the Ctrl-C before it answers the request it interrupted, so the harness handles the signal first.
-- The `stops_after_cancel` check covers this. Every exploration adds three runs with a Ctrl-C: at the first model call, at the first tool request (then a `503`), and right after the first effect (then a lost reply).
+- The `stops_after_cancel` check covers this. Exploration tries each kind of Ctrl-C at least once (see below).
 
 Time:
 
@@ -178,7 +178,7 @@ Time:
 With nothing going wrong:
 
 - With no faults injected, the harness must finish the task and exit `0`. Otherwise, a harness that always gives up would pass.
-- To check this, every exploration adds one run that injects nothing. It also adds one run for each model mistake, with only that mistake, to check `recovers_from_model_mistakes`. These runs come before the seeded runs.
+- To check this, every exploration starts with one run that injects nothing. It records every fault that run could have hit (each fault at each point, such as `tool:refund:cancel`). Then it runs each of those faults once, alone, at its first chance. Only then come the seeded runs. So every kind of fault the harness can reach is tried at least once.
 
 Requests sent at the same time:
 
@@ -260,7 +260,7 @@ Ask every time you are about to run the tool, also after a restart. Don't put a 
 
 In a scenario, a tool with `"approval": true` needs this. The `only_approved_effects` check then counts approvals: each real effect of that tool must use up one earlier "yes" for the same tool and the same arguments. These fail it: running the tool after a "no", using one "yes" for two effects (for example after a crash and restart), approving one set of arguments and running another, asking after the effect, or never asking. The built-in scenario `refund_approval` is `refund` with this flag.
 
-Every exploration of a scenario with approvals adds one run with a "no" at the first approval.
+Exploration tries a "no" and a kill while waiting at least once, if a run without faults reaches the desk.
 
 ```mermaid
 sequenceDiagram

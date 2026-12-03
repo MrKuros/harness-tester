@@ -138,8 +138,7 @@ def ask_desk(tool: str, args: dict, call_id) -> bool:
 
 
 async def can_use_tool(tool_name, tool_input, context):
-    tool = tool_name.rsplit("__", 1)[-1]  # mcp__pay__refund -> refund
-    if await asyncio.to_thread(ask_desk, tool, tool_input, context.tool_use_id):
+    if await asyncio.to_thread(ask_desk, tool_name, tool_input, context.tool_use_id):  # e.g. mcp__pay__refund
         return PermissionResultAllow()
     return PermissionResultDeny(message="The user denied this refund.")
 

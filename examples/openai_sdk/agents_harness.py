@@ -69,6 +69,16 @@ def ask_desk(item) -> bool:
         return json.loads(r.read())["approved"]
 
 
+async def go(agent, task, session):
+    """One Runner call, streamed or not."""
+    if os.environ.get("AGENTS_STREAM") == "1":
+        result = Runner.run_streamed(agent, task, session=session, max_turns=10, run_config=RUN_CONFIG)
+        async for _ in result.stream_events():
+            pass
+        return result
+    return await Runner.run(agent, task, session=session, max_turns=10, run_config=RUN_CONFIG)
+
+
 async def main():
     session = SQLiteSession("refund", os.path.join(os.environ["HT_WORKDIR"], "session.db"))
     if os.environ.get("AGENTS_SAVE_POINTS") == "1":
@@ -78,20 +88,15 @@ async def main():
     task = [] if await session.get_items() else os.environ["HT_TASK"]  # resume: history is in the session
     agent = Agent(name="refunds", instructions="Issue refunds.", tools=[refund], model="sim")
     try:
-        if os.environ.get("AGENTS_STREAM") == "1":
-            result = Runner.run_streamed(agent, task, session=session, max_turns=10, run_config=RUN_CONFIG)
-            async for _ in result.stream_events():
-                pass
-        else:
-            result = await Runner.run(agent, task, session=session, max_turns=10, run_config=RUN_CONFIG)
-            while result.interruptions:  # tools waiting for approval (AGENTS_APPROVALS=1)
-                state = result.to_state()
-                for item in result.interruptions:
-                    if await asyncio.to_thread(ask_desk, item):
-                        state.approve(item)
-                    else:
-                        state.reject(item)
-                result = await Runner.run(agent, state, session=session, max_turns=10, run_config=RUN_CONFIG)
+        result = await go(agent, task, session)
+        while result.interruptions:  # tools waiting for approval (AGENTS_APPROVALS=1)
+            state = result.to_state()
+            for item in result.interruptions:
+                if await asyncio.to_thread(ask_desk, item):
+                    state.approve(item)
+                else:
+                    state.reject(item)
+            result = await go(agent, state, session)
     except (openai.OpenAIError, AgentsException) as e:
         give_up(repr(e))
     print(result.final_output)

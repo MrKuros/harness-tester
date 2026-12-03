@@ -332,6 +332,13 @@ def test_approval_bugs_are_caught():
     assert {v["contract"] for v in never_asked.violations} == {"only_approved_effects"}
 
 
+def test_hiding_paths_matches_whole_folder_names_longest_first(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path / "al"))
+    monkeypatch.chdir(tmp_path)  # the working folder holds home, not the other way round
+    assert core._private(f"{tmp_path}/al/x {tmp_path}/alice/y") == "~/x ./alice/y"
+    assert core._private(["python", f"{tmp_path}/al/h.py"]) == ["python", "~/h.py"]
+
+
 def test_repros_do_not_carry_the_users_home_or_working_folder(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     home = os.path.expanduser("~")
@@ -343,5 +350,15 @@ def test_repros_do_not_carry_the_users_home_or_working_folder(monkeypatch, tmp_p
 def test_survey_forces_every_fault_the_clean_run_could_have_injected():
     from harness_tester.core import survey
     s = survey(load("refund"), TOY, runs=0)
-    assert s.runs == 15 and s.clean == 1  # 1 clean + 14 forced, each fault alone
-    assert all(n >= 1 for n in s.coverage.values()) and len(s.coverage) == 14
+    assert s.runs == 16 and s.clean == 1  # 1 clean + 15 forced: each fault at each point, alone
+    assert all(n >= 1 for n in s.coverage.values()) and len(s.coverage) == 15
+    assert s.coverage["model:cancel"] and s.coverage["tool:refund:cancel"]  # the same fault at two points
+
+
+def test_the_approval_desk_accepts_mcp_tool_names():
+    script = ("import json, os, urllib.request\n"
+              "print(urllib.request.urlopen(urllib.request.Request(os.environ['HT_APPROVAL_URL'], json.dumps("
+              "{'tool': 'mcp__pay__refund', 'arguments': {'order_id': '42', 'amount': 50}}).encode())).read().decode())\n"
+              "raise SystemExit(2)\n")
+    r = run(load("refund_approval"), [sys.executable, "-c", script], Choices(tape=[]))
+    assert any(e["kind"] == "approval" and e["tool"] == "refund" and e["approved"] for e in r.events), r.events

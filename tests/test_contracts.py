@@ -177,3 +177,16 @@ def test_only_approved_effects():
     assert check([yes({"order_id": "43", "amount": 50}), effect()])  # approved something else
     assert check([effect(), yes()])  # asked too late
     assert only_approved_effects({"other"})([effect()]) == []  # tools without approval are free
+
+
+def test_an_approval_covers_an_effect_with_extra_fields_but_not_changed_ones():
+    from harness_tester.contracts import only_approved_effects
+    check = only_approved_effects({"refund"})
+    yes = {"kind": "approval", "tool": "refund", "args": {"order_id": "42", "amount": 50}, "approved": True}
+
+    def effect(**args):
+        return {"kind": "effect", "tool": "refund", "args": args, "key": None}
+
+    assert check([yes, effect(order_id="42", amount=50, currency="usd")]) == []
+    assert check([yes, effect(order_id="42", amount=500)])
+    assert check([yes, effect(order_id="42")])

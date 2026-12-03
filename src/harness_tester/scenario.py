@@ -164,6 +164,9 @@ class World:
         """The approval desk (PROTOCOL.md "Approvals"): the tester plays the human."""
         tool = body.get("tool") if isinstance(body, dict) else None
         args = body.get("arguments") if isinstance(body, dict) else None
+        if isinstance(tool, str) and tool not in self.scenario.tools:  # MCP style: mcp__<server>__<tool>
+            named = [n for n in self.scenario.tools if tool.startswith("mcp__") and tool.endswith(f"__{n}")]
+            tool = named[0] if len(named) == 1 else tool
         if tool not in self.scenario.tools or not isinstance(args, dict):
             self.sim.log("bad_request", method="POST", path="/ht/approve",
                          reason='expected {"tool": <a scenario tool>, "arguments": {...}}')

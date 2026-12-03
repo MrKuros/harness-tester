@@ -10,12 +10,12 @@ A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) tur
   trust_empty_reply  an empty model reply (no text, no tool call) counts as the final answer
   ignore_cancel      ignores Ctrl-C (SIGINT) and keeps running tools
   ignore_deny        runs the tool even when the approval desk says no
-
-TOY_APPROVALS=1 asks the approval desk ($HT_APPROVAL_URL, PROTOCOL.md "Approvals") before every
-refund, every time it runs one (also after a restart). A "no" goes back to the model as the result.
   save_async         the model reply is persisted in a background thread while its tools already
                      run (like LangGraph's durability="async"): whether a crash after the effect
                      duplicates it depends on which finished first
+
+TOY_APPROVALS=1 asks the approval desk ($HT_APPROVAL_URL, PROTOCOL.md "Approvals") before every
+refund, every time it runs one (also after a restart). A "no" goes back to the model as the result.
 
 TOY_SAVE_POINTS=1 marks every state save as a save point (PROTOCOL.md "Save points"), so the tester
 can crash around saves and order a background save against the tool call it races with.
