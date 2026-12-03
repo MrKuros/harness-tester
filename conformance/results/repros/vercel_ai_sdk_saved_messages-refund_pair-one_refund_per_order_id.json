@@ -64,7 +64,7 @@
     "examples/vercel_ai/harness.mjs"
   ],
   "window": 0.005,
-  "parallel": false,
+  "parallel": true,
   "tape": [
     0,
     0,

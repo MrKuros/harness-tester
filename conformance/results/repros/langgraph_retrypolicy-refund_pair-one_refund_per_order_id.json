@@ -64,17 +64,16 @@
     "examples/langgraph/harness.py"
   ],
   "window": 0.005,
-  "parallel": false,
+  "parallel": true,
   "tape": [
     0,
-    0,
-    2
+    1
   ],
   "order": [],
   "violations": [
     {
       "contract": "one_refund_per_order_id",
-      "detail": "effect ('refund', '43') happened 2 times"
+      "detail": "effect ('refund', '42') happened 2 times"
     }
   ],
   "events": [
@@ -113,25 +112,23 @@
       "key": null
     },
     {
-      "kind": "effect",
+      "kind": "fault",
+      "point": "tool:refund",
+      "fault": "fail_before_effect"
+    },
+    {
+      "kind": "tool_request",
       "tool": "refund",
-      "args": {
-        "order_id": "43",
-        "amount": 20.0
-      },
       "key": null
     },
     {
-      "kind": "fault",
-      "point": "tool:refund",
-      "fault": "crash_after_effect"
-    },
-    {
-      "kind": "crash"
-    },
-    {
-      "kind": "start",
-      "n": 1
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50.0
+      },
+      "key": null
     },
     {
       "kind": "order",

@@ -1,6 +1,6 @@
 # Harness tester: design
 
-Status: 2026-12-02. Black-box mode M0, M1 and M2 are done; M3 (save points) is done. Builds on `HANDOFF.md`. The wire contract for harnesses is in `PROTOCOL.md`.
+Status: 2026-12-03. M0 to M3 are done (black box, wire formats and MCP, real frameworks and the conformance matrix, save points). The wire contract for harnesses is in `PROTOCOL.md`.
 
 ## Goal
 
@@ -210,6 +210,6 @@ A testing tool that passes everything proves nothing. It is trusted only after t
 
 ## Open decisions
 
-1. Project name and license (Apache-2.0 suggested for its patent grant and because it is common in infrastructure tooling).
-2. Minimum Python version (experiments used 3.13 and 3.14).
-3. Whether M0 starts now.
+Decided: the name `harness-tester`, Apache-2.0 (patent grant, common in infrastructure tooling), Python 3.12+.
+
+1. Whether to report the apparently unreported findings upstream (LangGraph's whole-node retry, the OpenAI Agents SDK kill case).

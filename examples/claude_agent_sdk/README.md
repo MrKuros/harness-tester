@@ -107,7 +107,10 @@ request offers, `mcp__pay__refund`, as a real model would (see `wire/anthropic.p
     prompt follow (`n_messages=7`). The model asks again, under a new tool_use id.
 
   Which case you get depends on timing, so a repro that involves a kill may not replay
-  identically.
+  identically: the matrix marks such a cell ≈ when the duplicate still reproduces but the restart
+  sent a different history (resumed or started over). Marking the session store's `append` as a
+  save point does not help: the CLI groups entries into appends by its own timing, so even the
+  number of saves changes from run to run.
 - MCP `tools/call` with a dropped connection: the CLI does not retry it. It reports the error to
   the model.
 

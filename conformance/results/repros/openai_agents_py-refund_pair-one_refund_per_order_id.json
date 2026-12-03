@@ -62,7 +62,7 @@
     "examples/openai_sdk/agents_harness.py"
   ],
   "window": 0.005,
-  "parallel": false,
+  "parallel": true,
   "tape": [
     0,
     0,
