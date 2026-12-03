@@ -4,6 +4,7 @@ markdown table of contract results, with a shrunk repro file for each failure.
     {
       "root": "..",                       # paths below are relative to this (default: the config's dir)
       "runs": 40,                         # seeds per cell; "p" sets the fault probability (0.3)
+                                          # a harness may set its own "runs" (--runs overrides all)
       "scenarios": ["refund", "refund_pair"],
       "harnesses": [
         {"name": "toy", "cmd": ["{python}", "examples/toy_harness/harness.py"]},
@@ -149,7 +150,7 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
     slugs = [_slug(h["name"]) for h in harnesses]
     if len(set(slugs)) != len(slugs):
         raise ConfigError("harness names must differ in more than punctuation and case: " + ", ".join(slugs))
-    runs = config.get("runs", 40) if runs is None else runs
+    forced, runs = runs, config.get("runs", 40) if runs is None else runs
     cwd = os.getcwd()
     os.chdir(config_path.parent / config.get("root", "."))  # commands and setup paths are relative to the root
     try:
@@ -160,7 +161,8 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
             h, name = job
             print(f"running {h['name']} on {name}", file=sys.stderr)
             try:
-                return job, survey(scenarios[name], cmds[h["name"]], runs=runs, p=config.get("p", 0.3), budget=budget)
+                n = forced or h.get("runs", runs)  # a race behind several decisions needs more seeds
+                return job, survey(scenarios[name], cmds[h["name"]], runs=n, p=config.get("p", 0.3), budget=budget)
             except Exception as e:  # one broken cell must not lose the others
                 return job, e
 
@@ -172,7 +174,7 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
     (out_dir / "repros").mkdir(parents=True, exist_ok=True)
     failed = 0
     lines = ["# Conformance matrix", "",
-             f"{runs} seeded runs per cell. ✓ pass, ✗ fail (minimal tape, linked repro; ≈ = the repro fails the "
+             f"{runs} seeded runs per cell unless a row lists more. ✓ pass, ✗ fail (minimal tape, linked repro; ≈ = the repro fails the "
              "same way but the history around it differs, because the harness itself is nondeterministic; ⚠ = the "
              "repro did not fail the same way when replayed), untested = the runs never reached the states the contract is about (for "
              "at-most-once: both a lost ack and a kill after a real effect of that tool). Replay repros from "

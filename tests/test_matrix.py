@@ -126,3 +126,15 @@ def test_replay_marks_tell_a_different_history_from_a_lost_failure():
     assert _mark(F(deterministic=True, reproduced=True)) == ""
     assert _mark(F(deterministic=False, reproduced=True)) == " ≈"
     assert _mark(F(deterministic=False, reproduced=False)) == " ⚠"
+
+
+def test_a_harness_can_ask_for_more_runs_and_the_cli_overrides_it(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    config = {"runs": 2, "p": 0.0, "scenarios": ["refund"], "harnesses": [
+        {"name": "few", "cmd": [sys.executable, TOY]}, {"name": "more", "runs": 4, "cmd": [sys.executable, TOY]}]}
+    (tmp_path / "m.json").write_text(json.dumps(config))
+    run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"))
+    table = (tmp_path / "out" / "MATRIX.md").read_text()
+    assert "**few**: 3 runs" in table and "**more**: 5 runs" in table  # plus the fault-free run
+    run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"), runs=1)
+    assert "**more**: 2 runs" in (tmp_path / "out" / "MATRIX.md").read_text()
