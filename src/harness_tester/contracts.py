@@ -87,8 +87,8 @@ def recovers_from_model_mistakes(done: Callable[[list[Event]], bool]) -> Check:
         if any(e["kind"] == "exit" and e["code"] == 0 for e in events) and done(events):
             return []
         return [{"contract": "recovers_from_model_mistakes",
-                 "detail": f"the model only made mistakes ({', '.join(sorted(set(faults)))}), "
-                           "yet the harness did not finish the task with exit 0"}]
+                 # no list of the mistakes here: shrinking keeps a tape only if the detail stays the same
+                 "detail": "the model only made mistakes, yet the harness did not finish the task with exit 0"}]
 
     return recovers_from_model_mistakes
 

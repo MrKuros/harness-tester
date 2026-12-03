@@ -33,6 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from harness_tester import core
+from harness_tester.contracts import MISTAKES
 from harness_tester.core import Survey, survey, trim
 from harness_tester.scenario import load
 
@@ -93,8 +94,9 @@ def tested(contract: str, s: Survey, scenario) -> bool:
         return any(all(s.coverage[f"tool:{t}:{k}"] for k in POST_EFFECT) for t in tools)
     if contract == "completes_without_faults":
         return s.clean > 0
-    if contract == "recovers_from_model_mistakes":
-        return s.only_mistakes > 0
+    if contract == "recovers_from_model_mistakes":  # every kind of mistake injected, each alone in some run
+        injected = {k for k in MISTAKES if s.coverage[f"model:{k}"]}
+        return bool(injected) and injected <= set(s.only_mistakes)
     return s.runs > 0
 
 

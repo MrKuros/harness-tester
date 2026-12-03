@@ -30,6 +30,8 @@ Milestone M5: model mistakes.
   model again after an empty reply instead of treating it as the answer.
 - Two test harnesses ran a refund for any tool name, so an unknown tool could
   pay twice. They now check the name.
+- The fake Anthropic API rejects an empty message before the last one, as the
+  real API does. A streamed empty Chat reply starts with `content: ""`.
 
 ### Findings
 

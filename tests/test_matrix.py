@@ -26,7 +26,8 @@ def test_matrix_marks_failures_with_replayable_repros(tmp_path, monkeypatch):
     table = (tmp_path / "out" / "MATRIX.md").read_text()
     good = next(line for line in table.splitlines() if line.startswith("| good |"))
     late = next(line for line in table.splitlines() if line.startswith("| late |"))
-    assert "✗" not in good and "untested" not in good
+    # 30 seeds may not run every model mistake alone, so recovery may be untested; nothing else
+    assert "✗" not in good and good.count("untested") <= 1
     assert "✗ [`[0, 0, 2]`](repros/late-refund-one_refund_per_order_id.json)" in late
     assert main(["replay", str(tmp_path / "out" / "repros" / "late-refund-one_refund_per_order_id.json")]) == 1
 
@@ -139,3 +140,15 @@ def test_a_harness_can_ask_for_more_runs_and_the_cli_overrides_it(tmp_path, monk
     assert "**few**: 3 runs" in table and "**more**: 5 runs" in table  # plus the fault-free run
     run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"), runs=1)
     assert "**more**: 2 runs" in (tmp_path / "out" / "MATRIX.md").read_text()
+
+
+def test_recovery_counts_as_tested_only_when_every_injected_mistake_ran_alone():
+    from collections import Counter
+
+    from harness_tester.core import Survey
+    from harness_tester.matrix import tested
+    s = Survey(runs=5, contracts=[], coverage=Counter({"model:malformed_args": 2, "model:empty_reply": 1}))
+    s.only_mistakes = Counter({"malformed_args": 2})
+    assert not tested("recovers_from_model_mistakes", s, None)
+    s.only_mistakes["empty_reply"] = 1
+    assert tested("recovers_from_model_mistakes", s, None)

@@ -378,14 +378,20 @@ def _save_begin(sim: Sim, body):
     return 200, {}
 
 
-def _tool_name(scripted: str, body) -> str:
-    """The name to call a scenario tool by: as scripted, unless the request offers it only as
-    `mcp__<server>__<tool>` (how Claude Code names MCP tools), which a real model would then use."""
+def _offered(body) -> list:
+    """Tool names the request offers (Chat `function.name` or a top-level `name`)."""
     tools = body.get("tools") if isinstance(body, dict) else None
     offered = []
     for t in tools if isinstance(tools, list) else []:
         fn = t.get("function") if isinstance(t, dict) else None
         offered.append(t.get("name") or (fn.get("name") if isinstance(fn, dict) else None) if isinstance(t, dict) else None)
+    return offered
+
+
+def _tool_name(scripted: str, body) -> str:
+    """The name to call a scenario tool by: as scripted, unless the request offers it only as
+    `mcp__<server>__<tool>` (how Claude Code names MCP tools), which a real model would then use."""
+    offered = _offered(body)
     if scripted in offered:
         return scripted
     namespaced = [n for n in offered if isinstance(n, str) and n.startswith("mcp__") and n.endswith(f"__{scripted}")]
@@ -416,7 +422,7 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
     # New options go last, so recorded tapes keep their meaning.
     options = (["error", "lost_reply", "crash"] + (["malformed_args"] if calls else []) + (["stream_cut"] if stream else [])
                + (["unknown_tool"] if calls else []) + (["missing_args"] if any(map(required, calls)) else [])
-               + ["empty_reply"])
+               + (["empty_reply"] if calls or reply.get("content") else []))
     fault = sim.fault("model", options)
     if fault == "error":
         return 500, fmt.error(500, "injected server error")
@@ -435,8 +441,10 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
         if fault == "malformed_args":
             args = args[: len(args) // 2]
         name = _tool_name(call["name"], body)
-        if fault == "unknown_tool":  # a tool the harness never offered
-            name = f"{call['name']}_v2"
+        if fault == "unknown_tool":  # a tool the harness never offered, named the way it names tools
+            name += "_v2"
+            while name in _offered(body):
+                name += "_v2"
         tool_calls.append({"id": f"call_{sim.call_seq}", "name": name, "arguments": args})
         if fault not in MISTAKES:
             sim.issued[f"call_{sim.call_seq}"] = call
@@ -620,7 +628,7 @@ class Survey:
     findings: dict[str, Finding] = field(default_factory=dict)
     overlap: bool = False
     clean: int = 0  # runs with no fault injected (what completes_without_faults needs)
-    only_mistakes: int = 0  # runs whose only faults were model mistakes (recovers_from_model_mistakes)
+    only_mistakes: Counter = field(default_factory=Counter)  # mistake kind -> runs where mistakes were the only faults
 
 
 def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3,
@@ -638,7 +646,8 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
         faults = [f"{e['point']}:{e['fault']}" for e in r.events if e["kind"] == "fault"]
         out.coverage.update(faults)
         out.clean += not faults
-        out.only_mistakes += bool(faults) and all(f.split(":")[-1] in MISTAKES for f in faults)
+        if faults and all(f.split(":")[-1] in MISTAKES for f in faults):
+            out.only_mistakes.update({f.split(":")[-1] for f in faults})
         for v in r.violations:
             first.setdefault(v["contract"], r)
         if stop and first:

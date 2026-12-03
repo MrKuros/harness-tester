@@ -211,3 +211,37 @@ def test_a_harness_that_gives_up_on_a_model_mistake_fails_recovery_only():
               "urllib.request.urlopen(req).read()\nraise SystemExit(2)\n")
     r = run(load("refund"), [sys.executable, "-c", script], Choices(tape=[5]))
     assert {v["contract"] for v in r.violations} == {"recovers_from_model_mistakes"}
+
+
+def test_unknown_tool_name_is_never_one_the_harness_offers():
+    body = {"tools": [{"name": "mcp__pay__refund"}, {"name": "mcp__pay__refund_v2"}]}
+    sim = core.Sim(Choices(tape=[5]), 3)
+    spec = json.loads((Path(core.__file__).parent / "scenarios" / "refund.json").read_text())
+    from harness_tester.wire import anthropic
+    out = core._model(sim, load(spec), anthropic, {"model": "m", "max_tokens": 9, "stream": False, **body,
+                                                     "messages": [{"role": "user", "content": "x"}]})
+    assert out[1]["content"][0]["name"] == "mcp__pay__refund_v2_v2"
+
+
+def test_shrinking_drops_a_mistake_that_does_not_matter():
+    toy = ["env", "TOY_BUGS=trust_empty_reply", sys.executable,
+           str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")]
+    failing = run(load("refund"), toy, Choices(tape=[4, 7]))
+    assert "recovers_from_model_mistakes" in {v["contract"] for v in failing.violations}
+    shrunk = core.shrink(load("refund"), toy, failing, contract="recovers_from_model_mistakes")
+    assert core.trim(shrunk.tape) == [7]
+
+
+def test_anthropic_rejects_an_empty_turn_before_the_last_message():
+    from harness_tester.wire import anthropic
+    with pytest.raises(ValueError, match="non-empty content"):
+        anthropic.parse({"model": "m", "max_tokens": 9, "messages": [
+            {"role": "user", "content": "x"}, {"role": "assistant", "content": []}, {"role": "user", "content": "go"}]})
+    anthropic.parse({"model": "m", "max_tokens": 9, "messages": [  # a final empty assistant turn is allowed
+        {"role": "user", "content": "x"}, {"role": "assistant", "content": []}]})
+
+
+def test_streamed_empty_chat_reply_starts_with_empty_text_like_the_real_api():
+    from harness_tester.wire import openai_chat
+    first = json.loads(openai_chat.render_stream("", [], "m")[0].decode()[6:])
+    assert first["choices"][0]["delta"]["content"] == ""

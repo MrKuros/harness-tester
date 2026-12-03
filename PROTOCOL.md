@@ -260,7 +260,7 @@ You use a tape with `harness-tester run --tape`.
 
 - Each decision is one number. The numbers are in the order the decisions happen.
 - 0 always means "no fault".
-- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call has a required argument), empty reply (always). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply.
+- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call gives a value for a required argument), empty reply (unless the scripted reply is already empty). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply.
 - A tool request makes one decision before the effect: 1 = 503, 2 = kill. If the effect happened, it makes one more decision after it: 1 = lost ack, 2 = kill.
 - A save point makes one decision at `begin` and one at `end`: 1 = kill.
 - Once `max_faults` is used up, no more fault decisions are made.

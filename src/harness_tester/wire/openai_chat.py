@@ -73,7 +73,8 @@ def render_stream(content: str | None, tool_calls: list[dict], model: str, reque
              "choices": [{"index": 0, "delta": delta, "logprobs": None, "finish_reason": finish}], **extra}
         return b"data: " + json.dumps(c).encode() + b"\n\n"
 
-    out = [chunk({"role": "assistant", "content": "" if content else None, "refusal": None})]
+    # like the real API: "" for a text reply (an empty one too), null for a reply with only tool calls
+    out = [chunk({"role": "assistant", "content": None if tool_calls and not content else "", "refusal": None})]
     out += [chunk({"content": part}) for part in _split(content or "")]
     for i, c in enumerate(tool_calls):
         out.append(chunk({"tool_calls": [{"index": i, "id": c["id"], "type": "function",

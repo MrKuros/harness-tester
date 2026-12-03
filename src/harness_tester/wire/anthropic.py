@@ -49,6 +49,9 @@ def parse(body) -> tuple[list[dict], bool]:
         if not isinstance(blocks, list) or not all(isinstance(b, dict) and isinstance(b.get("type"), str)
                                                    for b in blocks):
             raise ValueError(f"{where}: content must be a string or a list of content blocks")
+        if not blocks and not (m["role"] == "assistant" and i == len(body["messages"]) - 1):
+            raise ValueError(f"{where}: all messages must have non-empty content except for the optional "
+                             "final assistant message")
         results = {b.get("tool_use_id") for b in blocks if b["type"] == "tool_result"}
         if not expected <= results:
             raise ValueError(f"{where}: `tool_use` ids were found without `tool_result` blocks immediately "
