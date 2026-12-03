@@ -7,15 +7,18 @@
 // interface with a JSON file in $HT_WORKDIR. Idempotency-Key = tool call id.
 // AGENTS_STREAM=1 runs with { stream: true }. AGENTS_TOOL_ERRORS=default: the tool tries once and
 // throws on a 5xx or transport error, so the SDK's default errorFunction answers the model.
+// AGENTS_SAVE_POINTS=1 makes every session write a save point (PROTOCOL.md "Save points").
 // Exit 0 = done, 2 = gave up.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Agent, AgentsError, run, setTracingDisabled, tool } from "@openai/agents";
 import OpenAI from "openai";
 import { z } from "zod";
+import { savePoint as markedSave } from "../../src/harness_tester/shim/harness_tester_shim.mjs";
 
 const env = process.env;
 const SDK_ERRORS = env.AGENTS_TOOL_ERRORS === "default";
+const savePoint = env.AGENTS_SAVE_POINTS === "1" ? markedSave : (_point, fn) => fn();
 // The default client is `new OpenAI()`, which reads OPENAI_BASE_URL and OPENAI_API_KEY from env.
 setTracingDisabled(true); // otherwise traces are uploaded to api.openai.com
 
@@ -33,9 +36,13 @@ class FileSession {
   async getItems(limit) {
     return structuredClone(limit === undefined ? this.items : limit > 0 ? this.items.slice(-limit) : []);
   }
-  async addItems(items) { this.items.push(...structuredClone(items)); this.save(); }
-  async popItem() { const item = this.items.pop(); this.save(); return item; }
-  async clearSession() { this.items = []; this.save(); }
+  async addItems(items) {
+    await savePoint("session.add_items", () => { this.items.push(...structuredClone(items)); this.save(); });
+  }
+  async popItem() {
+    return savePoint("session.pop_item", () => { const item = this.items.pop(); this.save(); return item; });
+  }
+  async clearSession() { await savePoint("session.clear", () => { this.items = []; this.save(); }); }
   save() {
     writeFileSync(this.path + ".tmp", JSON.stringify(this.items));
     renameSync(this.path + ".tmp", this.path);

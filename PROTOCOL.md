@@ -136,6 +136,13 @@ with save_point("state"):
 graph = builder.compile(checkpointer=wrap_checkpointer(SqliteSaver(conn)))  # LangGraph: put, put_writes, aput, aput_writes
 ```
 
+JavaScript harnesses can use `harness_tester_shim.mjs` from the same directory (no dependencies, Node 18+; copy it or import it by path):
+
+```js
+import { savePoint } from "./harness_tester_shim.mjs";
+await savePoint("session.add_items", () => writeItems(items));
+```
+
 Other languages send the two requests themselves.
 
 ## Faults the tester can inject

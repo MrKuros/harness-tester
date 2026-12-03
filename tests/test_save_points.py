@@ -2,8 +2,14 @@
 of concurrent saves, as tester decisions."""
 
 import importlib.util
+import json
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 from harness_tester import Choices, core, load, run
 from harness_tester.core import signature, survey
@@ -89,3 +95,34 @@ def test_a_cancelled_async_save_still_ends():
 def test_save_url_with_a_trailing_slash():
     r = run(refund, [*FIXTURE, "slash"], Choices(tape=[]))
     assert saves(r) == [("save", "x"), ("saved", "x")], r.events
+
+
+JS_FIXTURE = ["node", str(Path(__file__).parent / "fixtures" / "save_harness.mjs")]
+needs_node = pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+
+
+@needs_node
+def test_js_concurrent_saves_are_ordered():
+    first = run(refund, [*JS_FIXTURE, "concurrent"], Choices(tape=[]))
+    assert saves(first) == [("save", "a"), ("saved", "a"), ("save", "b"), ("saved", "b")]
+    flipped = run(refund, [*JS_FIXTURE, "concurrent"], Choices(tape=[], order=[1]))
+    assert saves(flipped) == [("save", "b"), ("saved", "b"), ("save", "a"), ("saved", "a")]
+    assert flipped.stderr.split() == ["b", "a"]
+
+
+@needs_node
+def test_js_nested_and_failing_saves():
+    nested = run(refund, [*JS_FIXTURE, "nested"], Choices(tape=[]))
+    assert saves(nested) == [("save", "outer"), ("saved", "outer")], nested.stderr
+    failing = run(refund, [*JS_FIXTURE, "throws"], Choices(tape=[]))
+    assert saves(failing) == [("save", "x"), ("saved", "x")] and "boom" in failing.stderr
+
+
+@needs_node
+def test_js_helper_is_a_no_op_outside_the_tester(tmp_path):
+    out = subprocess.run(["node", "--input-type=module", "-e",
+                          f"import {{ savePoint }} from {json.dumps(str(Path(core.SHIM_DIR) / 'harness_tester_shim.mjs'))};"
+                          "console.log(await savePoint('x', () => 7));"],
+                         env={k: v for k, v in os.environ.items() if k != "HT_SAVE_URL"},
+                         capture_output=True, text=True, timeout=30)
+    assert out.stdout.strip() == "7", out.stderr

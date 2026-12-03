@@ -8,6 +8,7 @@ everything here is a no-op, so the harness runs unchanged in production.
         session.add_items(items)
 
     graph = builder.compile(checkpointer=wrap_checkpointer(SqliteSaver(conn)))  # LangGraph
+    wrap_methods(session, {"add_items": "session.add_items"})                    # anything else
 
 The tester may kill the process at `begin` (the save never happens) or at `end` (it happened,
 nothing after it did), and orders concurrent saves, so a race between two saves becomes a
@@ -104,9 +105,15 @@ def _wrap(obj, name: str, point: str) -> None:
     setattr(obj, name, wrapper)
 
 
+def wrap_methods(obj, points: dict):
+    """Put a save point around each named method of `obj` (sync or async), in place:
+    `wrap_methods(session, {"add_items": "session.add_items"})`. Returns `obj`."""
+    for name, point in points.items():
+        _wrap(obj, name, point)
+    return obj
+
+
 def wrap_checkpointer(saver):
     """A LangGraph checkpointer with a save point around every write (sync and async)."""
-    for name, point in [("put", "checkpoint.put"), ("put_writes", "checkpoint.put_writes"),
-                        ("aput", "checkpoint.put"), ("aput_writes", "checkpoint.put_writes")]:
-        _wrap(saver, name, point)
-    return saver
+    return wrap_methods(saver, {"put": "checkpoint.put", "put_writes": "checkpoint.put_writes",
+                                "aput": "checkpoint.put", "aput_writes": "checkpoint.put_writes"})

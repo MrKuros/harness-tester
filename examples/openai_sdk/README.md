@@ -45,6 +45,13 @@ the refund succeeds. The session saves a turn's items only after its tools have 
 restarted process does not know about the call. The model asks again with a new call id, so the
 idempotency key differs, and the refund happens twice.
 
+`AGENTS_SAVE_POINTS=1` makes `add_items`, `pop_item` and `clear_session` of the `SQLiteSession`
+[save points](../../PROTOCOL.md#save-points) (`harness_tester_shim.wrap_methods`). They show the
+write order: the input before the first model call, then each turn (the call and its result
+together) after its tools ran. A crash just before the turn's write refunds twice
+(`[0, 0, 0, 0, 0, 1]`), just after it the restart resumes without repeating it
+(`[0, 0, 0, 0, 0, 0, 1]`).
+
 `AGENTS_TOOL_ERRORS=default` is the setup of upstream issue
 [#5573](https://github.com/openai/openai-agents-python/issues/5573): the tool tries once and raises on
 a 5xx or transport error, and the SDK's default `failure_error_function` turns the exception into the

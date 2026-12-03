@@ -6,6 +6,7 @@ AGENTS_STREAM=1 uses Runner.run_streamed. Exit 0 = done, 2 = gave up.
 AGENTS_TOOL_ERRORS=default: the tool tries once and raises on a 5xx or transport error, so the SDK's
 default failure_error_function turns the exception into the tool result (upstream issue #5573).
 AGENTS_KEY=0 sends no Idempotency-Key.
+AGENTS_SAVE_POINTS=1 makes every session write a save point (PROTOCOL.md "Save points").
 """
 import asyncio
 import json
@@ -54,6 +55,10 @@ def refund(ctx: ToolContext, order_id: str, amount: float) -> str:
 
 async def main():
     session = SQLiteSession("refund", os.path.join(os.environ["HT_WORKDIR"], "session.db"))
+    if os.environ.get("AGENTS_SAVE_POINTS") == "1":
+        from harness_tester_shim import wrap_methods  # on PYTHONPATH under the tester
+        wrap_methods(session, {"add_items": "session.add_items", "pop_item": "session.pop_item",
+                               "clear_session": "session.clear"})
     task = [] if await session.get_items() else os.environ["HT_TASK"]  # resume: history is in the session
     agent = Agent(name="refunds", instructions="Issue refunds.", tools=[refund], model="sim")
     try:

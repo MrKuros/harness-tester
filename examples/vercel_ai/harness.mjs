@@ -3,6 +3,7 @@
 //   VERCEL_API=responses (default) | chat   provider model: openai.responses("sim") or openai.chat("sim")
 //   VERCEL_STREAM=1                         agent.stream() (streamText) instead of agent.generate() (generateText)
 //   VERCEL_PERSIST=1                        save the messages after every step and resume from them
+//   VERCEL_SAVE_POINTS=1                    with VERCEL_PERSIST: each save is a save point (PROTOCOL.md)
 // The loop is the SDK's: a ToolLoopAgent (generateText/streamText with stopWhen) runs model call ->
 // tool execute -> model call. Model calls keep the SDK default maxRetries=2.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -10,10 +11,12 @@ import { join } from "node:path";
 import { createOpenAI } from "@ai-sdk/openai";
 import { AISDKError, isStepCount, tool, ToolLoopAgent } from "ai";
 import { z } from "zod";
+import { savePoint as markedSave } from "../../src/harness_tester/shim/harness_tester_shim.mjs";
 
 const env = process.env;
 const STATE = join(env.HT_WORKDIR, "messages.json");
 const PERSIST = env.VERCEL_PERSIST === "1";
+const savePoint = env.VERCEL_SAVE_POINTS === "1" ? markedSave : (_point, fn) => fn();
 const openai = createOpenAI({ baseURL: env.OPENAI_BASE_URL, apiKey: env.OPENAI_API_KEY });
 
 function giveUp(reason) {
@@ -66,7 +69,10 @@ if (last.role === "assistant" && !last.content.some?.((p) => p.type === "tool-ca
 }
 // Each step's response.messages is its assistant message plus, if tools ran, one tool message.
 // They are only available once the step's tools have finished.
-const onStepEnd = PERSIST ? (step) => { messages.push(...step.response.messages); save(messages); } : undefined;
+const onStepEnd = PERSIST ? async (step) => {
+  messages.push(...step.response.messages);
+  await savePoint("messages", () => save(messages));
+} : undefined;
 
 try {
   let text, finishReason;

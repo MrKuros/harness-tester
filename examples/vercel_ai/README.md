@@ -19,6 +19,8 @@ Env vars:
 - `VERCEL_STREAM=1`: `agent.stream()` instead of `agent.generate()`. The harness reads `fullStream` and
   treats an `error` part as fatal.
 - `VERCEL_PERSIST=1`: save messages after every step and resume from them (see below).
+- `VERCEL_SAVE_POINTS=1` (with `VERCEL_PERSIST=1`): each save is a
+  [save point](../../PROTOCOL.md#save-points), through `src/harness_tester/shim/harness_tester_shim.mjs`.
 
 The harness keeps the SDK defaults: model calls get `maxRetries: 2`, and `execute` errors become a
 `tool-error` result that is sent back to the model. `execute` tries the POST twice with
@@ -63,3 +65,7 @@ call with a new key. Making it safe needs a write-ahead record of the call, for 
 `onToolExecutionStart`, plus a way to resume a pending call with its original `toolCallId`. The SDK
 offers neither out of the box. `WorkflowAgent` (`@ai-sdk/workflow`) is the durable option, but it
 needs the Workflow runtime and is not tested here.
+
+With save points the same holds at save granularity: a crash just before `onStepEnd`'s write
+refunds twice (`[0, 0, 0, 1]`), just after it the restart resumes from the saved tool result
+(`[0, 0, 0, 0, 1]`).

@@ -61,22 +61,34 @@ def test_framework_finding(name, harness, env, scenario, tape, expected, monkeyp
     assert contracts == ({expected} if expected else set()), (r.violations, r.stderr[-1500:])
 
 
-# Save points (PROTOCOL.md "Save points"): every checkpointer write is a crash point, and the order
-# of LangGraph's background writes against the next step is a decision. Recorded with the wide window.
+# Save points (PROTOCOL.md "Save points"): the harness's own writes are crash points, and the order of
+# background writes against the next step is a decision. Recorded with the wide window.
+LG_KEY_SAVES = {**LANGGRAPH, "cmd": ["env", "LG_SAVE_POINTS=1", "LG_KEY=1", *LANGGRAPH["cmd"]]}
 SAVE_CASES = [
     # durability="async" (the default): the tools node ran before the checkpoint holding its
     # AIMessage was written; the crash loses the call id, so the call-id key cannot dedup.
-    ("langgraph key, async: tool ran before its call was saved", ["LG_DURABILITY=async"], [0, 0, 0, 0, 0, 1], [1, 1, 2], TWICE),
+    ("langgraph key, async: tool ran before its call was saved", LG_KEY_SAVES, ["LG_DURABILITY=async"],
+     [0, 0, 0, 0, 0, 1], [1, 1, 2], TWICE),
     # durability="sync": the same crash before the next checkpoint resumes with the saved call id.
-    ("langgraph key, sync: crash before the next checkpoint", ["LG_DURABILITY=sync"], [0] * 13 + [1], [], None),
+    ("langgraph key, sync: crash before the next checkpoint", LG_KEY_SAVES, ["LG_DURABILITY=sync"], [0] * 13 + [1], [], None),
+    # The turn (call + result) is written only after the tool ran: a crash just before that write
+    # duplicates, just after it does not.
+    ("agents py, crash before the turn is saved", AGENTS_PY, ["AGENTS_SAVE_POINTS=1"], [0, 0, 0, 0, 0, 1], [], TWICE),
+    ("agents py, crash after the turn is saved", AGENTS_PY, ["AGENTS_SAVE_POINTS=1"], [0, 0, 0, 0, 0, 0, 1], [], None),
+    # The JS runner writes the session once, when run() completes: a crash before that redoes the run.
+    ("agents js, crash before the only save", AGENTS_JS, ["AGENTS_SAVE_POINTS=1"], [0, 0, 0, 0, 1], [], TWICE),
+    ("agents js, crash after the only save", AGENTS_JS, ["AGENTS_SAVE_POINTS=1"], [0, 0, 0, 0, 0, 1], [], None),
+    ("vercel, crash before onStepEnd's save", VERCEL, ["VERCEL_PERSIST=1", "VERCEL_SAVE_POINTS=1"], [0, 0, 0, 1], [], TWICE),
+    ("vercel, crash after onStepEnd's save", VERCEL, ["VERCEL_PERSIST=1", "VERCEL_SAVE_POINTS=1"], [0, 0, 0, 0, 1], [], None),
 ]
 
 
-@pytest.mark.parametrize("name, env, tape, order, expected", SAVE_CASES, ids=[c[0] for c in SAVE_CASES])
-def test_langgraph_save_points(name, env, tape, order, expected, monkeypatch):
+@pytest.mark.parametrize("name, harness, env, tape, order, expected", SAVE_CASES, ids=[c[0] for c in SAVE_CASES])
+def test_save_points(name, harness, env, tape, order, expected, monkeypatch):
+    if harness.get("npm") and not shutil.which("node"):
+        pytest.skip("node not installed")
     monkeypatch.chdir(ROOT)
-    cmd = ["env", "LG_SAVE_POINTS=1", "LG_KEY=1", *env, *_setup(LANGGRAPH)]
-    r = run(load("refund"), cmd, Choices(tape=tape, order=order), parallel=True)
+    r = run(load("refund"), ["env", *env, *_setup(harness)], Choices(tape=tape, order=order), parallel=bool(order))
     assert any(e["kind"] == "save" for e in r.events), r.stderr[-1500:]
     contracts = {v["contract"] for v in r.violations}
     assert contracts == ({expected} if expected else set()), (r.violations, r.stderr[-1500:])

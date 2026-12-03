@@ -34,6 +34,7 @@ What it has found in real frameworks (full table: [conformance/results/MATRIX.md
 - **LangGraph `RetryPolicy()` on a `ToolNode`** repeats a refund whose ack was lost ([langgraph#9622](https://github.com/langchain-ai/langgraph/issues/9622)). It also repeats a refund that already *succeeded* when a sibling call in the same node fails with a `503` before any effect: the retry unit is the whole node.
 - **OpenAI Agents SDK default tool errors** ([openai-agents#5573](https://github.com/openai/openai-agents-python/issues/5573) class): the error is handed to the model, the model calls again with a new id, and the refund happens twice. It needs no kill, only a lost ack.
 - **LangGraph `tools_condition`** ends the graph silently when the model's tool arguments are malformed (they land in `invalid_tool_calls`). A harness that trusts `invoke()` returning reports success for work it never did.
+- **The OpenAI Agents SDK for JavaScript writes its session once, when `run()` completes** (the Python SDK writes each turn). A crash anywhere in a multi-turn run starts it over from the task. Seen through save points.
 - Harnesses that catch only their SDK's error classes crash on a cut stream: the OpenAI Node SDK, both Anthropic SDKs and `@openai/agents` raise other error types for it.
 
 What passed every fault: LangGraph with a call-id key and `durability="sync"` (also under save points), and the Claude Agent SDK with a key that names the effect rather than the call (`refund:<order>:<amount>`). A key like that is not tied to one call id, so it should help the other frameworks too; the matrix has only tested it with the Claude Agent SDK so far.
@@ -54,7 +55,7 @@ uv run harness-tester run --tape 0,0,2 -- env TOY_BUGS=save_late python examples
 
 Exit code 1 means a contract was violated.
 
-A harness's own saves are invisible to the tester until it marks them. A save point is two HTTP requests around the save ([PROTOCOL.md](PROTOCOL.md#save-points)); Python harnesses can use the bundled stdlib helper, which the tester puts on `PYTHONPATH`:
+A harness's own saves are invisible to the tester until it marks them. A save point is two HTTP requests around the save ([PROTOCOL.md](PROTOCOL.md#save-points)). Python harnesses can use the bundled stdlib helper, which the tester puts on `PYTHONPATH`, and JavaScript harnesses the dependency-free `src/harness_tester/shim/harness_tester_shim.mjs`:
 
 ```python
 from harness_tester_shim import save_point, wrap_checkpointer
@@ -92,7 +93,7 @@ Scenarios are JSON files (task, tools, scripted model, limits), so you can write
 
 ## Status
 
-Early: M0 to M3 are done (black box, wire formats and MCP, real frameworks and the conformance matrix, save points). See [DESIGN.md](DESIGN.md) for the architecture and roadmap.
+Early: M0 to M4 are done (black box, wire formats and MCP, real frameworks and the conformance matrix, save points, save points in the framework examples). See [DESIGN.md](DESIGN.md) for the architecture and roadmap.
 
 Tests: `uv run pytest`. They include a "bug zoo": a toy harness with switchable, known harness bugs, each of which the tool must find and shrink.
 
