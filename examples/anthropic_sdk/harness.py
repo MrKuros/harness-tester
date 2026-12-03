@@ -98,6 +98,8 @@ def main():
                 give_up(f"model: {e!r}")
             except httpx2.TransportError as e:  # stream broke mid-body: raw httpx2 error, not an APIError
                 give_up(f"model stream: {e!r}")
+            if not r.content:
+                continue  # an empty reply is not an answer: ask again
             messages.append({"role": "assistant", "content": [b.to_dict() for b in r.content]})
             save(messages)  # write-ahead: persist the call before running it
     give_up("too many iterations")

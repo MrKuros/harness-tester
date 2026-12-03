@@ -37,7 +37,8 @@ def test_untested_when_no_post_effect_fault_was_reached(tmp_path, monkeypatch):
     (tmp_path / "m.json").write_text(json.dumps(config))
     assert run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out")) == 0
     row = next(line for line in (tmp_path / "out" / "MATRIX.md").read_text().splitlines() if line.startswith("| good"))
-    assert row.count("untested") == 1 and "✓" in row  # only the at-most-once column needs post-effect faults
+    # with p=0 nothing goes wrong: at-most-once and recovery from model mistakes are untested
+    assert row.count("untested") == 2 and "✓" in row
 
 
 def test_run_with_a_hand_written_tape(capsys):

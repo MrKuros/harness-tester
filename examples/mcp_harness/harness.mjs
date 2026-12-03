@@ -50,6 +50,7 @@ async function runTool(call, unknown) {
   } catch {
     return 'error: arguments are not valid JSON';
   }
+  if (!tools.some(t => t.function.name === call.function.name)) return `error: unknown tool ${call.function.name}`;
   const params = { name: call.function.name, arguments: args };
   if (!BUGS.has('no_idempotency')) params._meta = { idempotency_key: call.id };
   for (let i = 0; i < 2; i++) {
@@ -97,7 +98,9 @@ for (let step = 0; step < 10; step++) {
   } else {
     const [status, text] = await postModel({ model: 'sim', messages, tools });
     if (status !== 200) giveUp(`model returned ${status}`);
-    messages.push(JSON.parse(text).choices[0].message);
+    const reply = JSON.parse(text).choices[0].message;
+    if (!reply.content && !reply.tool_calls?.length) continue;  // an empty reply is not an answer: ask again
+    messages.push(reply);
     save(messages);  // write-ahead: persist the call before running it
   }
 }

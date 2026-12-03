@@ -8,6 +8,8 @@
 // AGENTS_STREAM=1 runs with { stream: true }. AGENTS_TOOL_ERRORS=default: the tool tries once and
 // throws on a 5xx or transport error, so the SDK's default errorFunction answers the model.
 // AGENTS_SAVE_POINTS=1 makes every session write a save point (PROTOCOL.md "Save points").
+// AGENTS_TOOL_NOT_FOUND=return_error_to_model: an unknown tool name goes back to the model instead of
+// ending the run (the `toolNotFoundBehavior` run option; the default is "raise_error").
 // Exit 0 = done, 2 = gave up.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +20,7 @@ import { savePoint as markedSave } from "../../src/harness_tester/shim/harness_t
 
 const env = process.env;
 const SDK_ERRORS = env.AGENTS_TOOL_ERRORS === "default";
+const toolNotFoundBehavior = env.AGENTS_TOOL_NOT_FOUND ?? "raise_error";
 const savePoint = env.AGENTS_SAVE_POINTS === "1" ? markedSave : (_point, fn) => fn();
 // The default client is `new OpenAI()`, which reads OPENAI_BASE_URL and OPENAI_API_KEY from env.
 setTracingDisabled(true); // otherwise traces are uploaded to api.openai.com
@@ -78,11 +81,11 @@ const agent = new Agent({ name: "refunds", instructions: "Issue refunds.", tools
 let result;
 try {
   if (env.AGENTS_STREAM === "1") {
-    result = await run(agent, input, { session, maxTurns: 10, stream: true });
+    result = await run(agent, input, { session, maxTurns: 10, stream: true, toolNotFoundBehavior });
     for await (const _ of result) { /* drain */ }
     await result.completed;
   } else {
-    result = await run(agent, input, { session, maxTurns: 10 });
+    result = await run(agent, input, { session, maxTurns: 10, toolNotFoundBehavior });
   }
 } catch (e) {
   // A stream cut mid-body is not wrapped by either SDK: the Agents SDK iterates the raw `openai`

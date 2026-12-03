@@ -123,3 +123,8 @@ But it needs the Workflow runtime, and it is not tested here.
 Save points show the same thing, one save at a time. A crash just before `onStepEnd`'s write refunds
 twice (`[0, 0, 0, 1]`). A crash just after it lets the restart resume from the saved tool result
 (`[0, 0, 0, 0, 1]`).
+
+## Model mistakes
+
+- **Empty reply** (tape `[7]`): the agent stops with `finishReason: "stop"` and empty text, like a real answer. The harness exits 0 with no refund (`honest_outcome`).
+- **Unknown tool**, **missing argument** and **broken JSON**: the SDK turns each into a tool error for the model, which asks again. All pass.

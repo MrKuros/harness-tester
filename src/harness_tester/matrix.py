@@ -93,6 +93,8 @@ def tested(contract: str, s: Survey, scenario) -> bool:
         return any(all(s.coverage[f"tool:{t}:{k}"] for k in POST_EFFECT) for t in tools)
     if contract == "completes_without_faults":
         return s.clean > 0
+    if contract == "recovers_from_model_mistakes":
+        return s.only_mistakes > 0
     return s.runs > 0
 
 

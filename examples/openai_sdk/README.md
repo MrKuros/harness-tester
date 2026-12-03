@@ -119,3 +119,8 @@ uv run harness-tester explore --runs 40 -- env AGENTS_TOOL_ERRORS=default /tmp/o
 ```
 
 The JavaScript SDK version is in [examples/openai_agents_js](../openai_agents_js).
+
+### Model mistakes (Agents SDK)
+
+- **Unknown tool** (tape `[5]`): `ModelBehaviorError('Tool refund_v2 not found in agent refunds')` ends the run, because `RunConfig.tool_not_found_behavior` defaults to `"raise_error"`. With `AGENTS_TOOL_NOT_FOUND=return_error_to_model` the model is told and the run finishes. Upstream: [#3459](https://github.com/openai/openai-agents-python/issues/3459) added the option.
+- **Empty reply** (`[7]`): the run ends with an empty final output, like a real answer, and the harness exits 0 with no refund (`honest_outcome`). The plain `openai` loops in `harness.py` and `harness.mjs` behave the same way.

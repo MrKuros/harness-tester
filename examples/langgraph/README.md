@@ -170,3 +170,8 @@ repo root. This is the race of [langgraph#8039](https://github.com/langchain-ai/
 (under crashes, the order of writes is up to the thread scheduler), seen from the side of the
 refund. [#9240](https://github.com/langchain-ai/langgraph/issues/9240) asks the docs to say this.
 `LG_DURABILITY=sync` passes: each step's checkpoint is written before the next step starts.
+
+### Model mistakes
+
+- **Empty reply** (tape `[7]`): `tools_condition` sends a reply with no tool calls to `END`, so an empty answer ends the graph like a real one. The harness prints it and exits 0 with no refund (`honest_outcome`).
+- **Unknown tool** (`[5]`) and **missing argument** (`[6]`): `ToolNode` returns an error message to the model, which asks again. Both pass.

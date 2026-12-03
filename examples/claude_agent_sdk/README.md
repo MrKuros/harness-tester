@@ -174,3 +174,7 @@ setting fixes a key taken from the tool_use id. A real model might pay attention
 unknown" note when it resumes. But it still could not check what happened without a tool to look the
 refund up. So the reliable fix is a key that names the business operation, here the refund of a
 given amount for a given order.
+
+## Model mistakes
+
+The Claude Code CLI handles all four: after an empty reply (tape `[8]`, the replies are streamed) it asks the model again, and an unknown tool, a missing argument or broken JSON goes back to the model as an error. All pass.

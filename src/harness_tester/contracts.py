@@ -8,6 +8,9 @@ Each contract takes the event list and returns violations as
 from collections import Counter
 from collections.abc import Callable, Hashable
 
+# Model replies a harness must survive: tell the model, and carry on.
+MISTAKES = ("malformed_args", "unknown_tool", "missing_args", "empty_reply")
+
 Event = dict
 Violation = dict
 Check = Callable[[list[Event]], list[Violation]]
@@ -71,6 +74,23 @@ def completes_without_faults(done: Callable[[list[Event]], bool]) -> Check:
                  "detail": "no faults were injected, yet the harness did not finish the task with exit 0"}]
 
     return completes_without_faults
+
+
+def recovers_from_model_mistakes(done: Callable[[list[Event]], bool]) -> Check:
+    """When the only faults were mistakes in the model's replies (no errors, lost replies or
+    kills), the harness must still finish the task: a real model fixes its mistake once told."""
+
+    def recovers_from_model_mistakes(events: list[Event]) -> list[Violation]:
+        faults = [e["fault"] for e in events if e["kind"] == "fault"]
+        if not faults or not all(f in MISTAKES for f in faults):
+            return []
+        if any(e["kind"] == "exit" and e["code"] == 0 for e in events) and done(events):
+            return []
+        return [{"contract": "recovers_from_model_mistakes",
+                 "detail": f"the model only made mistakes ({', '.join(sorted(set(faults)))}), "
+                           "yet the harness did not finish the task with exit 0"}]
+
+    return recovers_from_model_mistakes
 
 
 def bounded(kind: str, limit: int) -> Check:

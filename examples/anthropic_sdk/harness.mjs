@@ -82,6 +82,7 @@ for (let i = 0; i < 10; i++) {
       if (!(e instanceof Anthropic.AnthropicError)) throw e;
       giveUp(`model: ${e}`);
     }
+    if (!r.content.length) continue; // an empty reply is not an answer: ask again
     messages.push({ role: "assistant", content: r.content });
     save(messages); // write-ahead: persist the call before running it
   }

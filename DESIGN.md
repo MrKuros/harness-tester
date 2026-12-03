@@ -1,6 +1,6 @@
 # Harness tester: design
 
-Status: 2026-12-03. Milestones M0 to M4 are done. The rules a harness must follow to be tested (the "wire contract") are in `PROTOCOL.md`.
+Status: 2026-12-03. Milestones M0 to M5 are done. The rules a harness must follow to be tested (the "wire contract") are in `PROTOCOL.md`.
 
 ## In short
 
@@ -8,12 +8,13 @@ Status: 2026-12-03. Milestones M0 to M4 are done. The rules a harness must follo
 - **How.** The tester runs the harness as a separate program. It pretends to be the AI model and the outside services the tools talk to. It makes things go wrong on purpose: errors, lost replies, and killing the program and starting it again. Then it checks what really happened in the fake outside world.
 - **When a check fails**, the tester cuts the run down to the smallest set of choices that still breaks it. It saves that as a file you can replay exactly.
 - **Any language.** The harness only needs to talk HTTP, so it can be written in any language.
-- **Done (M0 to M4):**
+- **Done (M0 to M5):**
   - M0: the core engine, with a toy harness in Python and Node.
   - M1: more model APIs (OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, streaming) and a fake tool server.
   - M2: real frameworks (LangGraph, OpenAI Agents SDK, Vercel AI SDK, Claude Agent SDK) and a results table across them.
   - M3: "save points", so the tester can also kill the harness right before or after the harness saves its progress.
   - M4: save points in more of the framework examples.
+  - M5: model mistakes (a tool that doesn't exist, a missing argument, an empty reply) and a check that the harness recovers from them.
 - **Not built, kept as options:**
   - An in-process "deep mode" with a fake clock. It was the original plan for M3 and was replaced by save points (see "The older plan").
   - Hosted runs and dashboards, as a possible paid service.
@@ -288,6 +289,7 @@ Requirement (2026-12-02): the tool must work with a harness written in **any lan
 | M2 ✓ | Real harnesses through the black box: LangGraph, OpenAI Agents SDK (Python and JS), Vercel AI SDK, Claude Agent SDK. `harness-tester matrix` (all contracts per harness and scenario; `untested` when the risky states were never reached; cached Python environments), `run --tape`, a separate decision list for the order of requests | Found LangGraph #9622 and the OpenAI Agents #5573 kind of bug again. Found bugs nobody had documented: LangGraph's retry of a whole step repeats a sibling call that already worked; the persistence patterns of the Agents SDK, the Vercel AI SDK and the Claude Agent SDK all lose a tool call that was killed after its effect. Matrix in `conformance/results/MATRIX.md` |
 | M3 ✓ | Save points: a harness wraps each of its own saves in two requests. The tester can then kill it before or after any save, and orders saves that happen at the same time like any other requests. A Python helper that needs only the standard library (`save_point`, and `wrap_checkpointer` for LangGraph). This replaced the in-process `SimLoop` plan (see "Why M3 changed") | Finds the LangGraph #8039/#9240 kind of bug again. With the default `durability="async"`, the tools step can run its effect before the checkpoint that holds the call is written. A crash there loses the call id, so a key based on the call id cannot stop the repeat. `durability="sync"` passes. The toy bug zoo gains `save_async`. Black-box runs never caught it in 60 seeds; save points catch it and replay it |
 | M4 ✓ | Save points in the other frameworks' persistence (OpenAI Agents sessions in Python and JS, Vercel `onStepEnd`) and a JavaScript helper with no dependencies. The Claude Agent SDK session store was tried and left out: its command-line program groups transcript entries into saves on its own timing, so even the number of saves changes from run to run | The JS Agents SDK writes the session only once, when a plain `run()` finishes. (Python writes each turn. Approvals and staged input write in the middle of a run.) Every save-point repro replays identically |
+| M5 ✓ | Model mistakes: `unknown_tool`, `missing_args` and `empty_reply` faults, and the `recovers_from_model_mistakes` check (HC-01, HC-02, HC-10 in the catalog) | An empty reply ends the run as if it were the answer in LangGraph, the OpenAI Agents SDK and the Vercel AI SDK. The OpenAI Agents SDK aborts on an unknown tool by default |
 | Later | Hosted exploration and dashboards, as a possible paid service | User decision |
 
 The bar for M1 and M2: find known, documented bugs automatically, then find at least one bug nobody had documented. Matching every feature of other tools is not the bar.

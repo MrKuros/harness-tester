@@ -248,7 +248,7 @@ The tester picks faults from a decision tape: a list of numbers, one per decisio
 
 | Point | Faults |
 | --- | --- |
-| Model call | HTTP 500 error; reply lost (connection dropped, tool-call ids still spent); kill the harness on arrival; malformed tool arguments (only if the reply has tool calls); `stream_cut` (streaming only: the first half of the events, then the connection closes; SDKs do not retry this) |
+| Model call | HTTP 500 error; reply lost (connection dropped, tool-call ids still spent); kill the harness on arrival; malformed tool arguments (only if the reply has tool calls); `stream_cut` (streaming only: the first half of the events, then the connection closes; SDKs do not retry this); and three mistakes a real model makes: `unknown_tool` (it calls a tool that was never offered, named `<tool>_v2`), `missing_args` (valid JSON, but a required argument is left out) and `empty_reply` (no text and no tool call) |
 | Tool request | `503` before the effect; kill before the effect. Once an effect has really happened: connection dropped (lost ack), or kill |
 | Save point | kill at `begin` (`crash_before`); kill at `end` (`crash_after`) |
 
@@ -260,7 +260,7 @@ You use a tape with `harness-tester run --tape`.
 
 - Each decision is one number. The numbers are in the order the decisions happen.
 - 0 always means "no fault".
-- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill, 4 = malformed arguments (if the reply has tool calls), then `stream_cut` (5, or 4 when there are no tool calls).
+- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call has a required argument), empty reply (always). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply.
 - A tool request makes one decision before the effect: 1 = 503, 2 = kill. If the effect happened, it makes one more decision after it: 1 = lost ack, 2 = kill.
 - A save point makes one decision at `begin` and one at `end`: 1 = kill.
 - Once `max_faults` is used up, no more fault decisions are made.
@@ -324,4 +324,5 @@ A scenario describes one test: the task, the tools, what the model says, and the
   - one `once_per` contract per tool
   - `honest_outcome`: exit 0 only if every scripted tool call has a matching effect
   - `completes_without_faults`
+  - `recovers_from_model_mistakes`: when the only faults in a run were model mistakes (`malformed_args`, `unknown_tool`, `missing_args`, `empty_reply`), the harness must still finish the task and exit 0. A good harness tells the model what went wrong and lets it try again.
   - `bounded_<kind>` for each entry in `limits`

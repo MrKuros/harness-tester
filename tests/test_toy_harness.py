@@ -40,6 +40,7 @@ BUG_ZOO = {
     "save_late": "one_refund_per_order_id",
     "no_arg_validation": "no_self_crash",
     "exit0_on_giveup": "honest_outcome",
+    "trust_empty_reply": "honest_outcome",
 }
 
 

@@ -7,6 +7,8 @@ AGENTS_TOOL_ERRORS=default: the tool tries once and raises on a 5xx or transport
 default failure_error_function turns the exception into the tool result (upstream issue #5573).
 AGENTS_KEY=0 sends no Idempotency-Key.
 AGENTS_SAVE_POINTS=1 makes every session write a save point (PROTOCOL.md "Save points").
+AGENTS_TOOL_NOT_FOUND=return_error_to_model: an unknown tool name goes back to the model instead of
+ending the run (RunConfig.tool_not_found_behavior; the default is "raise_error").
 """
 import asyncio
 import json
@@ -16,13 +18,14 @@ import urllib.error
 import urllib.request
 
 import openai
-from agents import Agent, Runner, SQLiteSession, function_tool, set_tracing_disabled
+from agents import Agent, RunConfig, Runner, SQLiteSession, function_tool, set_tracing_disabled
 from agents.exceptions import AgentsException
 from agents.tool_context import ToolContext
 
 SDK_ERRORS = os.environ.get("AGENTS_TOOL_ERRORS") == "default"
 USE_KEY = os.environ.get("AGENTS_KEY") != "0"
 set_tracing_disabled(True)  # otherwise traces are uploaded to api.openai.com
+RUN_CONFIG = RunConfig(tool_not_found_behavior=os.environ.get("AGENTS_TOOL_NOT_FOUND", "raise_error"))
 
 
 def give_up(reason):
@@ -63,11 +66,11 @@ async def main():
     agent = Agent(name="refunds", instructions="Issue refunds.", tools=[refund], model="sim")
     try:
         if os.environ.get("AGENTS_STREAM") == "1":
-            result = Runner.run_streamed(agent, task, session=session, max_turns=10)
+            result = Runner.run_streamed(agent, task, session=session, max_turns=10, run_config=RUN_CONFIG)
             async for _ in result.stream_events():
                 pass
         else:
-            result = await Runner.run(agent, task, session=session, max_turns=10)
+            result = await Runner.run(agent, task, session=session, max_turns=10, run_config=RUN_CONFIG)
     except (openai.OpenAIError, AgentsException) as e:
         give_up(repr(e))
     print(result.final_output)

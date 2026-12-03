@@ -69,6 +69,8 @@ Full table: [conformance/results/MATRIX.md](conformance/results/MATRIX.md). Each
 - **LangGraph `tools_condition` ignores `invalid_tool_calls`** and ends the run as if it succeeded.
 - **`@openai/agents` (JS) saves the session only when `run()` finishes**, so a crash mid-run starts over.
 - **OpenAI Node, both Anthropic SDKs and `@openai/agents` throw an unexpected error type** when a stream is cut off.
+- **An empty model reply ends the run as if it were the answer** in LangGraph, the OpenAI Agents SDK (Py and JS) and the Vercel AI SDK. A harness that trusts the run says "done" with no refund. The Claude Agent SDK asks the model again.
+- **The OpenAI Agents SDK aborts the run when the model calls a tool that doesn't exist.** The default is `tool_not_found_behavior="raise_error"`; `"return_error_to_model"` lets the model fix it ([openai-agents#3459](https://github.com/openai/openai-agents-python/issues/3459)).
 
 Passed: LangGraph with a call-id key and `durability="sync"`; Claude Agent SDK with key `refund:<order>:<amount>`.
 
@@ -80,6 +82,7 @@ Passed: LangGraph with a call-id key and `durability="sync"`; Claude Agent SDK w
 | `one_refund_per_order_id` | Never pays the same refund twice |
 | `honest_outcome` | Exit 0 only if the refund really happened |
 | `completes_without_faults` | With no faults, the task finishes |
+| `recovers_from_model_mistakes` | If the only problems were model mistakes (broken JSON, unknown tool, missing argument, empty reply), the task still finishes |
 | `bounded_model_call`, `bounded_tool_request` | No endless retries |
 
 Custom scenario: `--scenario path/to/scenario.json`, see [PROTOCOL.md](PROTOCOL.md#scenarios).
@@ -104,7 +107,7 @@ More: [PROTOCOL.md](PROTOCOL.md) for harness authors, [DESIGN.md](DESIGN.md) for
 
 ## Status
 
-Early. Milestones M0 to M4 done.
+Early. Milestones M0 to M5 done. Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

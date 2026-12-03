@@ -92,3 +92,36 @@ def test_save_points(name, harness, env, tape, order, expected, monkeypatch):
     assert any(e["kind"] == "save" for e in r.events), r.stderr[-1500:]
     contracts = {v["contract"] for v in r.violations}
     assert contracts == ({expected} if expected else set()), (r.violations, r.stderr[-1500:])
+
+
+# Model mistakes (PROTOCOL.md "Faults"): for a refund reply that is not streamed, 5 = unknown tool,
+# 6 = missing argument, 7 = empty reply. The Claude Agent SDK streams, so its numbers are one higher.
+LIED = {"honest_outcome", "recovers_from_model_mistakes"}  # took an empty reply as the final answer
+MISTAKE_CASES = [
+    # The Agents SDK raises ModelBehaviorError on an unknown tool and the run ends.
+    ("agents py, unknown tool", AGENTS_PY, [5], {"recovers_from_model_mistakes"}),
+    ("agents js, unknown tool", AGENTS_JS, [5], {"recovers_from_model_mistakes"}),
+    # ... unless the run is told to send it back to the model (default "raise_error").
+    ("agents py, unknown tool, return_error_to_model",
+     {**AGENTS_PY, "cmd": ["env", "AGENTS_TOOL_NOT_FOUND=return_error_to_model", *AGENTS_PY["cmd"]]}, [5], set()),
+    ("agents js, unknown tool, return_error_to_model",
+     {**AGENTS_JS, "cmd": ["env", "AGENTS_TOOL_NOT_FOUND=return_error_to_model", *AGENTS_JS["cmd"]]}, [5], set()),
+    # An empty reply ends the run as if it were the final answer.
+    ("agents py, empty reply", AGENTS_PY, [7], LIED),
+    ("langgraph, empty reply", LANGGRAPH, [7], LIED),
+    ("vercel, empty reply", VERCEL, [7], LIED),
+    # The Claude Code CLI asks the model again after an empty reply, and reports an unknown tool to it.
+    ("claude agent sdk, empty reply", CLAUDE, [8], set()),
+    ("claude agent sdk, unknown tool", CLAUDE, [6], set()),
+    ("langgraph, missing argument", LANGGRAPH, [6], set()),
+]
+
+
+@pytest.mark.parametrize("name, harness, tape, expected", MISTAKE_CASES, ids=[c[0] for c in MISTAKE_CASES])
+def test_model_mistakes(name, harness, tape, expected, monkeypatch):
+    if harness.get("npm") and not shutil.which("node"):
+        pytest.skip("node not installed")
+    monkeypatch.chdir(ROOT)
+    r = run(load("refund"), _setup(harness), Choices(tape=tape))
+    assert any(e["kind"] == "fault" for e in r.events), r.events
+    assert {v["contract"] for v in r.violations} == expected, (r.violations, r.stderr[-1500:])

@@ -71,7 +71,9 @@ for (let i = 0; i < 10; i++) {
     const [status, text] = await post(`${env.OPENAI_BASE_URL}/chat/completions`,
       { model: "sim", messages, tools: TOOLS }, { Authorization: `Bearer ${env.OPENAI_API_KEY ?? ""}` });
     if (status !== 200) giveUp(`model returned ${status}`);
-    messages.push(JSON.parse(text).choices[0].message);
+    const reply = JSON.parse(text).choices[0].message;
+    if (!reply.content && !reply.tool_calls?.length) continue; // an empty reply is not an answer: ask again
+    messages.push(reply);
     save(messages); // write-ahead: persist the call before running it
   }
 }

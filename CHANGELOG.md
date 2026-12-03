@@ -10,7 +10,34 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
-Nothing yet.
+Milestone M5: model mistakes.
+
+### Added
+
+- Three new model faults, the mistakes real models make: `unknown_tool` (calls a
+  tool that was never offered), `missing_args` (valid JSON, a required argument
+  left out) and `empty_reply` (no text, no tool call). They come after the old
+  faults on a tape, so saved tapes keep their meaning.
+- New check `recovers_from_model_mistakes`: if the only faults in a run were
+  model mistakes, the harness must still finish the task. The matrix marks it
+  `untested` until a run had only mistakes.
+- Bug zoo switch `trust_empty_reply`.
+- `AGENTS_TOOL_NOT_FOUND` in the OpenAI Agents examples (Py and JS).
+
+### Fixed
+
+- The toy harnesses, the MCP example and the Anthropic SDK examples ask the
+  model again after an empty reply instead of treating it as the answer.
+- Two test harnesses ran a refund for any tool name, so an unknown tool could
+  pay twice. They now check the name.
+
+### Findings
+
+- An empty model reply ends the run as if it were the final answer in
+  LangGraph, the OpenAI Agents SDK (Py and JS) and the Vercel AI SDK. The Claude
+  Agent SDK asks again.
+- The OpenAI Agents SDK aborts on an unknown tool name by default
+  (`tool_not_found_behavior="raise_error"`); `"return_error_to_model"` recovers.
 
 ## [0.5.0] - 2026-12-03
 

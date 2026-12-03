@@ -125,3 +125,16 @@ def test_completes_without_faults():
     assert check(faulted) == []  # faults excuse giving up; other contracts judge that run
     assert check(gave_up)[0]["contract"] == "completes_without_faults"
     assert check(lied)[0]["contract"] == "completes_without_faults"
+
+
+def test_recovers_from_model_mistakes():
+    from harness_tester.contracts import recovers_from_model_mistakes
+    check = recovers_from_model_mistakes(lambda events: any(e["kind"] == "effect" for e in events))
+    mistake = {"kind": "fault", "point": "model", "fault": "unknown_tool"}
+    kill = {"kind": "fault", "point": "model", "fault": "crash"}
+    effect, done, gave_up = {"kind": "effect"}, {"kind": "exit", "code": 0}, {"kind": "exit", "code": 2}
+    assert check([mistake, effect, done]) == []
+    assert check([mistake, gave_up])[0]["contract"] == "recovers_from_model_mistakes"
+    assert check([mistake, done])  # claimed done, nothing happened
+    assert check([mistake, kill, gave_up]) == []  # other faults: giving up is allowed
+    assert check([gave_up]) == []  # no faults: completes_without_faults covers it

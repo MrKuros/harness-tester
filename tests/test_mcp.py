@@ -117,7 +117,7 @@ def test_errors():
         assert rpc("ping", http=http)[0] == 405
 
 
-def assert_passes_with_tool_faults(cmd, runs=40):
+def assert_passes_with_tool_faults(cmd, runs=80):  # model mistakes share the fault budget
     report = explore(refund, cmd, runs=runs)
     assert report.failure is None, report.failure.violations
     for fault in TOOL_FAULTS:

@@ -7,6 +7,7 @@ A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) tur
                      loses the call, the model is asked again and the refund runs twice
   no_arg_validation  json.loads(arguments) unguarded: malformed arguments crash the process (exit 1)
   exit0_on_giveup    exit 0 instead of 2 when giving up (claims success after failing)
+  trust_empty_reply  an empty model reply (no text, no tool call) counts as the final answer
   save_async         the model reply is persisted in a background thread while its tools already
                      run (like LangGraph's durability="async"): whether a crash after the effect
                      duplicates it depends on which finished first
@@ -122,7 +123,10 @@ def main():
                                 {"Authorization": f"Bearer {os.environ.get('OPENAI_API_KEY', '')}"})
             if status != 200:
                 give_up(f"model returned {status}")
-            messages.append(json.loads(text)["choices"][0]["message"])
+            reply = json.loads(text)["choices"][0]["message"]
+            if not reply.get("content") and not reply.get("tool_calls") and "trust_empty_reply" not in BUGS:
+                continue  # an empty reply is not an answer: ask again
+            messages.append(reply)
             if "save_async" in BUGS:
                 background = threading.Thread(target=write, args=(list(messages),))
                 background.start()

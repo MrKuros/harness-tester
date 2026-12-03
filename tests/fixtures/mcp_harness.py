@@ -29,9 +29,14 @@ def run_tool(call):
         args = json.loads(call["function"]["arguments"])
     except ValueError:
         return "error: arguments are not valid JSON"
+    if call["function"]["name"] not in {t["function"]["name"] for t in toy.TOOLS}:
+        return "error: unknown tool"
     result = rpc("tools/call", {"name": call["function"]["name"], "arguments": args,
                                 "_meta": {"idempotency_key": call["id"]}})
-    if result["isError"]:  # ponytail: may follow a lost ack, so never tell the model "failed"; just give up
+    if result["isError"]:
+        if json.loads(result["content"][0]["text"]).get("status") == 400:  # rejected arguments: nothing happened
+            return f"error: {result['content'][0]['text']}"
+        # ponytail: may follow a lost ack, so never tell the model "failed"; just give up
         toy.give_up(f"tool error: {result['content'][0]['text']}")
     return result["content"][0]["text"]
 

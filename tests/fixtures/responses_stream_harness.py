@@ -48,6 +48,8 @@ def model(items):
 
 
 def refund(call):
+    if call["name"] != "refund":
+        return f"error: unknown tool {call['name']}"
     try:
         args = json.loads(call["arguments"])
     except ValueError:
@@ -82,8 +84,12 @@ for _ in range(10):
         sys.exit(0)
     else:
         try:
-            items += model(items)
+            out = model(items)
         except (OSError, http.client.HTTPException) as e:
             give_up(f"model: {e!r}")
+        text = "".join(p.get("text", "") for i in out if i.get("type") == "message" for p in i.get("content", []))
+        if not text and not any(i.get("type") == "function_call" for i in out):
+            continue  # an empty reply is not an answer: ask again
+        items += out
         save(items)  # write-ahead: calls are on disk before they run
 give_up("too many iterations")

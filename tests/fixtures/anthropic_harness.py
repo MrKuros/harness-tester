@@ -60,6 +60,8 @@ def ask(messages):
 
 
 def run_tool(block, raw):
+    if block["name"] != "refund":
+        return f"error: unknown tool {block['name']}", True
     try:
         args = json.loads(raw or "{}")
     except ValueError:
@@ -99,6 +101,8 @@ def main():
             sys.exit(0)
         else:
             blocks, new_raw = ask(messages)
+            if not blocks:
+                continue  # an empty reply is not an answer: ask again
             for b in blocks:  # the API wants an object back; invalid raw input becomes {}
                 if b["type"] == "tool_use":
                     try:

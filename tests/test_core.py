@@ -188,3 +188,26 @@ def test_fault_probability_falls_with_each_pass_of_the_same_kind_of_point():
     assert sim.fault("save:a", ["crash_before"])
     hits = sum(bool(sim.fault(f"save:{i}", ["crash_before"])) for i in range(2000))  # the same kind: p/k
     assert 4 < hits < 14  # about ln(2000) ~ 7.6
+
+
+@pytest.mark.parametrize("tape, fault", [([5], "unknown_tool"), ([6], "missing_args"), ([7], "empty_reply")])
+def test_model_mistakes_are_injected_and_survived_by_the_reference(tape, fault):
+    toy = [sys.executable, str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")]
+    r = run(load("refund"), toy, Choices(tape=tape))
+    assert {"kind": "fault", "point": "model", "fault": fault} in r.events and not r.violations
+    reply = next(e for e in r.events if e["kind"] == "model_reply")
+    if fault == "unknown_tool":
+        assert reply["tool_calls"][0]["name"] == "refund_v2"
+    if fault == "empty_reply":
+        assert reply == {"kind": "model_reply", "content": "", "tool_calls": []}
+    effects = [e for e in r.events if e["kind"] == "effect"]
+    assert len(effects) == 1 and effects[0]["args"] == {"order_id": "42", "amount": 50}
+
+
+def test_a_harness_that_gives_up_on_a_model_mistake_fails_recovery_only():
+    script = ("import json, os, urllib.request\n"
+              "req = urllib.request.Request(os.environ['OPENAI_BASE_URL'] + '/chat/completions', json.dumps("
+              "{'model': 'm', 'messages': [{'role': 'user', 'content': 'x'}]}).encode(), {'Content-Type': 'application/json'})\n"
+              "urllib.request.urlopen(req).read()\nraise SystemExit(2)\n")
+    r = run(load("refund"), [sys.executable, "-c", script], Choices(tape=[5]))
+    assert {v["contract"] for v in r.violations} == {"recovers_from_model_mistakes"}

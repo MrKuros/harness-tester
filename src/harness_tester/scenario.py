@@ -26,7 +26,7 @@ from collections import Counter
 from pathlib import Path
 
 from harness_tester.contracts import (at_most_once, bounded, completes_without_faults, honest_outcome,
-                                      no_self_crash)
+                                      no_self_crash, recovers_from_model_mistakes)
 
 BUILTIN = Path(__file__).parent / "scenarios"
 _TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool, "object": dict, "array": list}
@@ -106,7 +106,8 @@ class Scenario:
                     f"one_{t['name']}_per_{'_'.join(fields)}",
                     lambda e, t=t, fields=fields: (e["tool"], *(e["args"].get(f) for f in fields))
                     if e["tool"] == t["name"] else ("other", id(e))))
-        self.CONTRACTS += [honest_outcome(self.done), completes_without_faults(self.done)]
+        self.CONTRACTS += [honest_outcome(self.done), completes_without_faults(self.done),
+                           recovers_from_model_mistakes(self.done)]
         self.CONTRACTS += [bounded(kind, limit) for kind, limit in limits.items()]
 
     def World(self, sim) -> World:

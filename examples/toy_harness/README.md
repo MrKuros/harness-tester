@@ -29,6 +29,7 @@ Set `TOY_BUGS` to one or more names, separated by commas.
 | `save_late` | Does not save the model's request before running the tool | A crash after the refund loses the request. The model asks again with a new id, so the refund is paid twice |
 | `no_arg_validation` | Doesn't guard against broken tool arguments from the model | The harness crashes (exit code 1) |
 | `exit0_on_giveup` | Exits with 0 ("done") even when it gives up | It claims success for work it never did |
+| `trust_empty_reply` | Takes an empty model reply (no text, no tool call) as the final answer | It says "done" before the refund happened |
 | `save_async` | Saves the model's request in the background while the tool already runs (like LangGraph's default `durability="async"`) | Whether a crash after the refund pays it twice depends on which finished first. Only save points let the tester control that race |
 
 `TOY_SAVE_POINTS=1` marks every save as a [save point](../../PROTOCOL.md#save-points), so the tester can also crash the harness right before or right after a save.

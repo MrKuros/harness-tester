@@ -33,6 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import ModuleType
 
 from harness_tester import mcp
+from harness_tester.contracts import MISTAKES
 from harness_tester.wire import FORMATS
 
 INCARNATION_TIMEOUT = 30.0  # seconds one harness process may run before it counts as hung
@@ -408,21 +409,36 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
     sim.log("model_call", api=fmt.NAME, stream=stream, n_messages=len(messages))
     reply = scenario.script(messages, sim.issued)
     calls = reply.get("tool_calls", [])
-    options = ["error", "lost_reply", "crash"] + (["malformed_args"] if calls else []) + (["stream_cut"] if stream else [])
+
+    def required(call) -> list:
+        return [f for f in scenario.tools.get(call["name"], {}).get("input_schema", {}).get("required", [])
+                if f in call["arguments"]]
+    # New options go last, so recorded tapes keep their meaning.
+    options = (["error", "lost_reply", "crash"] + (["malformed_args"] if calls else []) + (["stream_cut"] if stream else [])
+               + (["unknown_tool"] if calls else []) + (["missing_args"] if any(map(required, calls)) else [])
+               + ["empty_reply"])
     fault = sim.fault("model", options)
     if fault == "error":
         return 500, fmt.error(500, "injected server error")
     if fault == "crash":
         sim.crash()
         return None
+    if fault == "empty_reply":  # no text and no tool call, as models sometimes answer
+        calls, reply = [], {"content": ""}
     tool_calls = []
     for call in calls:
         sim.call_seq += 1  # ids are spent even if the reply is lost, as with a real provider
-        args = json.dumps(call["arguments"])
+        args = dict(call["arguments"])
+        if fault == "missing_args" and required(call):  # valid JSON, but a required field is gone
+            del args[required(call)[0]]
+        args = json.dumps(args)
         if fault == "malformed_args":
             args = args[: len(args) // 2]
-        tool_calls.append({"id": f"call_{sim.call_seq}", "name": _tool_name(call["name"], body), "arguments": args})
-        if fault != "malformed_args":
+        name = _tool_name(call["name"], body)
+        if fault == "unknown_tool":  # a tool the harness never offered
+            name = f"{call['name']}_v2"
+        tool_calls.append({"id": f"call_{sim.call_seq}", "name": name, "arguments": args})
+        if fault not in MISTAKES:
             sim.issued[f"call_{sim.call_seq}"] = call
     if fault == "lost_reply":
         return None
@@ -604,6 +620,7 @@ class Survey:
     findings: dict[str, Finding] = field(default_factory=dict)
     overlap: bool = False
     clean: int = 0  # runs with no fault injected (what completes_without_faults needs)
+    only_mistakes: int = 0  # runs whose only faults were model mistakes (recovers_from_model_mistakes)
 
 
 def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3,
@@ -621,6 +638,7 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
         faults = [f"{e['point']}:{e['fault']}" for e in r.events if e["kind"] == "fault"]
         out.coverage.update(faults)
         out.clean += not faults
+        out.only_mistakes += bool(faults) and all(f.split(":")[-1] in MISTAKES for f in faults)
         for v in r.violations:
             first.setdefault(v["contract"], r)
         if stop and first:

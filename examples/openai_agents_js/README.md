@@ -111,3 +111,9 @@ out of `run()` is undici's raw `TypeError("terminated")`. It is neither an `Agen
 `OpenAIError`. The SDK reads the raw `openai` `Stream` directly
 (`@openai/agents-openai` `dist/openaiResponsesModel.mjs`) and does not wrap its errors. So a harness
 that catches only the SDK's error classes crashes. This harness also catches `TypeError` and exits 2.
+
+### Model mistakes
+
+- **Unknown tool** (tape `[5]`): the run ends with `ModelBehaviorError: Tool refund_v2 not found in agent refunds.` The run option `toolNotFoundBehavior` defaults to `"raise_error"`. With `AGENTS_TOOL_NOT_FOUND=return_error_to_model` the error goes to the model and the run finishes.
+- **Empty reply** (`[7]`): the run ends with an empty final output, like a real answer. The harness exits 0 with no refund (`honest_outcome`).
+- **Missing argument** and **broken JSON**: the error goes to the model, which asks again. Both pass.
