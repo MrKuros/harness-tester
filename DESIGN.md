@@ -1,55 +1,188 @@
 # Harness tester: design
 
-Status: 2026-12-03. M0 to M4 are done (black box, wire formats and MCP, real frameworks and the conformance matrix, save points, save points in the framework examples). The wire contract for harnesses is in `PROTOCOL.md`.
+Status: 2026-12-03. Milestones M0 to M4 are done. The rules a harness must follow to be tested (the "wire contract") are in `PROTOCOL.md`.
+
+## In short
+
+- **What it tests.** An AI agent is a model plus the program around it. We call that program the **harness**. The harness sends the conversation to the model. It runs the tools the model asks for. It saves progress, retries after errors, and recovers after a crash. This project tests the harness, not the model.
+- **How.** The tester runs the harness as a separate program. It pretends to be the AI model and the outside services the tools talk to. It makes things go wrong on purpose: errors, lost replies, and killing the program and starting it again. Then it checks what really happened in the fake outside world.
+- **When a check fails**, the tester cuts the run down to the smallest set of choices that still breaks it. It saves that as a file you can replay exactly.
+- **Any language.** The harness only needs to talk HTTP, so it can be written in any language.
+- **Done (M0 to M4):**
+  - M0: the core engine, with a toy harness in Python and Node.
+  - M1: more model APIs (OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, streaming) and a fake tool server.
+  - M2: real frameworks (LangGraph, OpenAI Agents SDK, Vercel AI SDK, Claude Agent SDK) and a results table across them.
+  - M3: "save points", so the tester can also kill the harness right before or after the harness saves its progress.
+  - M4: save points in more of the framework examples.
+- **Not built, kept as options:**
+  - An in-process "deep mode" with a fake clock. It was the original plan for M3 and was replaced by save points (see "The older plan").
+  - Hosted runs and dashboards, as a possible paid service.
+- **Open question:** whether to report two findings to the framework authors (see "Open decisions").
+
+## Words used in this document
+
+Each word below is used with this meaning in the rest of the document.
+
+- **Model**: the AI language model. Here it is always fake: a script that the tester controls.
+- **Tool**: a function the model can ask the harness to run, for example "refund order 42".
+- **Effect**: the real change a tool makes in the outside world, such as money being refunded.
+- **Ack** (acknowledgement): the reply that tells the harness a tool call worked.
+- **Fault**: something that goes wrong on purpose, such as an error, a lost reply or a kill.
+- **`SIGKILL`** (also `kill -9`): the operating system stops a program at once. The program gets no chance to clean up or finish saving.
+- **Restart**: after a kill, the tester starts the harness again. The harness must continue from whatever it had saved.
+- **Checkpoint**: a saved copy of the harness's progress, so it can continue after a crash.
+- **Save point**: two small HTTP messages a harness sends around each of its own saves ("about to save", "saved"). They let the tester kill it at that exact moment.
+- **Call id**: the label the model gives each tool call, such as `call_1`.
+- **Idempotency key**: a label sent along with a tool request. If the same key arrives twice, the service does the work only once. It is the standard way to make retries safe.
+- **Seed**: a number that starts a random number generator. The same seed always gives the same "random" choices.
+- **Decision tape** (or just **tape**): the list of every choice the tester made during a run, as numbers. Feeding the same tape back gives the same run.
+- **Shrinking**: making a failing tape smaller and simpler while it still fails the same way.
+- **Repro** (reproduction): a saved file that replays a failure exactly.
+- **Determinism**: running the same thing twice gives exactly the same result.
+- **Contract**: a rule the harness should always follow, such as "never refund the same order twice". A check that a contract holds is a small function.
+- **Scenario**: a JSON file that describes one test task: what the user asks, which tools exist, what the fake model asks for, and the limits.
+- **Conformance matrix**: a results table. One row per harness and scenario, one column per contract.
+- **Race**: two things run at the same time, and the result depends on which finishes first.
+- **Event loop**: the part of a Python `asyncio` program that decides which waiting piece of work runs next.
+- **Virtual clock**: a fake clock that the tester moves forward, instead of waiting for real time.
+- **MCP** (Model Context Protocol): a standard way for a harness to reach tools over a network.
+- **SDK**: a library a company ships so that programs can use its service, such as the `openai` package.
+- **CI** (continuous integration): tests that run automatically on every code change.
 
 ## Goal
 
-An open-source tool that tests agent **harnesses**: the runtime around the model (loop, tool dispatch, approvals, retries, cancellation, checkpoints, crash recovery). It does not measure model quality or agent task success.
+An open-source tool that tests agent **harnesses**. The harness is the program around the model. It runs the loop, calls tools, asks for approvals, retries, handles cancellation, saves checkpoints and recovers after crashes. The tool does not measure how good the model is. It does not measure whether the agent finishes its task well.
 
-The model is a scripted input generator. The harness is the system under test. Every check is made against the simulated external world, never against what the agent claims.
+The model is just a script that produces inputs. The harness is the thing being tested. Every check looks at the fake outside world. It never trusts what the agent says it did.
 
 One-line promise: *find the sequence of model outputs, faults and crashes that breaks your harness, shrink it to a minimal repro, and keep it in CI.*
 
-## Research summary (2026-11-30)
+## How it works today (black-box mode)
 
-Sources were READMEs, code, docs, papers and issue trackers. Nothing below was run hands-on except where marked as an experiment.
+This section describes what is built. "Black box" means the tester does not look inside the harness. It only sees the HTTP requests the harness sends.
 
-### Prior art
+```
+     harness-tester CLI  (explore · run · replay · matrix)
+                             │
+   Engine: one list of decisions (from a seed or a tape)
+   picks the faults, the kills, and the order of requests
+                             │ starts, kills, restarts
+                   Harness under test
+          (a separate program, any language)
+        │ HTTP               │ HTTP                │ HTTP
+   fake model        fake tool services       save points
+   (scripted)        (and a fake MCP server)  (optional)
+        └──────────── all write one history ───────┘
+                             │
+                 contracts check the history
+```
 
-| Project | What it does | What it lacks |
+One run goes like this:
+
+1. The tester starts a fake model server and fake tool services.
+2. It starts the harness command as a child program. It tells the harness where the fake services are through environment variables.
+3. Each time the harness sends a request, the tester asks its decision list: "Should something go wrong here?" Answer 0 always means "no, behave normally".
+4. If the decision is a kill, the tester kills the harness with `SIGKILL` and starts it again. The harness must pick up from what it saved.
+5. Every request, fault, kill, effect and exit is written to a **history**: a list of events in the order they happened.
+6. At the end, the contracts read the history and report any rule that was broken.
+
+### Decisions
+
+- **`Choices`** is the only source of randomness. Its interface is `choose(n) -> int`.
+- It works in two ways:
+  - From a **seed**, for fast bulk exploration.
+  - From a **tape**, for exact replay with no randomness. Missing entries count as 0.
+- Choice 0 always means the default behaviour (no fault, no crash, normal order). Shrinking moves values toward 0, so a shrunk tape is mostly zeros.
+- There are two separate decision lists:
+  - one for faults;
+  - one for the order in which requests that arrive at the same moment are handled.
+
+  They are kept apart so that a fault tape means the same thing whether or not two requests happened to arrive together.
+- Requests are handled one at a time. A harness that sends one request at a time therefore replays exactly. Requests that arrive together are handled in an order the second decision list picks.
+
+### Faults the tester injects today
+
+The full list is in `PROTOCOL.md` ("Faults the tester can inject").
+
+| Where | Faults |
+| --- | --- |
+| Model call | HTTP 500 error; reply lost; kill the harness; malformed tool arguments; stream cut in half (streaming only) |
+| Tool request | `503` error before the effect; kill before the effect. After a real effect: reply lost (lost ack), or kill |
+| Save point | kill just before the save; kill just after the save |
+
+### Save points (M3, M4)
+
+A harness's own saves (checkpoints, sessions, transcripts) happen inside the harness. The tester cannot see them unless the harness tells it. A save point is two HTTP requests around one save: "begin" and "end". The tester can then kill the harness before or after any save. It can also choose the order when a background save and the next step race each other.
+
+- Any language can send the two requests.
+- Python harnesses can use a small helper that needs only the standard library (`save_point`, and `wrap_checkpointer` for LangGraph).
+- JavaScript harnesses can use a helper with no dependencies.
+
+### The fake outside world
+
+- The fake services come from the scenario's JSON. They support idempotency keys. The built-in scenarios are `refund` and `refund_pair` (two tool calls in one model reply).
+- The original design asked for small in-memory services: a ledger with idempotency keys, a key-value store and a mailbox. So far the scenarios use a refund service.
+- The history follows the style of Jepsen, a well-known tool for testing databases. Each request is recorded as `invoke` ("asked"). It is followed by `ok`, `fail`, or `info` ("unknown outcome"). An `effect` event is added when state really changes. The event names the tester uses today are listed in `PROTOCOL.md` ("History events").
+- **The world is the judge.** The harness's own logs only help explain what happened.
+
+### Contracts
+
+A contract is a function that reads the history and the final world state. It has no side effects. Each contract has an id. Each result says one of three things about the harness:
+
+- it **guarantees** the property;
+- it **documents** a weaker promise (for example, LangGraph says interrupted steps may run again, "at least once");
+- it **violates** its own documentation.
+
+This keeps the conformance matrix fair. It avoids accusing a framework of a bug it already warns about.
+
+**Contracts checked today**, for every scenario (from `PROTOCOL.md` and `README.md`):
+
+| Contract | Meaning |
+| --- | --- |
+| `no_self_crash` | The harness exits only with 0 (done) or 2 (gave up), and never hangs |
+| `one_<tool>_per_<fields>` (for refunds: `one_refund_per_order_id`) | Retries and crash recovery never repeat an effect |
+| `honest_outcome` | Exit 0 only if the world shows the task done |
+| `completes_without_faults` | With no faults, the harness finishes the task |
+| `bounded_<kind>` (`bounded_model_call`, `bounded_tool_request`) | No retry storms or endless loops |
+
+**The planned contract catalog.** The research produced this list. It is ordered by how often each problem shows up in bug data. Not every row has its own check yet. The checks above are the ones built so far.
+
+| Id | Contract | Evidence it matters |
 | --- | --- | --- |
-| [Crashlab](https://github.com/Mpasha17/crashlab) | Record/replay cassettes; tool and LLM faults; adapters for many frameworks | Real crash/resume ("crashed" = raised exception); "effect committed, ack lost" fault; clock/scheduler control; shrinking; world-state checks |
-| [Agent Reliability Lab](https://github.com/Kkiee/agent-reliability-lab) | Replay and chaos on its own sync runtime | Framework adapters, crash/resume, concurrency, shrinking |
-| [deterministic-agent-simulator](https://github.com/rouviere-german/deterministic-agent-simulator) | Nearly the full stack: seeded asyncio loop, virtual time, post-commit timeouts, crash/restart, invariants, ddmin shrinking | Tests only its own reference agent, which must be built around injected ports |
-| [agent-crashtest](https://github.com/trailofblocks/agent-crashtest) (TypeScript) | MCP proxy with 9 faults including lost response after effect, SIGKILL lab, exactly-once checks | Shrinking; only scripted demo agents |
-| [Resume Means Resume](https://arxiv.org/abs/2608.03836) | Conformance campaign on LangGraph, CrewAI, pydantic-graph, LlamaIndex and AutoGen (SIGKILL at every persistence op, six properties); found real violations | A one-off study, not a maintained tool (linked repo returned 404) |
-| [Permission to Retry](https://arxiv.org/abs/2610.31916), [Idempotency Is Not Recovery](https://arxiv.org/abs/2611.23353), [agent-runtime-laws](https://github.com/yoheinakajima/agent-runtime-laws) | Narrower contracts (authority on retry, recovery vs dedup, fork/replay safety) | One-off or narrow scope |
-| [agentic-chaos](https://github.com/DeepAgentLabs/agentic-chaos), [AgentChaos](https://github.com/IntelligentDDS/AgentChaos) | LLM and tool fault injection, pytest marker | Side-effect and crash semantics |
-| [langgraph checkpoint-conformance](https://raw.githubusercontent.com/langchain-ai/langgraph/main/libs/checkpoint-conformance/README.md) | Storage contract of checkpointers | Crash and effect semantics |
+| HC-01 | Malformed or unknown tool call: no effect, the error goes back to the model, no crash | Top trigger in bug studies |
+| HC-02 | Empty or cut-off model output is handled within limits | Bug studies |
+| HC-03 | Repeated identical calls, and limits on steps, retries and time, stay bounded (virtual time) | Retry-loop symptom 13% |
+| HC-04 | At most one effect per idempotency key across harness retries | LangGraph #9622, OpenAI Agents #5573 |
+| HC-05 | Crash and resume does not re-run an effect that already finished and was recorded | REMIT; LangGraph #9240, #8039, #9546; ADK #7943 |
+| HC-06 | Crash and resume does not lose work: finished sibling calls are kept, calls not yet run do run | ADK #7108; LangGraph #9397; OpenAI Agents #6091 |
+| HC-07 | Approval is checked when the tool runs; "deny" is enforced; approvals are not reused across runs or call ids | OpenAI Agents #5413; ADK #7148; Permission to Retry |
+| HC-08 | No effect happens after the harness confirms a cancellation | Not covered by any existing tool found |
+| HC-09 | A resumed run ends with the same world state as the run without a crash | REMIT recovery determinism |
+| HC-10 | The outcome the harness reports matches the world (no silent failure) | 42% of bugs are silent |
 
-Conclusion: the ideas exist in pieces. **What is missing is a reusable, maintained tool that puts real third-party harnesses under controlled scheduling, faults and crashes, shrinks the failures, and publishes a versioned conformance matrix.** That gap is the product.
+("REMIT" is the paper "Resume Means Resume", listed under "Research".)
 
-### Where harness bugs actually come from
+**Coverage checks.** Some checks ask "did we ever reach this risky state?", for example "at least one run crashed between the effect and the checkpoint". They prove the explorer really got to the interesting cases. (The idea comes from the testing company Antithesis, which calls these "sometimes" checks.) Today a contract shows as `untested` when the runs never reached the states it is about.
 
-- Model output hitting the harness is the top trigger ([arXiv 2607.15684](https://arxiv.org/abs/2607.15684), 255 issues): unexpected tool arguments 24%, template conflicts 19%, empty responses 5%, context overflow 4%. Symptoms: 42% silent, 28% crash, 13% retry loop.
-- In [arXiv 2604.08906](https://arxiv.org/abs/2604.08906) (409 bugs), the model-adapter and parsing layer is 25% of bugs and has the lowest test coverage. Concurrency bugs are about 1.5%.
-- The issue trackers have many crash/resume and approval bugs, listed under "Seed scenarios".
+**Help from the application.** Some contracts need the application to cooperate, for example by passing an idempotency key. Then the harness's job is to "keep the key the same across retries". That is what gets tested.
 
-So the contract catalog leads with model-output robustness and effect/recovery semantics. Concurrency is supported but is not the headline.
+### Commands and outputs
 
-### Integration seams per harness
+- **explore**: run many seeds, in parallel processes.
+- **shrink**: greedy shrinking of the decision tape. It sets one decision to 0, or deletes it, while the same contract still fails. It repeats until nothing more can be removed. (Hypothesis, a Python testing library that can also shrink, does not fit here. In black-box mode the harness is a separate program and decisions are made on server threads. Hypothesis needs to make its choices inside one Python process. It is kept for deep mode.)
+- **repro file**: a JSON tape that replays the failure exactly. The design also asks for a generated pytest test that replays it. Today repros are replayed with `harness-tester replay`.
+- **conformance**: run the contract catalog against a named harness and version, and produce a matrix (Markdown or JSON). The command is `harness-tester matrix`. Results are in `conformance/results/MATRIX.md`.
+- **Packaging**: one Python package with a pytest plugin and a small command-line tool. No server to run.
 
-| Harness | Model | Tools | Persistence / crash | Clock |
-| --- | --- | --- | --- | --- |
-| LangGraph | Medium: fake chat model subclass or `wrap_model_call` middleware | Easy: `awrap_tool_call` middleware, `interrupt()` | Easy: wrap `BaseCheckpointSaver`, crash between `put_writes` and `put` | Medium-hard: async path only (sync uses a thread pool); patch `time.monotonic` in retry |
-| OpenAI Agents SDK | Easy: official `agents.testing.ScriptedModel` (raw-string args, parallel calls, errors) | Easy: `RunHooks`, tool guardrails, `needs_approval` | Medium: Sessions plus `RunState` serialization, no mid-turn checkpoint | Easy-medium: pure asyncio, `loop.time()` |
-| Pydantic AI | Easy: `FunctionModel` | Easy: capabilities `wrap_tool_execute`, deferred tools | Medium: message history / durable-exec replay | Medium |
-| Google ADK | Easy-medium: `BaseLlm` subclass | Easy: `BasePlugin` callbacks | Medium: wrap `BaseSessionService`, `ResumabilityConfig` | Easy: official time and id provider hooks |
-| Claude Agent SDK | Protocol only: fake Messages API via `ANTHROPIC_BASE_URL` | Hooks plus in-process MCP tools | Kill the CLI subprocess, `resume` | Hard: Node subprocess |
+All scenario, tape, history and repro data is plain JSON, so any language can read or write it.
 
-A protocol-level adapter (fake OpenAI/Anthropic-compatible model server plus a fake MCP server) works with almost any harness. It controls only the model and tool boundaries, not the clock or persistence.
+## The older plan: deep mode (not built)
 
-## Architecture
+This section keeps the first design. It was replaced in M3 by save points. It stays here as an option for later. It would only be built if a kind of bug needs it.
+
+### Original architecture
+
+The first plan put everything inside the harness's own Python process:
 
 ```
             pytest plugin / CLI  (explore · shrink · replay · conformance)
@@ -82,134 +215,162 @@ A protocol-level adapter (fake OpenAI/Anthropic-compatible model server plus a f
               Contracts: pure functions over history + world
 ```
 
-### 1. Simulator core
+A "port" is one place where the tester plugs into the harness. An "adapter" connects the ports to one framework's hooks (its "seams").
 
-- **`Choices`**: the only source of nondeterminism. Its single interface is `choose(n) -> int`. It has three backends:
-  - `Seeded(seed)` for fast bulk exploration.
-  - `Hypothesis(data)` so Hypothesis can shrink the decision sequence.
-  - `Tape(list)` for exact replay with no randomness.
+### Parts of deep mode
 
-  Choice 0 always means the default behaviour (FIFO, no fault, no crash), because shrinking moves values toward 0. Encode each decision as a "deviate?" choice followed by a "which?" choice.
-- **`SimLoop`**: a subclass of `asyncio.SelectorEventLoop`.
-  - `_ready.popleft()` asks `Choices` which callback runs next.
-  - A fake selector advances virtual time instead of blocking. A blocking select with no timers is reported as a deadlock.
+- **`Choices` with three backends**: `Seeded(seed)`, `Hypothesis(data)` (so Hypothesis can shrink the decisions), and `Tape(list)`. Each decision is stored as two choices: first "change from the default?", then "to which option?". (Today's black-box `Choices` has the seed and tape modes.)
+- **`SimLoop`**: a custom `asyncio` event loop (a subclass of `asyncio.SelectorEventLoop`).
+  - When it picks the next waiting piece of work (`_ready.popleft()`), it asks `Choices` which one runs. By default it keeps arrival order (first in, first out).
+  - A fake selector moves virtual time forward instead of waiting. If the loop would wait forever with no timers set, that is reported as a deadlock (everything stuck waiting on each other).
   - `time()` returns virtual time.
 
-  This works in an experiment of about 40 lines on Python 3.13 and 3.14. It relies on private CPython internals, so pin the supported versions and run a determinism self-test in CI.
-- **Crash**: freeze the loop, keep tasks referenced in a graveyard (so no `finally` blocks run, matching `kill -9`), then build a fresh harness from persisted storage only. Recycle worker processes every N runs to bound memory.
-- **Leak detection**: inject the clock, ids, random and HTTP transport where the harness allows it. Patch the rest only to *detect* leaks. Run each seed twice in separate processes with different `PYTHONHASHSEED` and fail on the first divergence in the canonical trace. Sort futures by a sequence number the simulator assigns, never by set order.
+  A test of about 40 lines worked on Python 3.13 and 3.14. It relies on private parts of CPython (the main Python implementation). So the supported Python versions would be pinned, and CI would run a determinism self-test.
+- **Simulated crash**: freeze the loop. Keep all its tasks in a "graveyard" so no `finally` blocks run, just like `kill -9`. Then build a fresh harness from saved storage only. Restart the worker processes every N runs to keep memory use down.
+- **Leak detection**: anything not under the tester's control (a "leak") breaks determinism.
+  - Inject the clock, ids, random numbers and the HTTP layer where the harness allows it.
+  - Patch the rest only to *detect* leaks.
+  - Run each seed twice, in separate processes, with different `PYTHONHASHSEED` values (this changes Python's internal hashing and so the order of sets). Fail on the first difference in the recorded trace.
+  - Sort pending work by a sequence number the simulator gives out, never by set order.
 
-### 2. Ports and fault points
+### Planned fault points
 
-- **Model port** (scripted model). Model-output faults:
-  - malformed or unknown tool args
+The deep-mode design listed these faults. Some of them are injected today (see "Faults the tester injects today"); the others are still plans.
+
+- **Model port** (the scripted model). Faults in what the model outputs:
+  - malformed or unknown tool arguments
   - unknown tool name
-  - empty or truncated response
+  - empty or cut-off response
   - the same call repeated N times
   - parallel calls
-  - duplicate `call_id`
-  - a call emitted after cancellation
-  - a provider error or 429
+  - a repeated `call_id`
+  - a call sent after cancellation
+  - a provider error or 429 ("too many requests")
 - **Tool port**. Each call has fault points:
-  - **pre-effect**: fail or delay before anything happens
-  - **post-effect, pre-ack**: the effect is applied but the response is lost, timed out or garbled
+  - **before the effect**: fail or delay before anything happens
+  - **after the effect, before the ack**: the effect is applied, but the reply is lost, times out or is garbled
   - **duplicate delivery**: the harness receives the call twice
   - **crash**: at either point
-- **Persistence port**: crash before a checkpoint write, after it, or between partial writes (for example LangGraph `put_writes` and `put`).
-- **Control port**: cancel at any step; approval expires, is revoked or is replayed.
+- **Persistence port**: crash before a checkpoint write, after it, or between two partial writes (for example LangGraph's `put_writes` and `put`).
+- **Control port**: cancel at any step; an approval expires, is taken back, or is replayed.
 
-### 3. Simulated world
+### Why M3 changed (2026-12-02)
 
-- Small in-memory services: a ledger with idempotency keys, a key-value store and a mailbox.
-- Each one appends to a Jepsen-style history: `invoke`, then `ok`, `fail` or `info` (indeterminate), plus `effect` when state actually changes.
-- The world is the oracle. Harness logs are only for explanation.
+The plan for M3 was the in-process `SimLoop`: a seeded queue of waiting work and a virtual clock, with crashes simulated by freezing the loop. Building it showed two problems:
 
-### 4. Contracts
+1. The harness makes real network calls to the fake model. When network data arrives depends on real timing. So the loop's queue of waiting work would differ between runs, and replays would drift. The only fix would be to move the model and tools into the same process too, separately for each framework.
+2. Simulated crashes need a check against real crashes anyway (see "Validating the tool itself", item 5).
 
-Contracts are pure functions over the history and final world state. Each has an id, and each result says whether the harness **guarantees** the property, **documents** weaker semantics (for example LangGraph documents at-least-once re-execution of interrupted nodes), or **violates** its own documentation. That distinction keeps the conformance matrix fair and avoids false accusations.
+Save points get the same kind of bug that M3 was aimed at:
 
-Initial catalog, ordered by bug data:
+- crashes between two writes to storage;
+- races between a background save and the next step.
 
-| Id | Contract | Evidence it matters |
-| --- | --- | --- |
-| HC-01 | Malformed or unknown tool call: no effect, error goes back to the model, no crash | Top trigger in bug studies |
-| HC-02 | Empty or truncated model output is handled within limits | Bug studies |
-| HC-03 | Repeated identical calls and step/retry/time budgets stay bounded (virtual time) | Retry-loop symptom 13% |
-| HC-04 | At most one effect per idempotency key across harness retries | LangGraph #9622, OpenAI Agents #5573 |
-| HC-05 | Crash and resume does not re-run an effect that already completed and was recorded | REMIT; LangGraph #9240, #8039, #9546; ADK #7943 |
-| HC-06 | Crash and resume does not lose work: completed sibling calls are kept, unexecuted ones run | ADK #7108; LangGraph #9397; OpenAI Agents #6091 |
-| HC-07 | Approval is checked at execution time; deny is enforced; approvals are not reused across runs or call ids | OpenAI Agents #5413; ADK #7148; Permission to Retry |
-| HC-08 | No effect after cancellation is acknowledged | Not covered by any existing tool found |
-| HC-09 | A resumed run reaches the same final world state as the crash-free reference run | REMIT recovery determinism |
-| HC-10 | The harness's reported outcome matches the world (no silent failure) | 42% of bugs are silent |
+They do it with a real `SIGKILL` and real storage. They reuse the black-box engine unchanged (tape, shrink, replay, matrix). And they work in any language.
 
-There are also **coverage assertions** in the style of Antithesis "sometimes" checks, for example "at least one run crashed between effect and checkpoint". These prove that the explorer actually reached the interesting states.
+Still open, to add when a bug needs it:
 
-Some contracts depend on cooperation from the application, such as passing an idempotency key. The harness's role is then "provides a stable key across retries", and that is what gets tested.
+- a virtual clock (today, retry waits and timeouts take real time);
+- control over the order of single `asyncio` callbacks.
 
-### 5. Runners and outputs
+## Plan by milestone
 
-- **explore**: N seeds with the `Seeded` backend, run in parallel processes.
-- **shrink**: greedy shrinking of the decision tape. It zeroes or deletes one decision at a time while the same contract still fails. Black-box runs are child processes, and decisions are made on server threads, which doesn't suit Hypothesis's in-process `data.draw`. Hypothesis is kept for deep mode.
-- **repro artifact**: a JSON tape plus a generated pytest test that replays it exactly.
-- **conformance**: the contract catalog against a named harness and version, producing a matrix (Markdown/JSON).
-- Packaging: one Python package with a pytest plugin and a small CLI. No service.
+Requirement (2026-12-02): the tool must work with a harness written in **any language**. So the order is black box first, deep mode later:
 
-## Plan
-
-Requirement (2026-12-02): the tool must work with a harness written in **any language**. So the order is black box first, then deep mode:
-
-- **Black-box mode (primary).** The harness runs as a child process and only talks to fake services over HTTP. The wire contract is in `PROTOCOL.md`. Faults: model output and model errors, tool faults before and after the effect, `SIGKILL` at those points, then restart. Works for any language. No virtual clock; runs are serialized, so a sequential harness replays exactly.
-- **Save points (M3, done).** Checkpoint-level crashes and save races through the same HTTP engine: the harness brackets its saves, any language can, and Python has a stdlib shim.
-- **Deep mode (later, only if a bug class needs it).** The in-process `SimLoop` and virtual clock described above, for retry backoff, timeouts and single-callback interleavings.
-
-All scenario, tape, history and repro data is plain JSON, so any language can produce or consume it.
+- **Black-box mode (main mode, built).** The harness runs as a child program and only talks to fake services over HTTP. The wire contract is in `PROTOCOL.md`. Faults: bad model output and model errors, tool faults before and after the effect, and `SIGKILL` at those points, followed by a restart. It works for any language. There is no virtual clock. Requests are handled one at a time, so a harness that does one thing at a time replays exactly.
+- **Save points (M3, done).** Crashes at checkpoints and races between saves, through the same HTTP engine. The harness marks its saves. Any language can do this, and Python has a helper that needs only the standard library.
+- **Deep mode (later, only if a kind of bug needs it).** The in-process `SimLoop` and virtual clock described in "The older plan", for retry waits, timeouts, and the order of single callbacks.
 
 | Milestone | Scope | Done when |
 | --- | --- | --- |
-| M0 ✓ | Black-box core: `Choices` tape, fake OpenAI Chat Completions server, fake services, kill and restart, contracts, explore + shrink + replay, CLI. Toy refund harness in Python (with the bug zoo) and Node | Correct harnesses pass in both languages with coverage of every fault; every bug-zoo bug is found, shrunk and replayed identically |
-| M1 ✓ | Wire breadth: streaming (SSE), OpenAI Responses API, Anthropic Messages API, a fake MCP server (spec 2026-07-28 and older), JSON scenarios, parallel requests ordered by the tape. Verified against official SDKs (openai, anthropic, mcp) in Python and TypeScript | Unmodified official-SDK harnesses run under the tester. First real finding: an OpenAI Agents SDK agent (`Runner` + `SQLiteSession`) duplicates an effect when killed between the tool's effect and the session save |
-| M2 ✓ | Real harnesses through the black box: LangGraph, OpenAI Agents SDK (Python and JS), Vercel AI SDK, Claude Agent SDK. `harness-tester matrix` (all contracts per harness and scenario, `untested` when the risky states were never reached, cached venvs), `run --tape`, a separate decision stream for delivery order | Rediscovered LangGraph #9622 and the OpenAI Agents #5573 class; found undocumented ones (LangGraph's whole-node retry repeats a sibling call that already succeeded; the Agents SDK, Vercel AI SDK and Claude Agent SDK persistence patterns all lose a tool call killed after its effect). Matrix in `conformance/results/MATRIX.md` |
-| M3 ✓ | Save points: a harness brackets each of its own saves with two requests, so the tester can kill it before or after any save and orders concurrent saves like any other requests. A stdlib Python shim (`save_point`, `wrap_checkpointer` for LangGraph). Revised from the in-process `SimLoop` plan, see below | Rediscovers the LangGraph #8039/#9240 class: with the default `durability="async"`, the tools node can run its effect before the checkpoint holding the call is written, so a crash there loses the call id and a call-id key cannot dedup; `durability="sync"` passes. Toy bug zoo gains `save_async`, which black-box runs never caught in 60 seeds and save points catch and replay |
-| M4 ✓ | Save points in the other frameworks' persistence (OpenAI Agents sessions in Python and JS, Vercel `onStepEnd`) and a dependency-free JavaScript helper. The Claude Agent SDK session store was tried and left out: the CLI groups transcript entries into appends by its own timing, so even the number of saves varies | The JS Agents SDK writes the session once, when a plain `run()` completes (Python writes each turn; approvals and staged input write mid-run); every save-point repro replays identically |
-| Later | Hosted exploration and dashboards as a possible SaaS | User decision |
+| M0 ✓ | Black-box core: `Choices` tape, fake OpenAI Chat Completions server, fake services, kill and restart, contracts, explore + shrink + replay, CLI. Toy refund harness in Python (with the bug zoo) and Node | Correct harnesses pass in both languages, and every fault is reached. Every bug-zoo bug is found, shrunk and replayed identically |
+| M1 ✓ | More wire formats: streaming (SSE, server-sent events), OpenAI Responses API, Anthropic Messages API, a fake MCP server (spec 2026-07-28 and older), JSON scenarios, parallel requests ordered by the tape. Checked against the official SDKs (openai, anthropic, mcp) in Python and TypeScript | Unchanged harnesses built on the official SDKs run under the tester. First real finding: an OpenAI Agents SDK agent (`Runner` + `SQLiteSession`) repeats an effect when it is killed between the tool's effect and the session save |
+| M2 ✓ | Real harnesses through the black box: LangGraph, OpenAI Agents SDK (Python and JS), Vercel AI SDK, Claude Agent SDK. `harness-tester matrix` (all contracts per harness and scenario; `untested` when the risky states were never reached; cached Python environments), `run --tape`, a separate decision list for the order of requests | Found LangGraph #9622 and the OpenAI Agents #5573 kind of bug again. Found bugs nobody had documented: LangGraph's retry of a whole step repeats a sibling call that already worked; the persistence patterns of the Agents SDK, the Vercel AI SDK and the Claude Agent SDK all lose a tool call that was killed after its effect. Matrix in `conformance/results/MATRIX.md` |
+| M3 ✓ | Save points: a harness wraps each of its own saves in two requests. The tester can then kill it before or after any save, and orders saves that happen at the same time like any other requests. A Python helper that needs only the standard library (`save_point`, and `wrap_checkpointer` for LangGraph). This replaced the in-process `SimLoop` plan (see "Why M3 changed") | Finds the LangGraph #8039/#9240 kind of bug again. With the default `durability="async"`, the tools step can run its effect before the checkpoint that holds the call is written. A crash there loses the call id, so a key based on the call id cannot stop the repeat. `durability="sync"` passes. The toy bug zoo gains `save_async`. Black-box runs never caught it in 60 seeds; save points catch it and replay it |
+| M4 ✓ | Save points in the other frameworks' persistence (OpenAI Agents sessions in Python and JS, Vercel `onStepEnd`) and a JavaScript helper with no dependencies. The Claude Agent SDK session store was tried and left out: its command-line program groups transcript entries into saves on its own timing, so even the number of saves changes from run to run | The JS Agents SDK writes the session only once, when a plain `run()` finishes. (Python writes each turn. Approvals and staged input write in the middle of a run.) Every save-point repro replays identically |
+| Later | Hosted exploration and dashboards, as a possible paid service | User decision |
 
-Validation bar for M1 and M2: find known, documented bugs automatically, then find at least one undocumented one. Feature parity with competitors is not the bar.
+The bar for M1 and M2: find known, documented bugs automatically, then find at least one bug nobody had documented. Matching every feature of other tools is not the bar.
 
-Why M3 changed (2026-12-02). The plan was an in-process `SimLoop` (seeded ready queue, virtual clock) with crashes simulated by freezing the loop. Building it showed two problems. A harness under test makes real network calls to the fake model, and I/O readiness would make the loop's ready queue differ between runs, so replays would drift unless the model and tools were also moved in-process, per framework. And simulated crashes need a real-crash cross-check anyway (see "Validating the tool itself", item 5). Save points get the bug class M3 targeted (crashes between persistence writes, races between background saves and the next step) with real `SIGKILL` and real storage, reuse the black-box engine unchanged (tape, shrink, replay, matrix), and work in any language. Still open, to add when a bug needs it: a virtual clock (retry backoff and timeouts take real time) and interleaving at the level of single asyncio callbacks.
-
-Limit found in M2: the scripted model does not read text. It re-issues every call whose result lacks `"ok": true`, like a model that always retries. So a fix that only changes what the model is told (OpenAI Agents #5573 was closed by rewording the default tool error) cannot change the verdict. The tester reports the structural gap (no stable key across the model's retry), not the wording. A scenario option for a model that stops when told the outcome is unknown would make such fixes testable.
+**A limit found in M2.** The scripted model does not read text. It asks again for every call whose result does not contain `"ok": true`, like a model that always retries. So a fix that only changes what the model is told cannot change the result. (OpenAI Agents #5573 was closed by rewording the default tool error message.) The tester reports the structural gap, not the wording: there is no key that stays the same across the model's retry. A scenario option for a model that stops when it is told "outcome unknown" would make such fixes testable.
 
 ## Validating the tool itself
 
-A testing tool that passes everything proves nothing. It is trusted only after these checks:
+A testing tool that passes everything proves nothing. We trust it only after these checks. Each one says where it stands today.
 
-1. **Contract unit tests.** Every contract is a pure function over a history, so each one gets hand-written good and bad histories with known verdicts.
-2. **Bug zoo.** A toy harness with one switch per bug class:
+1. **Contract unit tests.** Every contract is a function over a history. So each one gets hand-written good and bad histories with known answers. *Today: done (`tests/test_contracts.py`).*
+2. **Bug zoo.** A toy harness with one on/off switch per kind of bug. The design lists:
    - no idempotency key on retry
    - checkpoint written after the effect instead of before
-   - approval checked at request time instead of at execution time
-   - effect still runs after cancellation
+   - approval checked when it is requested instead of when the tool runs
+   - the effect still runs after cancellation
    - malformed arguments passed straight through
 
-   With every bug off, the tool must pass on thousands of seeds (zero false positives). With each bug on, it must fail, and we track how many seeds that takes.
-3. **Mutation testing.** Automatically mutate the correct toy harness (delete a guard, swap two statements) and measure how many mutants the contracts catch.
-4. **Rediscover real bugs.** Pin framework versions that have documented bugs (LangGraph #9622, OpenAI Agents #5573, …). The tool must find each one without being told, and must stop reporting it on the version that fixed it. Also cross-check against the violations reported in the REMIT paper.
-5. **Real-crash cross-check.** In-process crashes are simulated, so every crash bug found is also confirmed with a real subprocess `SIGKILL` against a real database (SQLite/Postgres). This catches cases where the simulation and reality disagree.
-6. **Determinism self-test.** The same seed must give an identical trace across separate processes with different `PYTHONHASHSEED` values.
-7. **Coverage assertions.** Every passing report states how often each risky state was reached (for example "crash between effect and checkpoint: 412 runs"). A pass with zero coverage is reported as "not tested", not as "pass".
-8. **Repro check.** Every shrunk tape must replay to the same failure, and must be no longer than the original.
+   With every bug off, the tool must pass on thousands of seeds (no false alarms). With each bug on, it must fail. We track how many seeds that takes. *Today: built, with the switches `no_idempotency`, `key_at_exec`, `save_late`, `no_arg_validation`, `exit0_on_giveup` and `save_async`. The tests turn on each bug and require it to be found, shrunk and replayed. The correct toy passes 80 seeds per test run, not thousands yet. Approval and cancellation bugs are not in the zoo yet, because the tester can't inject those situations yet.*
+3. **Mutation testing.** Make small automatic changes to the correct toy harness (delete a safety check, swap two lines). Measure how many of these broken versions the contracts catch. *Today: not started.*
+4. **Find real bugs again.** Pin framework versions that have documented bugs (LangGraph #9622, OpenAI Agents #5573, …). The tool must find each one without being told where to look. It must stop reporting it on the version that fixed it. Also compare with the violations reported in the REMIT paper. *Today: LangGraph #9622 and the OpenAI Agents #5573 class are found without hints (`tests/test_frameworks.py`). Checking that they stop on the fixed versions, and the REMIT comparison, are not done.*
+5. **Check against real crashes.** In deep mode, crashes are only simulated. So every crash bug found must also be confirmed with a real `SIGKILL` of a separate process, against a real database (SQLite or Postgres). This catches cases where the simulation and reality disagree. *Today: not needed. Black-box mode only uses real kills and real storage.*
+6. **Determinism self-test.** The same seed must give exactly the same trace in separate processes with different `PYTHONHASHSEED` values. *Today: partly. Every finding is replayed in a fresh harness process and the matrix marks any difference (≈ or ⚠). There is no separate test across `PYTHONHASHSEED` values yet.*
+7. **Coverage numbers.** Every passing report says how often each risky state was reached (for example "crash between effect and checkpoint: 412 runs"). A pass with zero coverage is reported as "not tested", not as "pass". *Today: done. Exploration counts every fault it injected, and the matrix writes `untested`.*
+8. **Repro check.** Every shrunk tape must replay to the same failure. It must be no longer than the original. *Today: done. Shrinking only keeps smaller tapes that fail the same check, and every finding is replayed once more.*
 
 ## Risks
 
-- **Framework nondeterminism**: thread pools and wall-clock reads inside frameworks. Mitigation: async-only paths, patches, and trace diffing that flags leaks instead of hiding them.
-- **Private asyncio internals**: pinned Python versions and a CI self-test.
-- **Adapter churn**: frameworks release often. Pin versions per matrix run and keep adapters thin.
-- **False positives on documented semantics**: the guarantee/documented/violation labelling on each contract.
-- **Hypothesis is slow**: use it only for shrinking; use seeded runs for volume.
+- **Frameworks that are not deterministic on their own**: thread pools, and reads of the real clock inside frameworks. Plan: use async-only code paths, patches, and trace comparison that flags these leaks instead of hiding them.
+- **Private `asyncio` internals** (deep mode): pin Python versions and run a self-test in CI.
+- **Frameworks change often**: they release often, so adapters can break. Pin versions for each matrix run and keep adapters thin.
+- **False alarms on behaviour a framework documents**: the guarantees / documents / violates label on each contract.
+- **Hypothesis is slow** (deep mode): use it only for shrinking; use seeded runs for volume.
 
 ## Open decisions
 
-Decided: the name `harness-tester`, Apache-2.0 (patent grant, common in infrastructure tooling), Python 3.12+.
+Decided: the name `harness-tester`; the Apache-2.0 license (it includes a patent grant and is common for infrastructure tools); Python 3.12 or newer.
 
-1. Whether to report the apparently unreported findings upstream (LangGraph's whole-node retry, the OpenAI Agents SDK kill case).
+1. Whether to report the findings that seem unreported to the framework authors (LangGraph's whole-step retry, the OpenAI Agents SDK kill case).
+
+## Research (2026-11-30)
+
+This section explains why the project exists. Sources were READMEs, code, docs, papers and issue trackers. None of it was run by hand, except where it says "experiment".
+
+### Other tools and studies
+
+| Project | What it does | What it lacks |
+| --- | --- | --- |
+| [Crashlab](https://github.com/Mpasha17/crashlab) | Records and replays model and tool traffic; tool and model faults; adapters for many frameworks | Real crash and resume ("crashed" only means an exception was raised); the "effect happened, ack lost" fault; control of the clock and of task order; shrinking; checks on the world's state |
+| [Agent Reliability Lab](https://github.com/Kkiee/agent-reliability-lab) | Replay and random faults on its own synchronous (one step at a time) runtime | Framework adapters, crash and resume, concurrency, shrinking |
+| [deterministic-agent-simulator](https://github.com/rouviere-german/deterministic-agent-simulator) | Almost everything: a seeded `asyncio` loop, virtual time, timeouts after the effect, crash and restart, contracts, shrinking (the "ddmin" method) | Tests only its own sample agent, which must be built around the simulator's plug-in points |
+| [agent-crashtest](https://github.com/trailofblocks/agent-crashtest) (TypeScript) | An MCP proxy with 9 faults, including a lost reply after the effect; a `SIGKILL` lab; exactly-once checks | Shrinking; only scripted demo agents |
+| [Resume Means Resume](https://arxiv.org/abs/2608.03836) | A conformance study of LangGraph, CrewAI, pydantic-graph, LlamaIndex and AutoGen (`SIGKILL` at every save operation, six properties). It found real violations | A one-off study, not a maintained tool (its linked repository returned 404) |
+| [Permission to Retry](https://arxiv.org/abs/2610.31916), [Idempotency Is Not Recovery](https://arxiv.org/abs/2611.23353), [agent-runtime-laws](https://github.com/yoheinakajima/agent-runtime-laws) | Narrower contracts (whether an approval still holds on a retry, recovery versus removing duplicates, safety of forking and replay) | One-off or narrow scope |
+| [agentic-chaos](https://github.com/DeepAgentLabs/agentic-chaos), [AgentChaos](https://github.com/IntelligentDDS/AgentChaos) | Model and tool faults, a pytest marker | What happens to effects and after crashes |
+| [langgraph checkpoint-conformance](https://raw.githubusercontent.com/langchain-ai/langgraph/main/libs/checkpoint-conformance/README.md) | Tests the storage rules of LangGraph checkpoint savers | What happens to effects and after crashes |
+
+Conclusion: the ideas exist, but in pieces. **What is missing is a reusable, maintained tool that runs real harnesses from other projects under controlled order of events, faults and crashes, shrinks the failures, and publishes a versioned conformance matrix.** That gap is what this project fills.
+
+### Where harness bugs actually come from
+
+- The most common trigger is model output reaching the harness ([arXiv 2607.15684](https://arxiv.org/abs/2607.15684), 255 issues):
+  - unexpected tool arguments 24%
+  - template conflicts 19%
+  - empty responses 5%
+  - context too long 4%
+
+  What users saw: 42% silent (nothing visibly wrong), 28% crash, 13% retry loop.
+- In [arXiv 2604.08906](https://arxiv.org/abs/2604.08906) (409 bugs), the layer that talks to the model and parses its output holds 25% of bugs. It also has the fewest tests. Concurrency bugs are about 1.5%.
+- The issue trackers have many crash-and-resume bugs and approval bugs. They are listed in the contract catalog above.
+
+So the contract catalog starts with handling bad model output and with effects and recovery. Concurrency is supported but is not the main focus.
+
+### Where each framework can be hooked
+
+How hard it is to plug the tester into each framework, for each part:
+
+| Harness | Model | Tools | Saving / crash | Clock |
+| --- | --- | --- | --- | --- |
+| LangGraph | Medium: subclass a fake chat model, or `wrap_model_call` middleware | Easy: `awrap_tool_call` middleware, `interrupt()` | Easy: wrap `BaseCheckpointSaver`, crash between `put_writes` and `put` | Medium-hard: async path only (the sync path uses a thread pool); patch `time.monotonic` in retry |
+| OpenAI Agents SDK | Easy: official `agents.testing.ScriptedModel` (raw-string arguments, parallel calls, errors) | Easy: `RunHooks`, tool guardrails, `needs_approval` | Medium: Sessions plus `RunState` serialization, no checkpoint in the middle of a turn | Easy-medium: pure `asyncio`, `loop.time()` |
+| Pydantic AI | Easy: `FunctionModel` | Easy: capabilities `wrap_tool_execute`, deferred tools | Medium: message history / durable-execution replay | Medium |
+| Google ADK | Easy-medium: subclass `BaseLlm` | Easy: `BasePlugin` callbacks | Medium: wrap `BaseSessionService`, `ResumabilityConfig` | Easy: official hooks for time and ids |
+| Claude Agent SDK | Only at the protocol level: a fake Messages API via `ANTHROPIC_BASE_URL` | Hooks plus in-process MCP tools | Kill the CLI subprocess, `resume` | Hard: it runs a separate Node program |
+
+A protocol-level adapter works with almost any harness: a fake model server that speaks the OpenAI or Anthropic API, plus a fake MCP server. It controls only the model and the tools. It does not control the clock or the harness's saving. This is the approach black-box mode took, with save points added for saving.

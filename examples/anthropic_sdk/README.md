@@ -1,9 +1,26 @@
 # Harness on the official Anthropic SDKs
 
-The same refund agent as `examples/toy_harness`, but the model call goes through the official
-Anthropic SDK (`anthropic` for Python, `@anthropic-ai/sdk` for Node), unmodified. Both SDKs read
-`ANTHROPIC_BASE_URL` (the tester's server root; the SDK appends `/v1/messages`) and
-`ANTHROPIC_API_KEY` from the environment. `HT_STREAM=1` switches to streaming.
+This example is the refund agent from `examples/toy_harness`, but it talks to the model through
+Anthropic's official SDKs for Python and Node. The SDKs retry most errors on their own. The tester
+found two traps. When a streamed reply is cut off, the SDKs throw an error type that a harness may
+not expect. When the tool input in a stream is cut off, the SDKs return an incomplete object and
+raise no error at all.
+
+## How it is built
+
+An SDK (software development kit) is the code library a company publishes so programs can call its
+service. This example uses `anthropic` for Python and `@anthropic-ai/sdk` for Node, with no changes.
+
+Both SDKs read two settings from the environment:
+
+- `ANTHROPIC_BASE_URL`: where to send requests. The tester sets it to the root address of its fake
+  model server. The SDK adds `/v1/messages` to it.
+- `ANTHROPIC_API_KEY`: the key the SDK sends with each request.
+
+`HT_STREAM=1` turns on streaming. Streaming means the model's reply arrives in small pieces while it
+is being written, instead of all at once at the end.
+
+## Run
 
 ```sh
 # Python: any interpreter with `anthropic` installed.
@@ -17,14 +34,24 @@ uv run harness-tester explore --runs 40 -- node examples/anthropic_sdk/harness.m
 HT_STREAM=1 uv run harness-tester explore --runs 40 -- node examples/anthropic_sdk/harness.mjs
 ```
 
-What the SDKs do under faults:
+## What the SDKs do when things go wrong
 
-- Injected 500s and lost replies are retried inside the SDK (`max_retries=2`, 0.5s to 8s backoff).
-  Each retry is its own `model_call` event. Three in a row exhaust the retries and the harness exits 2.
-- A stream cut after the headers is not retried by either SDK. Python raises a raw
-  `httpx2.RemoteProtocolError`, which is not an `anthropic.APIError`. Node raises a plain
-  `AnthropicError("terminated")`, which is not an `APIError`. A harness that catches only
-  `APIError` crashes on a cut stream.
-- Truncated tool input in a stream does not raise. Both SDKs partial-parse `input_json_delta` and
-  return an object that is missing fields (`{}` here), so the harness has to validate `input` itself.
-  Here the payments API rejects it with 400 and the model is asked again.
+- **Server errors and lost replies.** The tester can answer a model call with a server error (HTTP
+  500), or drop the connection so the reply never arrives. The SDK retries both by itself. It tries
+  up to 2 more times (`max_retries=2`). Before each new try it waits a little longer, from 0.5 s up
+  to 8 s. This is called backoff. Each retry shows up in the tester as its own `model_call` event.
+  If three tries in a row fail, the SDK stops trying, and the harness exits with code 2. Code 2
+  means "I gave up, and I know the task failed."
+- **A stream cut off in the middle.** Here the reply starts normally, with its headers (the first
+  part of a reply, which says the reply is on its way). Then the connection closes halfway through.
+  Neither SDK retries this. The error they raise is not the usual SDK error:
+  - Python raises a raw `httpx2.RemoteProtocolError`. It is not an `anthropic.APIError`.
+  - Node raises a plain `AnthropicError("terminated")`. It is not an `APIError`.
+
+  So a harness that catches only `APIError` crashes when a stream is cut.
+- **Tool input cut off in a stream.** In a stream, the tool's input (its arguments, such as the
+  order id and the amount) also arrives in pieces (`input_json_delta`). When those pieces are cut
+  off, neither SDK raises an error. Both SDKs read whatever part arrived and return an object with
+  fields missing (`{}` here). So the harness has to check `input` itself. In this example the
+  payments API rejects the incomplete input with a 400 error ("bad request"), and the harness asks
+  the model again.

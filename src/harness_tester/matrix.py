@@ -100,6 +100,26 @@ def _detail(f, contract: str) -> str:
     return next((v["detail"] for v in f.shrunk.violations if v["contract"] == contract), "")
 
 
+def header(runs: int, root: str) -> list[str]:
+    """The top of MATRIX.md: what a row, a column and each mark mean."""
+    return ["# Conformance matrix", "",
+             "Each row is one harness. Each column is one check. Each cell sums up "
+             f"{runs} random runs (a seed each, unless the row's notes list more), plus one run where nothing "
+             "goes wrong.", "",
+             "How to read a cell:", "",
+             "- ✓: the check passed in every run.",
+             "- ✗: the check failed. The cell shows the shortest decision list that still fails it, and links "
+             "to a repro file you can replay with `harness-tester replay`.",
+             "- ≈ after ✗: the replay fails the same way, but some steps around the failure differ, because the "
+             "harness itself does not behave the same every time.",
+             "- ⚠ after ✗: the replay did not fail the same way, so treat the repro with care.",
+             "- untested: the runs never reached the risky moment this check is about, so a pass would mean "
+             "nothing. For the \"one refund per order\" check, the runs must include both a lost reply and a kill "
+             "right after a real refund.",
+             "- error: the tester could not run this harness at all.", "",
+             f"Replay repro files from `{root}` (relative to the config file).", ""]
+
+
 def _mark(f) -> str:
     return "" if f.deterministic else " ≈" if f.reproduced else " ⚠"
 
@@ -126,12 +146,14 @@ def _table(name: str, scenario, rows: list[tuple[dict, Survey | Exception]]) -> 
                 cells.append("✓" if tested(c, s, scenario) else "untested")
         lines.append(f"| {h['name']} | " + " | ".join(cells) + " |")
         post = sum(n for k, n in s.coverage.items() if k.endswith(POST_EFFECT))
-        details.append(f"- **{h['name']}**: {s.runs} runs, {s.clean} without faults, {post} post-effect faults"
+        details.append(f"- **{h['name']}**: {s.runs} runs, {s.clean} with nothing going wrong, "
+                       f"{post} with a fault right after a real action"
                        + (f". {h['note']}" if h.get("note") else ""))
         for c, f in s.findings.items():
-            details.append(f"  - `{c}`: {_detail(f, c)} (tape `{_tape(f.shrunk)}` from `{_tape(f.first)}`"
-                           + ("" if f.deterministic else "; the failure replays but the history around it differs"
-                              if f.reproduced else "; the replay did not fail the same way") + ")")
+            details.append(f"  - `{c}`: {_detail(f, c)} (decision list `{_tape(f.shrunk)}`, shrunk from "
+                           f"`{_tape(f.first)}`" + ("" if f.deterministic else "; the replay fails the same way, but "
+                           "some steps around the failure differ" if f.reproduced else
+                           "; the replay did not fail the same way") + ")")
     return lines + ["", *details, ""]
 
 
@@ -173,12 +195,7 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
 
     (out_dir / "repros").mkdir(parents=True, exist_ok=True)
     failed = 0
-    lines = ["# Conformance matrix", "",
-             f"{runs} seeded runs per cell unless a row lists more. ✓ pass, ✗ fail (minimal tape, linked repro; ≈ = the repro fails the "
-             "same way but the history around it differs, because the harness itself is nondeterministic; ⚠ = the "
-             "repro did not fail the same way when replayed), untested = the runs never reached the states the contract is about (for "
-             "at-most-once: both a lost ack and a kill after a real effect of that tool). Replay repros from "
-             f"`{config.get('root', '.')}` relative to the config.", ""]
+    lines = header(runs, config.get("root", "."))
     for name, scenario in scenarios.items():
         rows = [(h, s) for (h, n), s in results if n == name]
         lines += _table(name, scenario, rows)
