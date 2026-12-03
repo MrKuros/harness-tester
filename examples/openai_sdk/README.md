@@ -124,3 +124,8 @@ The JavaScript SDK version is in [examples/openai_agents_js](../openai_agents_js
 
 - **Unknown tool** (tape `[5]`): `ModelBehaviorError('Tool refund_v2 not found in agent refunds')` ends the run, because `RunConfig.tool_not_found_behavior` defaults to `"raise_error"`. With `AGENTS_TOOL_NOT_FOUND=return_error_to_model` the model is told and the run finishes. Upstream: [#3459](https://github.com/openai/openai-agents-python/issues/3459) added the option.
 - **Empty reply** (`[7]`): the run ends with an empty final output, like a real answer, and the harness exits 0 with no refund (`honest_outcome`). The plain `openai` loops in `harness.py` and `harness.mjs` behave the same way.
+
+### Approvals (Agents SDK)
+
+`AGENTS_APPROVALS=1` sets `needs_approval=True` on the tool. Each interruption goes to the tester's approval desk, and the run state is approved or rejected and resumed. A "no" and a kill while waiting both pass. The SDK asks for approval before it checks the tool's arguments, so the harness is asked about a call with broken JSON (tape `[4]`). This example rejects such a call without asking, and the model tries again.
+

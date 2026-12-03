@@ -160,6 +160,14 @@ APPROVAL_CASES = [
 ]
 
 
+def test_agents_py_asks_for_approval_before_checking_the_arguments(monkeypatch):
+    # Broken JSON (tape [4]) still reaches the approval step; the example rejects it without asking.
+    monkeypatch.chdir(ROOT)
+    harness = {**AGENTS_PY, "cmd": ["env", "AGENTS_APPROVALS=1", *AGENTS_PY["cmd"]]}
+    r = run(load("refund_approval"), _setup(harness), Choices(tape=[4]))
+    assert not r.violations, (r.violations, r.stderr[-1500:])
+
+
 @pytest.mark.parametrize("name, harness, force", APPROVAL_CASES, ids=[f"{c[0]}, {c[2]}" for c in APPROVAL_CASES])
 def test_approvals(name, harness, force, monkeypatch):
     monkeypatch.chdir(ROOT)

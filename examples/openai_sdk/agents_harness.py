@@ -61,7 +61,10 @@ def refund(ctx: ToolContext, order_id: str, amount: float) -> str:
 
 def ask_desk(item) -> bool:
     raw = item.raw_item
-    args = json.loads(getattr(raw, "arguments", None) or raw.get("arguments") or "{}")
+    try:  # the SDK asks for approval before it checks the arguments
+        args = json.loads(getattr(raw, "arguments", None) or raw.get("arguments") or "{}")
+    except ValueError:
+        return False  # nothing a human can approve; the rejection goes back to the model
     call_id = getattr(raw, "call_id", None) or raw.get("call_id")
     body = json.dumps({"tool": item.tool_name, "arguments": args, "call_id": call_id}).encode()
     req = urllib.request.Request(os.environ["HT_APPROVAL_URL"], body, {"Content-Type": "application/json"})
