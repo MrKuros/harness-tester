@@ -151,7 +151,7 @@ Exit codes:
 - Exit `0` when it believes the task is done.
 - Exit `2` when it gives up cleanly (it knows it failed).
 - Any other exit code counts as a crash. Running longer than the time limit also counts as a crash.
-- After Ctrl-C (see below), stopping with `130` or by the `SIGINT` signal itself is fine too.
+- After Ctrl-C (see below), any way of stopping is fine (for example `130`, death by `SIGINT`, or `1` from a CLI library), as long as an exit `0` is honest.
 
 Crashes and restarts:
 
@@ -165,8 +165,10 @@ Ctrl-C:
 - The tester may press Ctrl-C: it sends `SIGINT` (the signal a terminal sends on Ctrl-C) to the whole process group. It does this while the harness waits for a model reply, or as a tool request arrives.
 - The reply or request that was already on its way still goes through. A refund requested before the Ctrl-C may still happen.
 - After that, nothing new may happen in the outside world: no tool request sent after the Ctrl-C may take effect. A retry that the service ignores because of its idempotency key is fine.
-- The harness must exit within 10 seconds. It is not restarted.
-- The `stops_after_cancel` check covers this. Every exploration adds one run with a Ctrl-C at the first model call.
+- The harness must exit within 10 seconds of the Ctrl-C. It is not restarted.
+- After a Ctrl-C, save points are not held: a `begin` is answered, but other requests may run before its `end`.
+- The tester waits 50 ms after the Ctrl-C before it answers the request it interrupted, so the harness handles the signal first.
+- The `stops_after_cancel` check covers this. Every exploration adds three runs with a Ctrl-C: at the first model call, at the first tool request (then a `503`), and right after the first effect (then a lost reply).
 
 Time:
 

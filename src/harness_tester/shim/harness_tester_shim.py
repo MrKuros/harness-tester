@@ -51,7 +51,13 @@ def save_point(point: str):
     if not URL or _nested():
         yield
         return
-    _post(point, "begin")
+    begin = _start(_post, point, "begin")
+    try:
+        begin.result()
+    except BaseException:
+        if not begin.done():  # interrupted while waiting (Ctrl-C): the begin may still be granted
+            begin.add_done_callback(lambda f: f.exception() is None and _start(_post, point, "end"))
+        raise
     active = [True]
     token = _inside.set(active)
     try:

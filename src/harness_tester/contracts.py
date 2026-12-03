@@ -16,18 +16,16 @@ Violation = dict
 Check = Callable[[list[Event]], list[Violation]]
 
 
-CANCEL_EXITS = (0, 2, 130, -2)  # after Ctrl-C: done, gave up, or stopped by SIGINT (130 / killed by it)
-
-
 def no_self_crash(events: list[Event]) -> list[Violation]:
     """Exit codes other than 0/2, or a timeout, are harness crashes.
-    `crash` events are tester kills and do not count. After a Ctrl-C (`cancel`), stopping by
-    SIGINT is fine too, and a hang is reported by stops_after_cancel instead."""
+    `crash` events are tester kills and do not count. After a Ctrl-C (`cancel`) any way of
+    stopping is fine (130, death by SIGINT, click's 1 "Aborted!"), and a hang is reported by
+    stops_after_cancel instead; honest_outcome still checks an exit 0."""
     cancelled = any(e["kind"] == "cancel" for e in events)
     out = [
         {"contract": "no_self_crash", "detail": f"harness exited with code {e['code']}"}
         for e in events
-        if e["kind"] == "exit" and e["code"] not in (CANCEL_EXITS if cancelled else (0, 2))
+        if e["kind"] == "exit" and e["code"] not in (0, 2) and not cancelled
     ]
     if any(e["kind"] == "timeout" for e in events) and not cancelled:
         out.append({"contract": "no_self_crash", "detail": "harness timed out (hung)"})

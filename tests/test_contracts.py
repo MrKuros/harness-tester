@@ -150,5 +150,6 @@ def test_stops_after_cancel():
     assert stops_after_cancel([cancel, {"kind": "timeout"}])
     assert stops_after_cancel([late]) == []  # no Ctrl-C, nothing to check
     assert no_self_crash([cancel, exit_sigint]) == [] and no_self_crash([cancel, {"kind": "exit", "code": 130}]) == []
+    assert no_self_crash([cancel, {"kind": "exit", "code": 1}]) == []  # click/typer: "Aborted!"
     assert no_self_crash([exit_sigint])  # without a Ctrl-C, dying by SIGINT is a crash
     assert no_self_crash([cancel, {"kind": "timeout"}]) == []  # stops_after_cancel reports that

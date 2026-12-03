@@ -38,6 +38,8 @@ from harness_tester.wire import FORMATS
 
 INCARNATION_TIMEOUT = 30.0  # seconds one harness process may run before it counts as hung
 CANCEL_GRACE = 10.0         # seconds a harness may take to exit after Ctrl-C (SIGINT)
+CANCEL_SETTLE = 0.05        # seconds between the Ctrl-C and the answer it interrupts, so the harness
+                            # handles the signal first on every replay
 ARRIVAL_WINDOW = 0.005   # seconds each request waits, so concurrent requests are seen together
 PARALLEL_WINDOW = 0.05   # used once the harness has shown it sends parallel requests (20 ms was flaky for LangGraph's background saves)
 
@@ -103,8 +105,9 @@ class Sim:
         self.holding = False  # a save point is between begin and end: nothing else may run
         self._freed = 0.0     # when the last request finished; the next pick waits a window after it
         self.cancelled_at: float | None = None  # monotonic time of the Ctrl-C, if the tester sent one
-        self._cancel_ticket = 0  # requests with a later ticket arrived after the Ctrl-C
-        self._local = threading.local()  # the ticket of the request this server thread is handling
+        self._cancel_ticket = 0  # requests numbered after this arrived after the Ctrl-C
+        self._arrivals = 0       # requests numbered as their first line arrives (before the body is read)
+        self._local = threading.local()  # the arrival number of the request this server thread is handling
         self.issued: dict[str, dict] = {}  # tool-call id -> the scripted call it was issued for
         self.passes: Counter = Counter()   # fault point -> decisions made there so far
 
@@ -138,11 +141,17 @@ class Sim:
         its answer (it was sent before the Ctrl-C); the run ends when the harness exits."""
         with self.lock:
             self.log("cancel")
-            self.cancelled_at, self._cancel_ticket = time.monotonic(), self._tickets
+            self.cancelled_at, self._cancel_ticket = time.monotonic(), self._arrivals
             try:
                 os.killpg(self.proc.pid, signal.SIGINT)
             except (ProcessLookupError, PermissionError):
                 pass
+            time.sleep(CANCEL_SETTLE)
+
+    def arrive(self) -> int:
+        with self._gate:
+            self._arrivals += 1
+            return self._arrivals
 
     def arrived_after_cancel(self) -> bool:
         return self.cancelled_at is not None and getattr(self._local, "ticket", 0) > self._cancel_ticket
@@ -157,7 +166,7 @@ class Sim:
     def _stale(self, gen: int) -> bool:
         return gen != self.gen or self.killed or self.closed
 
-    def handle(self, gen: int, order_key: str, route):
+    def handle(self, gen: int, order_key: str, route, arrival: int = 0):
         """Run `route()` for a request from incarnation `gen`. Requests run one at a time;
         concurrent ones are ordered by the tape. Requests from dead incarnations are dropped
         without taking part in ordering."""
@@ -198,7 +207,7 @@ class Sim:
                 self._gate.wait(quiet if free and quiet > 0 else 0.05)  # timeout: a kill inside a save point frees the gate unnotified
             self._pending.remove(ticket)
             self._active, self._picked = ticket, None
-        self._local.ticket = ticket[1]
+        self._local.ticket = arrival
         try:
             with self.lock:
                 if self._stale(gen):
@@ -217,8 +226,10 @@ class Sim:
     def save_end(self, gen: int, point: str):
         """End of a save point: not ordered (the gate is held for it), may crash, frees the gate."""
         with self.lock:
-            if self._stale(gen) or not self.holding:
-                return None if self._stale(gen) else (400, {"error": "save point end without begin"})
+            if self._stale(gen):
+                return None
+            if not self.holding:  # after a Ctrl-C saves are not held, so their ends are fine
+                return (200, {}) if self.cancelled_at is not None else (400, {"error": "save point end without begin"})
             self.log("saved", point=point)
             out = (200, {})
             if self.fault(f"save:{point}", ["crash_after"]):
@@ -318,6 +329,7 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
             self.wfile.write(data)
 
         def _dispatch(self):
+            arrival = sim.arrive()  # before the body: a request sent before a Ctrl-C is numbered before it
             try:
                 if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
                     raw = _read_chunked(self.rfile)
@@ -339,7 +351,8 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
                     return self._reply(sim.save_end(self.gen, str(body.get("point"))))
                 return self._reject(400, 'expected {"point": str, "phase": "begin"|"end"}')
             order_key = f"{self.command} {self.path} {json.dumps(_stable(body), sort_keys=True)}"
-            self._reply(sim.handle(self.gen, order_key, lambda: handle(self.command, self.path, self.headers, body)))
+            self._reply(sim.handle(self.gen, order_key, lambda: handle(self.command, self.path, self.headers, body),
+                                   arrival))
 
         def _reply(self, out):
             if out is None:  # lost response or killed harness: close without replying
@@ -401,7 +414,9 @@ def _save_begin(sim: Sim, body):
     if sim.fault(f"save:{point}", ["crash_before"]):
         sim.crash()
         return None
-    sim.holding = True
+    # After a Ctrl-C nothing is held: a begin whose waiting thread the Ctrl-C interrupted would
+    # never send its end, and the run ends anyway.
+    sim.holding = sim.cancelled_at is None
     return 200, {}
 
 
@@ -548,8 +563,9 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                         sim.proc.wait(timeout=0.05)
                         break
                     except subprocess.TimeoutExpired:
-                        late = sim.cancelled_at is not None and time.monotonic() > sim.cancelled_at + CANCEL_GRACE
-                        if late or time.monotonic() > started + INCARNATION_TIMEOUT:
+                        now = time.monotonic()
+                        if (now > sim.cancelled_at + CANCEL_GRACE if sim.cancelled_at is not None
+                                else now > started + INCARNATION_TIMEOUT):  # after a Ctrl-C: the full grace
                             hung = True
                             break
                 # Always: children it left running must not outlive their incarnation.
@@ -675,7 +691,8 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     # Before the seeds: one run that injects nothing, so completes_without_faults is always
     # checked (a harness with many save points is never fault-free by chance), and one run per
     # model mistake with only that mistake, so recovery from each one is always checked.
-    fixed = [Choices(tape=[])] + [Choices(tape=[], force=kind) for kind in (*MISTAKES, "cancel")]
+    forced = (*MISTAKES, "cancel", "cancel_then_fail", "cancel_then_lost_ack")  # each at its first chance
+    fixed = [Choices(tape=[])] + [Choices(tape=[], force=kind) for kind in forced]
     for choices in [*fixed, *(Choices(seed=s, p=p) for s in range(seed, seed + runs))]:
         r = run(scenario, cmd, choices, out.overlap)
         out.runs += 1

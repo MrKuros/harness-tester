@@ -136,9 +136,9 @@ def test_a_harness_can_ask_for_more_runs_and_the_cli_overrides_it(tmp_path, monk
     (tmp_path / "m.json").write_text(json.dumps(config))
     run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"))
     table = (tmp_path / "out" / "MATRIX.md").read_text()
-    assert "**few**: 8 runs" in table and "**more**: 10 runs" in table  # plus 6 fixed runs (clean, 4 mistakes, Ctrl-C)
+    assert "**few**: 10 runs" in table and "**more**: 12 runs" in table  # plus 8 fixed runs (clean, 4 mistakes, 3 Ctrl-C)
     run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"), runs=1)
-    assert "**more**: 7 runs" in (tmp_path / "out" / "MATRIX.md").read_text()
+    assert "**more**: 9 runs" in (tmp_path / "out" / "MATRIX.md").read_text()
 
 
 def test_recovery_counts_as_tested_only_when_every_injected_mistake_ran_alone():

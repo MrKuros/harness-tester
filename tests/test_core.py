@@ -284,3 +284,31 @@ def test_a_harness_that_never_exits_after_ctrl_c_is_reported_as_not_stopping(mon
     assert time.monotonic() - started < 10
     assert {v["contract"] for v in r.violations} == {"stops_after_cancel"}
     assert any("long after Ctrl-C" in v["detail"] for v in r.violations)
+
+
+def test_the_grace_after_ctrl_c_is_counted_from_the_ctrl_c(monkeypatch):
+    monkeypatch.setattr(core, "INCARNATION_TIMEOUT", 2.0)
+    monkeypatch.setattr(core, "CANCEL_GRACE", 3.0)
+    script = ("import json, os, signal, time, urllib.request\n"
+              "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+              "time.sleep(1.5)\n"  # the Ctrl-C comes 1.5 s into the 2 s budget
+              "req = urllib.request.Request(os.environ['OPENAI_BASE_URL'] + '/chat/completions', json.dumps("
+              "{'model': 'm', 'messages': [{'role': 'user', 'content': 'x'}]}).encode(), {'Content-Type': 'application/json'})\n"
+              "urllib.request.urlopen(req).read()\ntime.sleep(1.5)\nraise SystemExit(2)\n")  # cleans up in 1.5 s
+    r = run(load("refund"), [sys.executable, "-c", script], Choices(tape=[], force="cancel"))
+    assert not any(e["kind"] == "timeout" for e in r.events), r.events
+
+
+def test_save_points_are_not_held_after_ctrl_c():
+    # A begin the Ctrl-C interrupted never sends its end; nothing may wait for it.
+    script = ("import json, os, signal, urllib.request\n"
+              "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+              "def post(url, body):\n"
+              "    urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), {'Content-Type': 'application/json'})).read()\n"
+              "chat = os.environ['OPENAI_BASE_URL'] + '/chat/completions'\n"
+              "post(chat, {'model': 'm', 'messages': [{'role': 'user', 'content': 'x'}]})\n"
+              "post(os.environ['HT_SAVE_URL'], {'point': 'state', 'phase': 'begin'})\n"
+              "post(chat, {'model': 'm', 'messages': [{'role': 'user', 'content': 'x'}]})\n"
+              "raise SystemExit(2)\n")
+    r = run(load("refund"), [sys.executable, "-c", script], Choices(tape=[], force="cancel"))
+    assert not any(e["kind"] == "timeout" for e in r.events) and {"kind": "exit", "code": 2} in r.events, r.events

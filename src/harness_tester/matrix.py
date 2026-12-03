@@ -94,8 +94,9 @@ def tested(contract: str, s: Survey, scenario) -> bool:
         return any(all(s.coverage[f"tool:{t}:{k}"] for k in POST_EFFECT) for t in tools)
     if contract == "completes_without_faults":
         return s.clean > 0
-    if contract == "stops_after_cancel":
-        return any(k.endswith(":cancel") for k, n in s.coverage.items() if n)
+    if contract == "stops_after_cancel":  # a Ctrl-C at a model call and one at a tool request
+        hits = [k for k, n in s.coverage.items() if n and k.split(":")[-1].startswith("cancel")]
+        return any(k.startswith("model:") for k in hits) and any(k.startswith("tool:") for k in hits)
     if contract == "recovers_from_model_mistakes":  # every kind of mistake injected, each alone in some run
         injected = {k for k in MISTAKES if s.coverage[f"model:{k}"]}
         return bool(injected) and injected <= set(s.only_mistakes)

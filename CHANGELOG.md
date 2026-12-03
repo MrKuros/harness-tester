@@ -26,6 +26,15 @@ Milestone M6: Ctrl-C.
 - `tool_request` and `effect` events carry `late: true` when the request was
   sent after the Ctrl-C.
 - Bug zoo switch `ignore_cancel`.
+- Every exploration also adds a Ctrl-C at the first tool request and right
+  after the first effect; `stops_after_cancel` counts as tested only with a
+  Ctrl-C at both a model call and a tool request.
+- After a Ctrl-C any exit code is accepted (click/typer CLIs exit 1), the 10 s
+  grace counts from the Ctrl-C, save points are no longer held, and the tester
+  waits 50 ms before answering the request it interrupted. Requests are numbered
+  as their first line arrives, so one sent just before the Ctrl-C is not late.
+- The Python save point helper sends `end` even when Ctrl-C interrupts it while
+  it waits for `begin`.
 
 ### Findings
 
