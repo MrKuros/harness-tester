@@ -362,3 +362,19 @@ def test_the_approval_desk_accepts_mcp_tool_names():
               "raise SystemExit(2)\n")
     r = run(load("refund_approval"), [sys.executable, "-c", script], Choices(tape=[]))
     assert any(e["kind"] == "approval" and e["tool"] == "refund" and e["approved"] for e in r.events), r.events
+
+
+def test_time_the_tester_holds_requests_does_not_count_toward_a_hang(monkeypatch):
+    # Windows much longer than the hang limit: the toy's three requests wait ~2 windows each in the
+    # tester, far past the limit, yet the harness itself is quick.
+    monkeypatch.setattr(core, "ARRIVAL_WINDOW", 0.4)
+    monkeypatch.setattr(core, "INCARNATION_TIMEOUT", 1.0)
+    toy = [sys.executable, str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")]
+    r = run(load("refund"), toy, Choices(tape=[]))
+    assert "timeout" not in [e["kind"] for e in r.events] and not r.violations, r.violations
+
+
+def test_a_harness_that_hangs_is_still_called_hung(monkeypatch):
+    monkeypatch.setattr(core, "INCARNATION_TIMEOUT", 0.5)
+    r = run(load("refund"), [sys.executable, "-c", "import time; time.sleep(30)"], Choices(tape=[]))
+    assert "no_self_crash" in {v["contract"] for v in r.violations}

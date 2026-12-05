@@ -106,13 +106,14 @@ One run goes like this:
 
 ### Faults the tester injects today
 
-The full list is in `PROTOCOL.md` ("Faults the tester can inject").
+The full list is in `PROTOCOL.md` ("Faults the tester can cause").
 
 | Where | Faults |
 | --- | --- |
-| Model call | HTTP 500 error; reply lost; kill the harness; malformed tool arguments; stream cut in half (streaming only) |
-| Tool request | `503` error before the effect; kill before the effect. After a real effect: reply lost (lost ack), or kill |
+| Model call | HTTP 500 error; reply lost; kill the harness; malformed tool arguments; stream cut in half (streaming only); model mistakes (unknown tool, missing argument, empty reply); a reused call id (Chat Completions only); Ctrl-C |
+| Tool request | `503` error before the effect; kill before the effect; Ctrl-C. After a real effect: reply lost (lost ack), or kill, or Ctrl-C then reply lost |
 | Save point | kill just before the save; kill just after the save |
+| Approval | the human says no; kill while the harness waits |
 
 ### Save points (M3, M4)
 

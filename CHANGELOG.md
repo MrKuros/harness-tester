@@ -10,7 +10,12 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- Time a request spends waiting inside the tester (the windows that group
+  parallel requests) no longer counts toward the 30 s hang limit, up to another
+  30 s. A harness with many queued requests could be reported as hung.
+- DESIGN.md's fault table was missing the faults added since M5.
 
 ## [0.8.0] - 2026-12-05
 

@@ -116,6 +116,9 @@ class Sim:
         self.passes: Counter = Counter()   # fault point -> decisions made there so far
         self.offered: set[str] = set()     # every fault this run could have injected
         self.wrong: set = set()            # call ids already logged as `wrong_result`
+        # Seconds requests spent in the tester's own waits (arrival and quiet windows). They are added
+        # to the hang deadline, so a harness is never called hung for time the tester held it.
+        self.delay = 0.0
 
     def log(self, kind: str, **data) -> None:
         with self.lock:
@@ -189,11 +192,13 @@ class Sim:
         # ponytail: fixed arrival windows; requests of one parallel batch must arrive less
         # than a window apart. Longer once overlap is seen (in this run or an earlier one of
         # the same exploration), since harnesses that send parallel requests keep doing it.
+        window = PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW
         try:
-            time.sleep(PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW)
+            time.sleep(window)
         finally:
             with self._gate:
                 self._settling -= 1
+                self.delay += window
                 self._gate.notify_all()
         with self._gate:
             # Pick only once the batch is quiet: nothing running, nobody still arriving.
@@ -206,13 +211,19 @@ class Sim:
                     return None
                 # A thread that just got its answer sends its next request soon: wait a window
                 # after each release, so it joins the batch the same way on every replay.
-                # ponytail: a queued request pays up to two windows (arrival + quiet); a harness with
-                # hundreds of queued requests per incarnation could near INCARNATION_TIMEOUT.
+                # A queued request pays up to two windows (arrival + quiet); both count in `delay`.
+                # ponytail: parallel requests' windows overlap and are all counted, which only lengthens
+                # the deadline by a few windows per request; a hung harness sends none.
                 quiet = self._freed + (PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW) - time.monotonic()
                 free = self._active is None and self._settling == 0
                 if free and quiet <= 0 and self._next() == ticket:
                     break
-                self._gate.wait(quiet if free and quiet > 0 else 0.05)  # timeout: a kill inside a save point frees the gate unnotified
+                if free and quiet > 0:  # the tester's own wait: measured, since a notify may end it early
+                    t = time.monotonic()
+                    self._gate.wait(quiet)
+                    self.delay += time.monotonic() - t
+                else:
+                    self._gate.wait(0.05)  # timeout: a kill inside a save point frees the gate unnotified
             self._pending.remove(ticket)
             self._active, self._picked = ticket, None
         self._local.ticket = arrival
@@ -578,7 +589,7 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                     # New session = own process group, so a kill also reaches wrapped commands.
                     sim.proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                                 stderr=err, start_new_session=True)
-                hung, started = False, time.monotonic()
+                hung, started, delay0 = False, time.monotonic(), sim.delay
                 while True:
                     try:
                         sim.proc.wait(timeout=0.05)
@@ -586,7 +597,9 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                     except subprocess.TimeoutExpired:
                         now = time.monotonic()
                         if (now > sim.cancelled_at + CANCEL_GRACE if sim.cancelled_at is not None
-                                else now > started + INCARNATION_TIMEOUT):  # after a Ctrl-C: the full grace
+                                # time the tester held the harness doesn't count, up to one more timeout
+                                # (a harness looping on requests forever must still end)
+                                else now > started + INCARNATION_TIMEOUT + min(sim.delay - delay0, INCARNATION_TIMEOUT)):
                             hung = True
                             break
                 # Always: children it left running must not outlive their incarnation.

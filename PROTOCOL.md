@@ -175,7 +175,7 @@ Ctrl-C:
 
 Time:
 
-- Each process may run for at most 30 seconds. Longer counts as a hang.
+- Each process may run for at most 30 seconds. Longer counts as a hang. Time its requests spend waiting inside the tester (the short windows that group parallel requests) does not count, up to another 30 seconds.
 
 With nothing going wrong:
 
@@ -304,7 +304,7 @@ You use a tape with `harness-tester run --tape`.
 
 - Each decision is one number. The numbers are in the order the decisions happen.
 - 0 always means "no fault".
-- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call gives a value for a required argument), empty reply (unless the scripted reply is already empty). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply. Ctrl-C (`cancel`) comes next: 8 for a refund reply that is not streamed, 5 for a final text reply. `reuse_id` comes after it, when it applies: 9 for the two-refund reply of `refund_pair`.
+- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call gives a value for a required argument), empty reply (unless the scripted reply is already empty). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply. Ctrl-C (`cancel`) comes next: 8 for a refund reply that is not streamed, 5 for a final text reply. `reuse_id` comes after it, when it applies (Chat Completions only, see the table): 9 for the two-refund reply of `refund_pair`, and 9 for a refund reply asked again after an earlier call.
 - A tool request makes one decision before the effect: 1 = 503, 2 = kill, 3 = Ctrl-C, 4 = Ctrl-C then 503. If the effect happened, it makes one more decision after it: 1 = lost ack, 2 = kill, 3 = Ctrl-C then lost ack.
 - After a Ctrl-C, no more fault decisions are made.
 - A save point makes one decision at `begin` and one at `end`: 1 = kill.
