@@ -57,6 +57,7 @@ async function ask(client, messages) {
 const client = new Anthropic(); // ANTHROPIC_BASE_URL / ANTHROPIC_API_KEY from env
 let messages = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")).messages
                                  : [{ role: "user", content: env.HT_TASK }];
+let failures = 0; // model calls failed in a row
 for (let i = 0; i < 10; i++) {
   const last = messages.findLastIndex((m) => m.role === "assistant");
   const uses = last >= 0 ? messages[last].content.filter((b) => b.type === "tool_use") : [];
@@ -80,8 +81,11 @@ for (let i = 0; i < 10; i++) {
       // APIError: connection and status errors after SDK retries. A stream cut mid-body is a plain
       // AnthropicError("terminated") wrapping undici's TypeError, not an APIError.
       if (!(e instanceof Anthropic.AnthropicError)) throw e;
-      giveUp(`model: ${e}`);
+      // The SDK does not retry a cut stream: ask once more, then give up.
+      if (++failures === 2) giveUp(`model: ${e}`);
+      continue;
     }
+    failures = 0;
     if (!r.content.length) continue; // an empty reply is not an answer: ask again
     messages.push({ role: "assistant", content: r.content });
     save(messages); // write-ahead: persist the call before running it

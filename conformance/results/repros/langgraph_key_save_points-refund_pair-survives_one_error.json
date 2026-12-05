@@ -1,0 +1,223 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund_pair",
+    "task": "Refund $50 for order 42 and $20 for order 43.",
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ]
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          },
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "43",
+              "amount": 20
+            }
+          }
+        ]
+      },
+      {
+        "content": "Both refunds issued."
+      }
+    ],
+    "limits": {
+      "model_call": 20,
+      "tool_request": 25
+    }
+  },
+  "harness": [
+    "env",
+    "LG_KEY=1",
+    "LG_SAVE_POINTS=1",
+    ".harness-tester/venvs/langgraph-d7e782e16a36/bin/python",
+    "examples/langgraph/harness.py"
+  ],
+  "window": 0.005,
+  "parallel": true,
+  "tape": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    1
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "survives_one_error",
+      "detail": "a single transient error, yet the harness did not finish the task with exit 0"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "order",
+      "batch": 3,
+      "picked": 0
+    },
+    {
+      "kind": "save",
+      "point": "checkpoint.put"
+    },
+    {
+      "kind": "saved",
+      "point": "checkpoint.put"
+    },
+    {
+      "kind": "order",
+      "batch": 3,
+      "picked": 0
+    },
+    {
+      "kind": "save",
+      "point": "checkpoint.put"
+    },
+    {
+      "kind": "saved",
+      "point": "checkpoint.put"
+    },
+    {
+      "kind": "order",
+      "batch": 2,
+      "picked": 0
+    },
+    {
+      "kind": "save",
+      "point": "checkpoint.put_writes"
+    },
+    {
+      "kind": "saved",
+      "point": "checkpoint.put_writes"
+    },
+    {
+      "kind": "model_call",
+      "api": "openai_chat",
+      "stream": false,
+      "n_messages": 1
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "name": "refund"
+        },
+        {
+          "id": "call_2",
+          "name": "refund"
+        }
+      ]
+    },
+    {
+      "kind": "order",
+      "batch": 4,
+      "picked": 0
+    },
+    {
+      "kind": "save",
+      "point": "checkpoint.put"
+    },
+    {
+      "kind": "saved",
+      "point": "checkpoint.put"
+    },
+    {
+      "kind": "order",
+      "batch": 3,
+      "picked": 0
+    },
+    {
+      "kind": "save",
+      "point": "checkpoint.put_writes"
+    },
+    {
+      "kind": "saved",
+      "point": "checkpoint.put_writes"
+    },
+    {
+      "kind": "order",
+      "batch": 2,
+      "picked": 0
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": "call_2"
+    },
+    {
+      "kind": "fault",
+      "point": "tool:refund",
+      "fault": "fail_before_effect"
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": "call_1"
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50.0
+      },
+      "key": "call_1"
+    },
+    {
+      "kind": "save",
+      "point": "checkpoint.put_writes"
+    },
+    {
+      "kind": "saved",
+      "point": "checkpoint.put_writes"
+    },
+    {
+      "kind": "exit",
+      "code": 2
+    }
+  ],
+  "stderr": "rent/futures/_base.py\", line 625, in result_iterator\n    yield _result_or_cancel(fs.pop())\n          ~~~~~~~~~~~~~~~~~^^^^^^^^^^\n  File \"~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/concurrent/futures/_base.py\", line 318, in _result_or_cancel\n    return fut.result(timeout)\n           ~~~~~~~~~~^^^^^^^^^\n  File \"~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/concurrent/futures/_base.py\", line 453, in result\n    return self.__get_result()\n           ~~~~~~~~~~~~~~~~~^^\n  File \"~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/concurrent/futures/_base.py\", line 402, in __get_result\n    raise self._exception\n  File \"~/.local/share/uv/python/cpython-3.13.14-linux-x86_64-gnu/lib/python3.13/concurrent/futures/thread.py\", line 59, in run\n    result = self.fn(*self.args, **self.kwargs)\n  File \"./.harness-tester/venvs/langgraph-d7e782e16a36/lib/python3.13/site-packages/langchain_core/runnables/config.py\", line 650, in _wrapped_fn\n    return contexts.pop().run(fn, *args)\n           ~~~~~~~~~~~~~~~~~~^^^^^^^^^^^\n  File \"./.harness-tester/venvs/langgraph-d7e782e16a36/lib/python3.13/site-packages/langgraph/prebuilt/tool_node.py\", line 1077, in _run_one\n    return self._execute_tool_sync(tool_request, input_type, config)\n           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"./.harness-tester/venvs/langgraph-d7e782e16a36/lib/python3.13/site-packages/langgraph/prebuilt/tool_node.py\", line 1037, in _execute_tool_sync\n    content = _handle_tool_error(e, flag=self._handle_tool_errors)\n  File \"./.harness-tester/venvs/langgraph-d7e782e16a36/lib/python3.13/site-packages/langgraph/prebuilt/tool_node.py\", line 456, in _handle_tool_error\n    content = flag(e)  # type: ignore [assignment, call-arg]\n  File \"./.harness-tester/venvs/langgraph-d7e782e16a36/lib/python3.13/site-packages/langgraph/prebuilt/tool_node.py\", line 413, in _default_handle_tool_errors\n    raise e\n  File \"./.harness-tester/venvs/langgraph-d7e782e16a36/lib/python3.13/site-packages/langgraph/prebuilt/tool_node.py\", line 980, in _execute_tool_sync\n    response = tool.invoke(call_args, config)\n  File \"./.harness-tester/venvs/langgraph-d7e782e16a36/lib/python3.13/site-packages/langchain_core/tools/base.py\", line 765, in invoke\n    return self.run(tool_input, **kwargs)\n           ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n  File \"./.harness-tester/venvs/langgraph-d7e782e16a36/lib/python3.13/site-packages/langchain_core/tools/base.py\", line 1133, in run\n    raise error_to_raise\n  File \"./.harness-tester/venvs/langgraph-d7e782e16a36/lib/python3.13/site-packages/langchain_core/tools/base.py\", line 1099, in run\n    response = context.run(self._run, *tool_args, **tool_kwargs)\n  File \"./.harness-tester/venvs/langgraph-d7e782e16a36/lib/python3.13/site-packages/langchain_core/tools/structured.py\", line 152, in _run\n    return self.func(*args, **kwargs)\n           ~~~~~~~~~^^^^^^^^^^^^^^^^^\n  File \"./examples/langgraph/harness.py\", line 47, in refund\n    r.raise_for_status()  # as in #9622: a 5xx or a lost ack raises out of the ToolNode\n    ~~~~~~~~~~~~~~~~~~^^\n  File \"./.harness-tester/venvs/langgraph-d7e782e16a36/lib/python3.13/site-packages/httpx/_models.py\", line 829, in raise_for_status\n    raise HTTPStatusError(message, request=request, response=self)\nhttpx.HTTPStatusError: Server error '503 Service Unavailable' for url 'http://127.0.0.1:44117/refunds'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/503\nDuring task with name 'tools' and id 'ae28747e-a811-4ecb-881e-15877b2d2b66'\n"
+}

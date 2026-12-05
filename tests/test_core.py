@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
@@ -378,3 +379,19 @@ def test_a_harness_that_hangs_is_still_called_hung(monkeypatch):
     monkeypatch.setattr(core, "INCARNATION_TIMEOUT", 0.5)
     r = run(load("refund"), [sys.executable, "-c", "import time; time.sleep(30)"], Choices(tape=[]))
     assert "no_self_crash" in {v["contract"] for v in r.violations}
+
+
+@pytest.mark.parametrize("bug,scenario", [("save_late", "refund"), ("key_by_call_id", "refund_pair")])
+def test_exploration_is_the_same_whatever_the_hash_seed(tmp_path, bug, scenario):
+    # DESIGN "Validating the tool itself", item 6: set and dict order inside the tester (string hashing
+    # is randomized per process) must never change which faults are tried or what is found.
+    toy = str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")
+    repros = []
+    for hash_seed in ("0", "4242"):
+        out = tmp_path / f"repro-{hash_seed}.json"
+        subprocess.run([sys.executable, "-m", "harness_tester.cli", "explore", "--runs", "20", "--scenario", scenario,
+                        "--out", str(out), "--", "env", f"TOY_BUGS={bug}", sys.executable, toy],
+                       env={**os.environ, "PYTHONHASHSEED": hash_seed}, capture_output=True, check=False)
+        repro = json.loads(out.read_text())
+        repros.append({k: repro[k] for k in ("tape", "order", "violations", "events")})
+    assert repros[0] == repros[1]

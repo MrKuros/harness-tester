@@ -73,6 +73,7 @@ def save(items):
 
 
 items = json.loads(STATE.read_text()) if STATE.exists() else [{"role": "user", "content": os.environ["HT_TASK"]}]
+failures = 0  # model calls failed in a row: one retry, then give up
 for _ in range(10):
     answered = {i["call_id"] for i in items if i.get("type") == "function_call_output"}
     pending = [i for i in items if i.get("type") == "function_call" and i["call_id"] not in answered]
@@ -86,7 +87,11 @@ for _ in range(10):
         try:
             out = model(items)
         except (OSError, http.client.HTTPException) as e:
-            give_up(f"model: {e!r}")
+            failures += 1
+            if failures == 2:
+                give_up(f"model: {e!r}")
+            continue
+        failures = 0
         text = "".join(p.get("text", "") for i in out if i.get("type") == "message" for p in i.get("content", []))
         if not text and not any(i.get("type") == "function_call" for i in out):
             continue  # an empty reply is not an answer: ask again

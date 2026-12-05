@@ -32,6 +32,7 @@ Set `TOY_BUGS` to one or more names, separated by commas.
 | `trust_empty_reply` | Takes an empty model reply (no text, no tool call) as the final answer | It says "done" before the refund happened |
 | `ignore_cancel` | Ignores Ctrl-C | It keeps running and still sends refund requests after the user pressed Ctrl-C |
 | `key_by_call_id` | Uses the model's call id alone as the idempotency key | When the model hands out the same id for two refunds, the service answers the second with the first one's result, and the harness tells the model the second refund worked (scenario `refund_pair`) |
+| `no_retry` | Sends each request only once | A single server error or lost reply makes it give up, though one retry would have finished the task |
 | `giveup_on_restart` | Gives up (exit 2) when it finds a half-finished run, instead of carrying on | A kill turns a task it could have finished into a failure |
 | `save_async` | Saves the model's request in the background while the tool already runs (like LangGraph's default `durability="async"`) | Whether a crash after the refund pays it twice depends on which finished first. Only save points let the tester control that race |
 

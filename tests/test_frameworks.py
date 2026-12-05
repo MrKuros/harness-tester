@@ -184,3 +184,28 @@ def test_approvals(name, harness, force, monkeypatch):
     answers = [e["approved"] for e in r.events if e["kind"] == "approval"]
     assert answers and answers[-1] is True, (r.events, r.stderr[-1500:])  # asked again, and the "yes" was used
     assert not r.violations, (r.violations, r.stderr[-1500:])
+
+
+# The plain-SDK examples (no agent framework) are references: they must pass everything. The default
+# tests run them only when the SDK happens to be installed; here they always run, from their own venvs.
+OAI_PY = {"python": "examples/openai_sdk/requirements.txt", "cmd": ["{python}", "examples/openai_sdk/harness.py"]}
+OAI_JS = {"npm": "examples/openai_sdk", "cmd": ["node", "examples/openai_sdk/harness.mjs"]}
+ANT_PY = {"python": "examples/anthropic_sdk/requirements.txt", "cmd": ["{python}", "examples/anthropic_sdk/harness.py"]}
+ANT_JS = {"npm": "examples/anthropic_sdk", "cmd": ["node", "examples/anthropic_sdk/harness.mjs"]}
+MCP_PY = {"python": "examples/mcp_harness/requirements.txt", "cmd": ["{python}", "examples/mcp_harness/harness.py"]}
+MCP_JS = {"npm": "examples/mcp_harness", "cmd": ["node", "examples/mcp_harness/harness.mjs"]}
+SDK_CASES = [(f"openai {lang} {api}{' stream' if stream else ''}", h, [f"OAI_API={api}", f"OAI_STREAM={int(stream)}"])
+             for lang, h in (("py", OAI_PY), ("js", OAI_JS)) for api in ("chat", "responses") for stream in (False, True)]
+SDK_CASES += [(f"anthropic {lang}{' stream' if stream else ''}", h, [f"HT_STREAM={int(stream)}"])
+              for lang, h in (("py", ANT_PY), ("js", ANT_JS)) for stream in (False, True)]
+SDK_CASES += [("mcp py", MCP_PY, []), ("mcp js", MCP_JS, [])]
+
+
+@pytest.mark.parametrize("name, harness, env", SDK_CASES, ids=[c[0] for c in SDK_CASES])
+def test_sdk_example_passes(name, harness, env, monkeypatch):
+    from harness_tester import explore
+    if harness.get("npm") and not shutil.which("node"):
+        pytest.skip("node not installed")
+    monkeypatch.chdir(ROOT)
+    report = explore(load("refund_pair"), ["env", *env, *_setup(harness)], runs=20)
+    assert report.failure is None, (report.shrunk.violations, report.shrunk.tape, report.shrunk.stderr[-1500:])

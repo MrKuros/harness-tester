@@ -107,7 +107,9 @@ def main():
         pending = calls[answered:]
         if pending:
             for call in pending:
-                messages.append({"role": "tool", "tool_call_id": call["id"], "content": run_tool(call, step == 0)})
+                known = call["function"]["name"] in {t["function"]["name"] for t in tools}
+                content = run_tool(call, step == 0) if known else f"error: unknown tool {call['function']['name']}"
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": content})
                 save(messages)
         elif messages[-1]["role"] == "assistant":
             print(messages[-1].get("content") or "")
@@ -117,7 +119,10 @@ def main():
                                 {"model": "sim", "messages": messages, "tools": tools})
             if status != 200:
                 give_up(f"model returned {status}")
-            messages.append(json.loads(text)["choices"][0]["message"])
+            reply = json.loads(text)["choices"][0]["message"]
+            if not reply.get("content") and not reply.get("tool_calls"):
+                continue  # an empty reply is not an answer: ask again
+            messages.append(reply)
             save(messages)  # write-ahead: persist the call before running it
     give_up("too many iterations")
 

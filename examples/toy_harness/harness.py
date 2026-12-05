@@ -12,6 +12,7 @@ A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) tur
   ignore_deny        runs the tool even when the approval desk says no
   key_by_call_id     Idempotency-Key = the tool call id alone: when the model hands out an id twice,
                      the service answers the second call with the first call's refund
+  no_retry           sends each request once: a single 500, 503 or lost reply makes it give up
   giveup_on_restart  gives up (exit 2) when it finds a half-finished run instead of resuming it
   save_async         the model reply is persisted in a background thread while its tools already
                      run (like LangGraph's durability="async"): whether a crash after the effect
@@ -54,7 +55,7 @@ def give_up(reason):
 
 def post(url, body, headers):
     """POST JSON with 2 attempts; retry transport errors and 5xx. Returns (status, text)."""
-    for _ in range(2):
+    for _ in range(1 if "no_retry" in BUGS else 2):
         req = urllib.request.Request(url, json.dumps(body).encode(),
                                      {"Content-Type": "application/json", **headers})
         try:

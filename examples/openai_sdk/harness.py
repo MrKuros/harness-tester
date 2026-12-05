@@ -121,6 +121,7 @@ def main():
     client = openai.OpenAI()  # OPENAI_BASE_URL / OPENAI_API_KEY from env
     messages = json.loads(STATE.read_text())["messages"] if STATE.exists() else \
         [{"role": "user", "content": os.environ["HT_TASK"]}]
+    failures = 0  # model calls failed in a row
     for _ in range(10):
         last = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
         calls = (messages[last].get("tool_calls") or []) if last is not None else []
@@ -136,9 +137,17 @@ def main():
             sys.exit(0)
         else:
             try:
-                messages.append(model(client, messages))
-            except (openai.APIConnectionError, openai.APIStatusError) as e:  # after SDK retries
-                give_up(f"model: {e!r}")
+                reply = model(client, messages)
+            except (openai.APIConnectionError, openai.APIStatusError,  # after SDK retries
+                    http.client.HTTPException, OSError) as e:  # a stream cut mid-body is not retried by the SDK
+                failures += 1  # ask once more, then give up
+                if failures == 2:
+                    give_up(f"model: {e!r}")
+                continue
+            failures = 0
+            if not reply.get("content") and not reply.get("tool_calls"):
+                continue  # an empty reply is not an answer: ask again
+            messages.append(reply)
             save(messages)  # write-ahead: persist the call before running it
     give_up("too many iterations")
 

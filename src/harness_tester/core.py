@@ -716,6 +716,7 @@ class Survey:
     only_mistakes: Counter = field(default_factory=Counter)  # mistake kind -> runs where mistakes were the only faults
     only_kills: Counter = field(default_factory=Counter)  # "point:kill" -> runs where kills were the only faults
     offered: set = field(default_factory=set)  # every fault some run could have injected
+    alone: Counter = field(default_factory=Counter)  # "point:fault" -> runs where it was the only fault
 
 
 def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3,
@@ -742,6 +743,8 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
         if faults and all(f.split(":")[-1] in KILLS for f in faults):
             out.only_kills.update(set(faults))
         out.offered.update(r.offered)
+        if len(faults) == 1:
+            out.alone[faults[0]] += 1
         for v in r.violations:
             first.setdefault(v["contract"], r)
         if stop and first:

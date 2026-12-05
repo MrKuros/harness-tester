@@ -7,7 +7,7 @@ id. Exit 0 = done, 2 = gave up. HT_STREAM=1 streams (`messages.stream` + `get_fi
 The model call keeps the SDK defaults: max_retries=2 (connection errors and 408/409/429/5xx, 0.5s..8s
 backoff), timeout=600s. A stream that breaks after the response headers is not retried by the SDK
 and surfaces as a raw `httpx2.RemoteProtocolError` (not an `anthropic.APIError`); this harness then
-gives up (exit 2).
+asks once more, and gives up (exit 2) if that fails too.
 """
 import http.client
 import json
@@ -75,6 +75,7 @@ def main():
     client = anthropic.Anthropic()  # ANTHROPIC_BASE_URL / ANTHROPIC_API_KEY from env
     messages = json.loads(STATE.read_text())["messages"] if STATE.exists() else \
         [{"role": "user", "content": os.environ["HT_TASK"]}]
+    failures = 0  # model calls failed in a row
     for _ in range(10):
         last = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
         uses = [b for b in messages[last]["content"] if b["type"] == "tool_use"] if last is not None else []
@@ -94,10 +95,13 @@ def main():
         else:
             try:
                 r = ask(client, messages)
-            except (anthropic.APIConnectionError, anthropic.APIStatusError) as e:  # after SDK retries
-                give_up(f"model: {e!r}")
-            except httpx2.TransportError as e:  # stream broke mid-body: raw httpx2 error, not an APIError
-                give_up(f"model stream: {e!r}")
+            except (anthropic.APIConnectionError, anthropic.APIStatusError,  # after SDK retries
+                    httpx2.TransportError) as e:  # stream broke mid-body: raw httpx2 error, not an APIError
+                failures += 1  # the SDK does not retry a cut stream: ask once more, then give up
+                if failures == 2:
+                    give_up(f"model: {e!r}")
+                continue
+            failures = 0
             if not r.content:
                 continue  # an empty reply is not an answer: ask again
             messages.append({"role": "assistant", "content": [b.to_dict() for b in r.content]})

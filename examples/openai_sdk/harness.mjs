@@ -84,6 +84,7 @@ async function model(messages) {
 const client = new OpenAI(); // OPENAI_BASE_URL / OPENAI_API_KEY from env
 let messages = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")).messages
                                  : [{ role: "user", content: env.HT_TASK }];
+let failures = 0; // model calls failed in a row
 for (let i = 0; i < 10; i++) {
   const last = messages.findLastIndex((m) => m.role === "assistant");
   const calls = last >= 0 ? messages[last].tool_calls ?? [] : [];
@@ -99,14 +100,19 @@ for (let i = 0; i < 10; i++) {
     console.log(messages.at(-1).content ?? "");
     process.exit(0);
   } else {
+    let reply;
     try {
-      messages.push(await model(messages));
+      reply = await model(messages);
     } catch (e) {
       // APIError: connection and status errors, after SDK retries. A stream dropped mid-body is not
       // retried, and the stream helpers report it as a bare OpenAIError("terminated"), so catch the base.
       if (!(e instanceof OpenAI.OpenAIError)) throw e;
-      giveUp(`model: ${e}`);
+      if (++failures === 2) giveUp(`model: ${e}`); // ask once more, then give up
+      continue;
     }
+    failures = 0;
+    if (!reply.content && !reply.tool_calls?.length) continue; // an empty reply is not an answer: ask again
+    messages.push(reply);
     save(messages); // write-ahead: persist the call before running it
   }
 }

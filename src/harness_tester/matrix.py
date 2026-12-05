@@ -35,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from harness_tester import core
-from harness_tester.contracts import MISTAKES
+from harness_tester.contracts import MISTAKES, TRANSIENT
 from harness_tester.core import Survey, survey, trim
 from harness_tester.scenario import load
 
@@ -111,6 +111,8 @@ def tested(contract: str, s: Survey, scenario) -> bool:
         if offered and len({json.dumps(c, sort_keys=True) for c in scenario.expected}) > 1:
             return any(s.coverage[k] for k in offered)
         return s.runs > 0
+    if contract == "survives_one_error":  # some transient error injected alone
+        return any(k.split(":")[-1] in TRANSIENT for k in s.alone)
     if contract == "same_end_state":  # a run whose only faults were kills, one of them after a real effect
         return any(k.endswith(":crash_after_effect") for k in s.only_kills)
     return s.runs > 0

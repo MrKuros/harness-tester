@@ -28,7 +28,8 @@ from pathlib import Path
 
 from harness_tester.contracts import (_same, at_most_once, bounded, completes_without_faults, honest_outcome,
                                       no_self_crash, only_approved_effects, recovers_from_model_mistakes,
-                                      results_match_calls, same_end_state, stops_after_cancel)
+                                      results_match_calls, same_end_state, stops_after_cancel,
+                                      survives_one_error)
 
 BUILTIN = Path(__file__).parent / "scenarios"
 _TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool, "object": dict, "array": list}
@@ -145,7 +146,7 @@ class Scenario:
                     lambda e, t=t, fields=fields: (e["tool"], *(e["args"].get(f) for f in fields))
                     if e["tool"] == t["name"] else ("other", id(e))))
         self.CONTRACTS += [honest_outcome(self.done), completes_without_faults(self.done),
-                           recovers_from_model_mistakes(self.done), stops_after_cancel,
+                           survives_one_error(self.done), recovers_from_model_mistakes(self.done), stops_after_cancel,
                            results_match_calls, same_end_state(self.exact)]
         self.needs_approval = {t["name"] for t in spec["tools"] if t.get("approval")}
         if self.needs_approval:

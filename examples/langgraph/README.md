@@ -166,9 +166,10 @@ sequenceDiagram
 
 Replay it with `harness-tester replay` on
 `conformance/results/repros/langgraph_key_save_points-refund-one_refund_per_order_id.json`, from the
-repo root. This is the race of [langgraph#8039](https://github.com/langchain-ai/langgraph/issues/8039)
-(under crashes, the order of writes is up to the thread scheduler), seen from the side of the
-refund. [#9240](https://github.com/langchain-ai/langgraph/issues/9240) asks the docs to say this.
+repo root. [#9240](https://github.com/langchain-ai/langgraph/issues/9240) asks the docs to say that durability
+modes don't make side effects exactly-once. A related issue,
+[#8039](https://github.com/langchain-ai/langgraph/issues/8039), reports that even with `sync` the order
+of a step's writes and the next checkpoint is not enforced; the tester has not seen that one.
 `LG_DURABILITY=sync` passes: each step's checkpoint is written before the next step starts.
 
 ### Model mistakes

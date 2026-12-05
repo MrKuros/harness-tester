@@ -373,6 +373,7 @@ A scenario describes one test: the task, the tools, what the model says, and the
   - one `once_per` contract per tool
   - `honest_outcome`: exit 0 only if every scripted tool call has a matching effect
   - `completes_without_faults`
+  - `survives_one_error`: when the only fault in a run was one transient error (`error`, `lost_reply`, `stream_cut`, `fail_before_effect` or `lost_ack`), the harness must still finish the task and exit 0. A model call has no side effects, so asking again is safe; a tool call is safe to repeat with an idempotency key.
   - `recovers_from_model_mistakes`: when the only faults in a run were model mistakes (`malformed_args`, `unknown_tool`, `missing_args`, `empty_reply`), the harness must still finish the task and exit 0. A good harness tells the model what went wrong and lets it try again.
   - `stops_after_cancel`: after Ctrl-C, no tool request sent after it takes effect, and the harness exits within 10 seconds
   - `results_match_calls`: every success the harness sends the model is the world's response for that call's own arguments

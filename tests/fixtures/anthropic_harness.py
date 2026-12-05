@@ -50,13 +50,9 @@ def ask(messages):
                     raw[b["id"]] = raw.get(b["id"], "") + e["delta"]["partial_json"]
                 elif e["type"] == "message_stop":
                     stopped = True
-    except urllib.error.HTTPError as e:
-        give_up(f"model returned {e.code}")
-    except (OSError, http.client.HTTPException) as e:  # lost reply or stream cut
-        give_up(f"model: {e!r}")
-    if not stopped:
-        give_up("model stream ended early")
-    return blocks, raw
+    except (OSError, http.client.HTTPException):  # an HTTP error, a lost reply or a stream cut
+        return None
+    return (blocks, raw) if stopped else None  # None: the caller asks once more
 
 
 def run_tool(block, raw):
@@ -84,6 +80,7 @@ def main():
     state = json.loads(STATE.read_text()) if STATE.exists() else \
         {"messages": [{"role": "user", "content": os.environ["HT_TASK"]}], "raw": {}}
     messages, raw = state["messages"], state["raw"]
+    failures = 0  # model calls failed in a row: one retry, then give up
     for _ in range(10):
         last = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
         uses = [b for b in messages[last]["content"] if b["type"] == "tool_use"] if last is not None else []
@@ -100,7 +97,14 @@ def main():
         elif messages[-1]["role"] == "assistant":
             sys.exit(0)
         else:
-            blocks, new_raw = ask(messages)
+            got = ask(messages)
+            if got is None:
+                failures += 1
+                if failures == 2:
+                    give_up("model failed twice in a row")
+                continue
+            failures = 0
+            blocks, new_raw = got
             if not blocks:
                 continue  # an empty reply is not an answer: ask again
             for b in blocks:  # the API wants an object back; invalid raw input becomes {}

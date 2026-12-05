@@ -222,3 +222,13 @@ def test_same_end_state_also_judges_runs_whose_only_fault_was_a_reused_call_id()
     reuse = ev("fault", point="model", fault="reuse_id")
     assert _end(reuse, refund("A"), refund("A"), ev("exit", code=0))[0]["contract"] == "same_end_state"
     assert _end(reuse, refund("A"), ev("exit", code=0)) == []
+
+
+def test_survives_one_error_judges_only_a_single_transient_fault():
+    from harness_tester.contracts import survives_one_error
+    check = survives_one_error(lambda evs: any(e["kind"] == "effect" for e in evs))
+    lost = ev("fault", point="model", fault="lost_reply")
+    assert check([lost, refund("A"), ev("exit", code=0)]) == []
+    assert check([lost, ev("exit", code=2)])[0]["contract"] == "survives_one_error"
+    assert check([lost, lost, ev("exit", code=2)]) == []  # two errors: giving up is fine
+    assert check([ev("fault", point="model", fault="crash"), ev("exit", code=2)]) == []  # not transient

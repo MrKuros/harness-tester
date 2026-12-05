@@ -10,12 +10,52 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.9.0] - 2026-12-05
+
+Milestone M9: checking the tester itself.
+
+### Added
+
+- Mutation testing of the toy reference (`tests/mutate_toy.py`): 93 of 111
+  mutants caught. The other 18 are listed and explained in DESIGN.md.
+- Check `survives_one_error`: when the only fault in a run was one transient
+  error (500, 503, lost or cut-off reply, lost ack), the harness must finish.
+  Mutation testing showed that a harness giving up after one 500 passed every
+  check.
+- Bug zoo switch `no_retry`.
+- A test that runs the same exploration in two tester processes with
+  different `PYTHONHASHSEED` values and requires identical repros.
+- Framework tests (`HT_FRAMEWORK_TESTS=1`) now also run every plain-SDK
+  example (OpenAI Python and JS on Chat Completions and Responses, streamed
+  or not; Anthropic Python and JS; MCP Python and JS) from their own venvs.
+  Before, they ran only when the SDK happened to be installed.
+
+### Findings (M9)
+
+- One 503 from a tool ends a LangGraph run: `ToolNode` re-raises every tool
+  exception except bad arguments (`_default_handle_tool_errors` in
+  langgraph-prebuilt 1.1.3). `RetryPolicy()` survives it but pays twice after a
+  lost reply (#9622) unless the tool sends an idempotency key; with a key it
+  passes both. Every other framework in the matrix survives one error.
+
 ### Fixed
 
+- Examples that the new tests caught, all broken since M5 without anyone
+  seeing it: the OpenAI SDK examples (Python and JS) and the MCP Python
+  example took an empty model reply as the final answer; the MCP Python
+  example gave up when the model called an unknown tool.
+- The Anthropic SDK and OpenAI SDK examples and two test fixtures gave up
+  after one failed model call (a 500 or a cut-off stream); they now ask once
+  more. The stdlib MCP fixture now retries a failed tool call once with the
+  same key.
 - Time a request spends waiting inside the tester (the windows that group
   parallel requests) no longer counts toward the 30 s hang limit, up to another
   30 s. A harness with many queued requests could be reported as hung.
 - DESIGN.md's fault table was missing the faults added since M5.
+- The docs cited LangGraph #8039 for the `durability="async"` finding. #8039 is
+  a related write-order race under `durability="sync"`; the citations now say so.
 
 ## [0.8.0] - 2026-12-05
 
@@ -388,6 +428,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.9.0 | `v0.9.0` | (the commit that sets the version to 0.9.0) | Matrix results for M9 |
 | 0.8.0 | `v0.8.0` | (the commit that sets the version to 0.8.0) | Matrix results for M8 |
 | 0.7.0 | `v0.7.0` | (the commit that sets the version to 0.7.0) | Matrix results for M6 and M7 |
 | 0.6.0 | `v0.6.0` | (the commit that sets the version to 0.6.0) | Matrix results for M5 |
@@ -397,7 +438,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/MrKuros/harness-tester/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/MrKuros/harness-tester/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/MrKuros/harness-tester/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/MrKuros/harness-tester/compare/v0.5.0...v0.6.0

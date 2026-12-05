@@ -31,14 +31,15 @@ def run_tool(call):
         return "error: arguments are not valid JSON"
     if call["function"]["name"] not in {t["function"]["name"] for t in toy.TOOLS}:
         return "error: unknown tool"
-    result = rpc("tools/call", {"name": call["function"]["name"], "arguments": args,
-                                "_meta": {"idempotency_key": call["id"]}})
-    if result["isError"]:
+    for _ in range(2):  # one retry, same key: the service runs it at most once
+        result = rpc("tools/call", {"name": call["function"]["name"], "arguments": args,
+                                    "_meta": {"idempotency_key": call["id"]}})
+        if not result["isError"]:
+            return result["content"][0]["text"]
         if json.loads(result["content"][0]["text"]).get("status") == 400:  # rejected arguments: nothing happened
             return f"error: {result['content'][0]['text']}"
-        # ponytail: may follow a lost ack, so never tell the model "failed"; just give up
-        toy.give_up(f"tool error: {result['content'][0]['text']}")
-    return result["content"][0]["text"]
+    # ponytail: may follow a lost ack, so never tell the model "failed"; just give up
+    toy.give_up(f"tool error: {result['content'][0]['text']}")
 
 
 toy.TOOLS = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
