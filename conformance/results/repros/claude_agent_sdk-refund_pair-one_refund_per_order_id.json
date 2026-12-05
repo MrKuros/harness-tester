@@ -73,6 +73,10 @@
     {
       "contract": "one_refund_per_order_id",
       "detail": "effect ('refund', '42') happened 2 times"
+    },
+    {
+      "contract": "same_end_state",
+      "detail": "the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's"
     }
   ],
   "events": [
@@ -130,7 +134,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 8
+      "n_messages": 3
     },
     {
       "kind": "model_reply",
@@ -178,7 +182,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 11
+      "n_messages": 6
     },
     {
       "kind": "model_reply",

@@ -63,19 +63,24 @@
     0,
     0,
     0,
+    1,
     0,
     0,
-    1
+    2
   ],
   "order": [
-    1,
-    1,
+    0,
+    0,
     2
   ],
   "violations": [
     {
       "contract": "one_refund_per_order_id",
       "detail": "effect ('refund', '42') happened 2 times"
+    },
+    {
+      "contract": "same_end_state",
+      "detail": "the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's"
     }
   ],
   "events": [
@@ -86,20 +91,40 @@
     {
       "kind": "order",
       "batch": 3,
-      "picked": 1
+      "picked": 0
     },
     {
       "kind": "save",
-      "point": "checkpoint.put_writes"
+      "point": "checkpoint.put"
     },
     {
       "kind": "saved",
-      "point": "checkpoint.put_writes"
+      "point": "checkpoint.put"
     },
     {
       "kind": "order",
-      "batch": 2,
-      "picked": 1
+      "batch": 3,
+      "picked": 0
+    },
+    {
+      "kind": "save",
+      "point": "checkpoint.put"
+    },
+    {
+      "kind": "saved",
+      "point": "checkpoint.put"
+    },
+    {
+      "kind": "fault",
+      "point": "save:checkpoint.put",
+      "fault": "crash_after"
+    },
+    {
+      "kind": "crash"
+    },
+    {
+      "kind": "start",
+      "n": 1
     },
     {
       "kind": "model_call",
@@ -137,64 +162,16 @@
       "key": "call_1"
     },
     {
-      "kind": "order",
-      "batch": 4,
-      "picked": 0
-    },
-    {
-      "kind": "save",
-      "point": "checkpoint.put"
-    },
-    {
       "kind": "fault",
-      "point": "save:checkpoint.put",
-      "fault": "crash_before"
+      "point": "tool:refund",
+      "fault": "crash_after_effect"
     },
     {
       "kind": "crash"
     },
     {
       "kind": "start",
-      "n": 1
-    },
-    {
-      "kind": "order",
-      "batch": 3,
-      "picked": 0
-    },
-    {
-      "kind": "save",
-      "point": "checkpoint.put"
-    },
-    {
-      "kind": "saved",
-      "point": "checkpoint.put"
-    },
-    {
-      "kind": "order",
-      "batch": 3,
-      "picked": 0
-    },
-    {
-      "kind": "save",
-      "point": "checkpoint.put"
-    },
-    {
-      "kind": "saved",
-      "point": "checkpoint.put"
-    },
-    {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
-    },
-    {
-      "kind": "save",
-      "point": "checkpoint.put_writes"
-    },
-    {
-      "kind": "saved",
-      "point": "checkpoint.put_writes"
+      "n": 2
     },
     {
       "kind": "model_call",

@@ -10,6 +10,10 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [0.8.0] - 2026-12-05
+
 Milestone M8: lost work.
 
 ### Added
@@ -27,13 +31,30 @@ Milestone M8: lost work.
   effect exactly once.
 - Bug zoo switches `key_by_call_id` and `giveup_on_restart`.
 
+### Findings (M8)
+
+- A key made from the tool-call id alone breaks when the provider repeats an
+  id: the service answers the second refund with the first one's result, and
+  the harness tells the model it worked. Every LangGraph setup keyed by
+  `tool_call_id` fails `results_match_calls` on `refund_pair`.
+- The Vercel AI SDK (Chat Completions) sends two calls that share an id back
+  as two copies of the first call (`convertLanguageModelContent` in `ai`
+  7.0.176 finds calls by id). The second refund drops out of the conversation
+  and is paid again.
+- No framework gave up after a kill. Every `same_end_state` failure in the
+  matrix is a refund paid twice, already reported by the one-refund check.
+
 ### Changed
 
 - The scripted model counts a call as done only when the success it sees
   repeats that call's own arguments, so another call's result no longer fools
-  it. Two calls that share an id each need their own result.
-- The toy reference builds its idempotency key from the call id plus a hash
-  of the arguments.
+  it.
+- The toy reference and the `openai_sdk` and `mcp_harness` examples build their
+  idempotency key from the call id plus a hash of the arguments, and count
+  results instead of matching ids to find calls still to run.
+- Two calls that share an id may get one or two tool results; the fake model
+  API accepts both.
+- New matrix row: Vercel AI SDK on Chat Completions.
 
 ## [0.7.0] - 2026-12-03
 
@@ -362,6 +383,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.8.0 | `v0.8.0` | (the commit that sets the version to 0.8.0) | Matrix results for M8 |
 | 0.7.0 | `v0.7.0` | (the commit that sets the version to 0.7.0) | Matrix results for M6 and M7 |
 | 0.6.0 | `v0.6.0` | (the commit that sets the version to 0.6.0) | Matrix results for M5 |
 | 0.5.0 | `v0.5.0` | (the commit that adds this table) | Sets the package version to 0.5.0; the code is that of `6445422` |
@@ -370,7 +392,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/MrKuros/harness-tester/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/MrKuros/harness-tester/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/MrKuros/harness-tester/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/MrKuros/harness-tester/compare/v0.4.0...v0.5.0

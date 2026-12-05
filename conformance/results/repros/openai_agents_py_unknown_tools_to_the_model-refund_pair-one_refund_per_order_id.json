@@ -75,6 +75,10 @@
     {
       "contract": "one_refund_per_order_id",
       "detail": "effect ('refund', '43') happened 2 times"
+    },
+    {
+      "contract": "same_end_state",
+      "detail": "the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's"
     }
   ],
   "events": [

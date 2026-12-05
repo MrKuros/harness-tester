@@ -73,7 +73,10 @@ Full table: [conformance/results/MATRIX.md](conformance/results/MATRIX.md). Each
 - **Ctrl-C doesn't stop a sync tool that is already running** in the OpenAI Agents SDK (Python) and the Claude Agent SDK's in-process MCP tools. The tool runs in a worker thread, Python waits for it before exiting, and a retry inside the tool pays the refund after the Ctrl-C. Use async tools, or check for cancellation in the tool.
 - **The OpenAI Agents SDK aborts the run when the model calls a tool that doesn't exist.** The default is `tool_not_found_behavior="raise_error"`; `"return_error_to_model"` lets the model fix it ([openai-agents#3459](https://github.com/openai/openai-agents-python/issues/3459)).
 
-Passed: LangGraph with a call-id key and `durability="sync"`; Claude Agent SDK with key `refund:<order>:<amount>`.
+- **A key made from the tool-call id alone breaks when the provider repeats an id.** Some OpenAI-compatible providers do ([example](https://community.openai.com/t/chatgpt-occasionally-reuses-tool-ids-in-the-same-session/577207)). The service answers the second refund with the first one's result, and the harness tells the model the second refund worked. Hits every LangGraph setup keyed by `tool_call_id`, and the Vercel AI SDK. Add the arguments to the key, or use a key from the task (`refund:<order>:<amount>`).
+- **The Vercel AI SDK rewrites a repeated id in its own history.** On Chat Completions, two calls with one id come back in the next request as two copies of the first call (`convertLanguageModelContent` finds calls by id), so the second refund drops out of the conversation and is paid again.
+
+Passed: LangGraph with `durability="sync"` and a key that stays the same across kills (the call id is enough on APIs that never repeat ids); Claude Agent SDK with key `refund:<order>:<amount>`. No framework gave up after a kill: every `same_end_state` failure is a refund paid twice.
 
 ## Checks
 
