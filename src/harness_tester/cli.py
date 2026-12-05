@@ -8,6 +8,7 @@ import os
 import sys
 
 from harness_tester import core
+from harness_tester.contracts import hint
 from harness_tester.core import Choices, explore, run, trim
 from harness_tester.matrix import ConfigError
 from harness_tester.scenario import builtin_names, load
@@ -16,6 +17,9 @@ from harness_tester.scenario import builtin_names, load
 def _print_violations(violations: list[dict]) -> None:
     for v in violations:
         print(f"  ✗ {v['contract']}: {v['detail']}")
+    for name in dict.fromkeys(v["contract"] for v in violations):
+        if hint(name):
+            print(f"  what to do ({name}): {hint(name)}")
 
 
 def _print_events(events: list[dict]) -> None:

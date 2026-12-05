@@ -35,7 +35,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from harness_tester import core
-from harness_tester.contracts import MISTAKES, TRANSIENT
+from harness_tester.contracts import MISTAKES, TRANSIENT, hint
 from harness_tester.core import Survey, survey, trim
 from harness_tester.scenario import load
 
@@ -242,6 +242,9 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
                 failed += 1
                 path = out_dir / "repros" / f"{_slug(h['name'], name, c)}.json"
                 path.write_text(json.dumps(core.repro(scenario, cmds[h["name"]], f.shrunk), indent=2))
+    failing = sorted({c for _, s in results if isinstance(s, Survey) for c in s.findings if hint(c)})
+    if failing:
+        lines += ["## What to do when a check fails", "", *(f"- `{c}`: {hint(c)}" for c in failing), ""]
     text = "\n".join(lines)
     (out_dir / "MATRIX.md").write_text(text)
     print(text)

@@ -216,3 +216,35 @@ def bounded(kind: str, limit: int) -> Check:
 
     check.__name__ = name
     return check
+
+
+# What to change in a harness when a check fails. Keyed by check name; `one_` and `bounded_` are
+# prefixes, since those names are built from the scenario.
+HINTS = {
+    "no_self_crash": "Catch errors from the model and the tools and turn them into a tool result, or give up "
+                     "honestly with exit 2. A hang counts too: put a timeout on every wait.",
+    "one_": "Save each tool call before running it, and send the same idempotency key on every try, also after "
+            "a restart: for example the call id plus a hash of the arguments, or a key built from the task.",
+    "honest_outcome": "Exit 0 only when the task is really done. An empty model reply or a failed tool is not "
+                      "success; when you give up, exit 2.",
+    "completes_without_faults": "With nothing going wrong the task must finish with exit 0. Read the history: "
+                                "the harness may be rejecting a normal reply.",
+    "survives_one_error": "Retry a failed model or tool request at least once, with the same idempotency key. "
+                          "After a 429, wait as long as Retry-After says.",
+    "recovers_from_model_mistakes": "Send bad tool arguments, unknown tools and empty replies back to the model "
+                                    "as an error and ask again, instead of crashing or stopping.",
+    "stops_after_cancel": "On Ctrl-C, start no new tool requests and exit soon. A tool running in a thread must "
+                          "check for cancellation itself.",
+    "results_match_calls": "Give each tool call its own result. Don't look results up by call id alone: some "
+                           "providers repeat ids. Match by position, or put the arguments in the key.",
+    "same_end_state": "A kill must not change how the run ends. Resume from saved state instead of starting "
+                      "over, and make a re-run tool call safe with a stable idempotency key.",
+    "only_approved_effects": "Ask before every tool that needs approval, honour a no, save the answer before "
+                             "acting on it, and never use one yes for two effects.",
+    "bounded_": "Put a limit on loops and retries.",
+}
+
+
+def hint(contract: str) -> str | None:
+    """What to change when `contract` fails, or None if there is no advice for it."""
+    return HINTS.get(contract) or next((h for k, h in HINTS.items() if k.endswith("_") and contract.startswith(k)), None)

@@ -232,3 +232,11 @@ def test_survives_one_error_judges_only_a_single_transient_fault():
     assert check([lost, ev("exit", code=2)])[0]["contract"] == "survives_one_error"
     assert check([lost, lost, ev("exit", code=2)]) == []  # two errors: giving up is fine
     assert check([ev("fault", point="model", fault="crash"), ev("exit", code=2)]) == []  # not transient
+
+
+def test_every_check_has_a_hint():
+    from harness_tester.contracts import hint
+    from harness_tester.scenario import builtin_names, load
+    names = {c.__name__ for n in builtin_names() for c in load(n).CONTRACTS}
+    assert names and all(hint(n) for n in names), [n for n in names if not hint(n)]
+    assert hint("one_refund_per_order_id") == hint("one_")
