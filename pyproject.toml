@@ -1,13 +1,18 @@
 [project]
 name = "harness-tester"
 version = "0.10.0"
-description = "Deterministic fault-injection testing for AI agent harnesses, in any language"
+description = "Crash-test AI agent harnesses: deterministic fault injection with replayable repros, for any language"
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "MrKuros" }]
-keywords = ["testing", "fault-injection", "deterministic-simulation", "ai-agents", "llm", "mcp", "crash-testing"]
+keywords = [
+    "testing", "fault-injection", "chaos-engineering", "deterministic-simulation", "property-based-testing",
+    "crash-testing", "crash-recovery", "idempotency", "durable-execution", "ai-agents", "agentic-ai", "llm",
+    "agent-harness", "tool-calling", "human-in-the-loop", "mcp", "model-context-protocol", "langgraph",
+    "openai-agents", "vercel-ai-sdk", "claude-agent-sdk",
+]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
@@ -16,6 +21,9 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Operating System :: POSIX",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
 ]
 dependencies = []

@@ -1,5 +1,10 @@
 # harness-tester
 
+[![CI](https://github.com/MrKuros/harness-tester/actions/workflows/ci.yml/badge.svg)](https://github.com/MrKuros/harness-tester/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/MrKuros/harness-tester)](https://github.com/MrKuros/harness-tester/releases)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
+
 Crash-tests the harness: the program around an AI model that calls the model, runs tools, saves progress and recovers. It runs your harness as a separate process against a fake model and fake services, injects errors, lost replies and kills, and checks what really happened. Failures shrink to a repro file you can replay. Any language that speaks HTTP works.
 
 ```mermaid
