@@ -190,3 +190,35 @@ def test_an_approval_covers_an_effect_with_extra_fields_but_not_changed_ones():
     assert check([yes, effect(order_id="42", amount=50, currency="usd")]) == []
     assert check([yes, effect(order_id="42", amount=500)])
     assert check([yes, effect(order_id="42")])
+
+
+# results_match_calls and same_end_state (HC-06, HC-09)
+
+from harness_tester.contracts import results_match_calls, same_end_state  # noqa: E402
+
+
+def test_results_match_calls_fails_only_on_a_wrong_result():
+    assert results_match_calls([ev("model_call"), ev("exit", code=0)]) == []
+    v = results_match_calls([ev("wrong_result", call_id="call_1"), ev("exit", code=0)])
+    assert [x["contract"] for x in v] == ["results_match_calls"]
+
+
+def _end(*events):
+    check = same_end_state(lambda evs: None if sum(e["kind"] == "effect" for e in evs) == 1 else "wrong")
+    return check(list(events))
+
+
+def test_same_end_state_judges_only_runs_whose_faults_were_all_kills():
+    crash = ev("fault", point="tool:refund", fault="crash_after_effect")
+    assert _end(crash, refund("A"), ev("crash"), ev("start", n=1), ev("exit", code=0)) == []
+    assert _end(crash, refund("A"), refund("A"), ev("exit", code=0))[0]["detail"].endswith("yet wrong")
+    assert "did not finish" in _end(crash, refund("A"), ev("exit", code=2))[0]["detail"]
+    # not judged: no faults, or a fault that is not a kill
+    assert _end(ev("exit", code=2)) == []
+    assert _end(ev("fault", point="model", fault="lost_reply"), crash, ev("exit", code=2)) == []
+
+
+def test_same_end_state_also_judges_runs_whose_only_fault_was_a_reused_call_id():
+    reuse = ev("fault", point="model", fault="reuse_id")
+    assert _end(reuse, refund("A"), refund("A"), ev("exit", code=0))[0]["contract"] == "same_end_state"
+    assert _end(reuse, refund("A"), ev("exit", code=0)) == []

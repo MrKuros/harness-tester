@@ -42,6 +42,7 @@ BUG_ZOO = {
     "exit0_on_giveup": "honest_outcome",
     "trust_empty_reply": "honest_outcome",
     "ignore_cancel": "stops_after_cancel",
+    "giveup_on_restart": "same_end_state",
 }
 
 

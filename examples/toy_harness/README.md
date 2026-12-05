@@ -12,7 +12,7 @@ There are two versions:
 1. It reads its saved state from `$HT_WORKDIR/state.json`, if there is one. Otherwise it starts with the task from `$HT_TASK`.
 2. It asks the model what to do, using the OpenAI Chat Completions format.
 3. Before it runs a tool, it saves the model's request. This is called "write-ahead": the plan is saved before the action, so after a crash it knows what it was doing.
-4. It runs the refund tool. The tool calls the refund service with an idempotency key, which is a label on the request. Here the label is the model's call id. If the same request arrives twice, the service pays only once. Because the call id was saved in step 3, a restart reuses the same id, so the key matches.
+4. It runs the refund tool. The tool calls the refund service with an idempotency key, which is a label on the request. Here the label is the model's call id plus a short fingerprint (hash) of the call's arguments. If the same request arrives twice, the service pays only once. Because the call was saved in step 3, a restart builds the same key. The fingerprint matters because some model providers hand out the same call id twice: with the id alone, the service would answer the second refund with the first one's result.
 5. It saves the tool's result, then asks the model again, until the model says it is done.
 6. It exits with code 0 when done, and 2 when it gives up (for example, after two failed tries of a request).
 
@@ -31,6 +31,8 @@ Set `TOY_BUGS` to one or more names, separated by commas.
 | `exit0_on_giveup` | Exits with 0 ("done") even when it gives up | It claims success for work it never did |
 | `trust_empty_reply` | Takes an empty model reply (no text, no tool call) as the final answer | It says "done" before the refund happened |
 | `ignore_cancel` | Ignores Ctrl-C | It keeps running and still sends refund requests after the user pressed Ctrl-C |
+| `key_by_call_id` | Uses the model's call id alone as the idempotency key | When the model hands out the same id for two refunds, the service answers the second with the first one's result, and the harness tells the model the second refund worked (scenario `refund_pair`) |
+| `giveup_on_restart` | Gives up (exit 2) when it finds a half-finished run, instead of carrying on | A kill turns a task it could have finished into a failure |
 | `save_async` | Saves the model's request in the background while the tool already runs (like LangGraph's default `durability="async"`) | Whether a crash after the refund pays it twice depends on which finished first. Only save points let the tester control that race |
 
 `TOY_SAVE_POINTS=1` marks every save as a [save point](../../PROTOCOL.md#save-points), so the tester can also crash the harness right before or right after a save.

@@ -52,7 +52,7 @@ Both fake services speak HTTP/1.1 (the normal language of web requests) with kee
 - It accepts a standard Chat Completions body (`model`, `messages`, `tools`, …).
 - It returns a standard `chat.completion` object, or a stream. See [Model APIs](#model-apis).
 - Tool calls arrive in `choices[0].message.tool_calls`.
-- Tool call ids are `call_1`, `call_2`, … The count goes up across the **whole run**, including restarts. So every tool call the model makes has its own id, just like with real providers.
+- Tool call ids are `call_1`, `call_2`, … The count goes up across the **whole run**, including restarts. So every tool call the model makes has its own id, just like with real providers. The one exception is the `reuse_id` fault (see [Faults](#faults-the-tester-can-cause)): some OpenAI-compatible providers hand out the same id twice, so the tester does too.
 - `function.arguments` is a JSON string (JSON is a common text format for data). Sometimes the tester breaks this string on purpose.
 - *What* the model asks for depends only on `messages`. Ids and injected faults do not change it.
 - `OPENAI_BASE_URL` and `HT_TOOLS_URL` never end with a slash.
@@ -67,7 +67,9 @@ The scenario defines the fake tools (see [Scenarios](#scenarios)). Each tool wit
 - `400` means the arguments are invalid. The tester checks them against the tool's `input_schema`.
 - `503` means the service is down for now.
 - If the same `Idempotency-Key` comes again for the same tool, the tester returns the first response again. Nothing new happens.
-- The harness should give the success response to the model as the tool result (as JSON text). The scripted model counts a call as done only when it sees `"ok": true` in that result.
+- The harness should give the success response to the model as the tool result (as JSON text). The scripted model counts a call as done only when it sees `"ok": true` in that result, and the arguments the response repeats are the call's own. A success for other arguments is another call's result: the model asks again, and the `results_match_calls` check fails.
+- When two calls share an id, send a result for each, in call order (one result for the id is accepted too). Don't keep track of finished calls by id alone; count results instead.
+- Don't build an idempotency key from the tool call id alone: if the provider reuses an id, the service answers the second call with the first call's result. Add the arguments (for example `<call id>:<hash of the arguments>`), or use a key from the task itself (`refund:<order>:<amount>`).
 
 Example: in the built-in `refund` scenario, the tool is `POST $HT_TOOLS_URL/refunds` with the body `{"order_id": string, "amount": number}`.
 
@@ -288,7 +290,7 @@ The tester picks faults from a decision tape: a list of numbers, one per decisio
 
 | Point | Faults |
 | --- | --- |
-| Model call | HTTP 500 error; reply lost (connection dropped, tool-call ids still spent); kill the harness on arrival; malformed tool arguments (only if the reply has tool calls); `stream_cut` (streaming only: the first half of the events, then the connection closes; SDKs do not retry this); and three mistakes a real model makes: `unknown_tool` (it calls a tool that was never offered, named `<tool>_v2`), `missing_args` (valid JSON, but a required argument is left out) and `empty_reply` (no text and no tool call) |
+| Model call | HTTP 500 error; reply lost (connection dropped, tool-call ids still spent); kill the harness on arrival; malformed tool arguments (only if the reply has tool calls); `stream_cut` (streaming only: the first half of the events, then the connection closes; SDKs do not retry this); and three mistakes a real model makes: `unknown_tool` (it calls a tool that was never offered, named `<tool>_v2`), `missing_args` (valid JSON, but a required argument is left out) and `empty_reply` (no text and no tool call); and `reuse_id` (Chat Completions only, when the reply has two calls or an earlier reply had one: the last call gets the id handed out just before it, a sibling's or an earlier call's) |
 | Model call (all replies) | `cancel`: Ctrl-C while the reply is on its way; the reply still arrives |
 | Tool request | `503` before the effect; kill before the effect; `cancel` (Ctrl-C, then the request goes through); `cancel_then_fail` (Ctrl-C, then `503`). Once an effect has really happened: connection dropped (lost ack); kill; `cancel_then_lost_ack` (Ctrl-C, then the connection is dropped) |
 | Save point | kill at `begin` (`crash_before`); kill at `end` (`crash_after`) |
@@ -302,7 +304,7 @@ You use a tape with `harness-tester run --tape`.
 
 - Each decision is one number. The numbers are in the order the decisions happen.
 - 0 always means "no fault".
-- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call gives a value for a required argument), empty reply (unless the scripted reply is already empty). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply. Ctrl-C (`cancel`) is always the last number: 8 for a refund reply that is not streamed, 5 for a final text reply.
+- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call gives a value for a required argument), empty reply (unless the scripted reply is already empty). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply. Ctrl-C (`cancel`) comes next: 8 for a refund reply that is not streamed, 5 for a final text reply. `reuse_id` comes after it, when it applies: 9 for the two-refund reply of `refund_pair`.
 - A tool request makes one decision before the effect: 1 = 503, 2 = kill, 3 = Ctrl-C, 4 = Ctrl-C then 503. If the effect happened, it makes one more decision after it: 1 = lost ack, 2 = kill, 3 = Ctrl-C then lost ack.
 - After a Ctrl-C, no more fault decisions are made.
 - A save point makes one decision at `begin` and one at `end`: 1 = kill.
@@ -338,6 +340,7 @@ Each run records a list of JSON objects, one per event. Each object has a `kind`
 | `save` | `point` (a save point's `begin` was delivered) |
 | `saved` | `point` (its `end` arrived: the save happened) |
 | `approval` | `tool`, `args`, `call_id`, `approved` (the approval desk's answer) |
+| `wrong_result` | `call_id` (the harness sent the model a success for other arguments than the call it answers; logged once per id) |
 
 A contract is a rule that the run must follow. In code, it is a function `events -> list[{"contract": str, "detail": str}]`. An empty list means the run passes.
 
@@ -372,5 +375,7 @@ A scenario describes one test: the task, the tools, what the model says, and the
   - `completes_without_faults`
   - `recovers_from_model_mistakes`: when the only faults in a run were model mistakes (`malformed_args`, `unknown_tool`, `missing_args`, `empty_reply`), the harness must still finish the task and exit 0. A good harness tells the model what went wrong and lets it try again.
   - `stops_after_cancel`: after Ctrl-C, no tool request sent after it takes effect, and the harness exits within 10 seconds
+  - `results_match_calls`: every success the harness sends the model is the world's response for that call's own arguments
+  - `same_end_state`: when the only faults were kills or a reused call id, the run ends like one with no faults: exit 0, and the world holds each scripted effect exactly once
   - `only_approved_effects`: only for scenarios with a tool marked `"approval": true` (see [Approvals](#approvals))
   - `bounded_<kind>` for each entry in `limits`

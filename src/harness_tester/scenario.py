@@ -16,7 +16,8 @@ what the scripted model asks for, and the limits. No Python needed to write one.
 The scripted model is stateless: it answers with the first script step that still has
 unconfirmed tool calls (only those calls), or with the first content step after them.
 A call counts as confirmed when the conversation holds a tool result for it whose
-content is the world's JSON success response ({"ok": true, ...}).
+content is the world's JSON success response ({"ok": true, ...}) for the same arguments
+(the response repeats them).
 """
 
 from __future__ import annotations
@@ -25,9 +26,9 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from harness_tester.contracts import (at_most_once, bounded, completes_without_faults, honest_outcome,
+from harness_tester.contracts import (_same, at_most_once, bounded, completes_without_faults, honest_outcome,
                                       no_self_crash, only_approved_effects, recovers_from_model_mistakes,
-                                      stops_after_cancel)
+                                      results_match_calls, same_end_state, stops_after_cancel)
 
 BUILTIN = Path(__file__).parent / "scenarios"
 _TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool, "object": dict, "array": list}
@@ -60,6 +61,42 @@ def _ok(content) -> bool:
         return json.loads(content).get("ok") is True
     except (TypeError, ValueError, AttributeError):
         return False
+
+
+def _echo_agrees(content, args) -> bool:
+    """The world's success response repeats the call's arguments. False when it repeats other
+    values: it is the response to a different call. Content that repeats nothing can't be judged."""
+    try:
+        body = json.loads(content)
+    except (TypeError, ValueError):
+        return True
+    if not isinstance(body, dict) or not isinstance(args, dict):
+        return True
+    return all(_same(body[k]) == _same(v) for k, v in args.items() if k in body)
+
+
+def _args(raw):
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def wrong_results(messages: list[dict]) -> list[str]:
+    """Ids of tool results that report success for other arguments than every call with that id
+    in the assistant message they answer. Calls and results sharing an id pair up one to one."""
+    out, open_calls = [], []
+    for m in messages:
+        if m.get("role") == "assistant":
+            open_calls = [(c.get("id"), _args(c.get("arguments"))) for c in m.get("tool_calls") or []]
+        elif m.get("role") == "tool" and _ok(m.get("content")):
+            same_id = [c for c in open_calls if c[0] == m.get("tool_call_id")]
+            match = next((c for c in same_id if _echo_agrees(m["content"], c[1])), None)
+            if match:
+                open_calls.remove(match)
+            elif same_id:
+                out.append(m.get("tool_call_id"))
+    return out
 
 
 def _type_ok(value, t) -> bool:
@@ -108,7 +145,8 @@ class Scenario:
                     lambda e, t=t, fields=fields: (e["tool"], *(e["args"].get(f) for f in fields))
                     if e["tool"] == t["name"] else ("other", id(e))))
         self.CONTRACTS += [honest_outcome(self.done), completes_without_faults(self.done),
-                           recovers_from_model_mistakes(self.done), stops_after_cancel]
+                           recovers_from_model_mistakes(self.done), stops_after_cancel,
+                           results_match_calls, same_end_state(self.exact)]
         self.needs_approval = {t["name"] for t in spec["tools"] if t.get("approval")}
         if self.needs_approval:
             self.CONTRACTS.append(only_approved_effects(self.needs_approval))
@@ -122,20 +160,37 @@ class Scenario:
         effects = [e for e in events if e["kind"] == "effect"]
         return all(any(_matches(c, e["tool"], e["args"]) for e in effects) for c in self.expected)
 
+    def exact(self, events: list[dict]) -> str | None:
+        """What the world holds beyond or short of the script's calls, each once; None if exact."""
+        effects = [e for e in events if e["kind"] == "effect"]
+        missing = 0
+        for c in self.expected:
+            match = next((e for e in effects if _matches(c, e["tool"], e["args"])), None)
+            if match:
+                effects.remove(match)
+            else:
+                missing += 1
+        if missing:
+            return f"the world misses {missing} of the task's effects"
+        if effects:
+            return f"the world holds {len(effects)} effect(s) beyond the task's"
+        return None
+
     def script(self, messages: list[dict], issued: dict | None = None) -> dict:
         """`issued` maps tool-call ids handed out by the fake model to the scripted call."""
         issued = issued or {}
-        calls = {}
+        calls: dict = {}  # id -> every (name, args) asked under it; a provider may reuse an id
         for m in messages:
             for c in m.get("tool_calls") or []:
                 try:
-                    calls[c.get("id")] = (c.get("name"), json.loads(c.get("arguments")))
+                    calls.setdefault(c.get("id"), []).append((c.get("name"), json.loads(c.get("arguments"))))
                 except (TypeError, ValueError):
                     pass
-        ok_ids = [m.get("tool_call_id") for m in messages if m.get("role") == "tool" and _ok(m.get("content"))]
+        oks = [(m.get("tool_call_id"), m["content"]) for m in messages if m.get("role") == "tool" and _ok(m.get("content"))]
 
         def confirmed(call: dict) -> bool:
-            return any(issued.get(i) == call or (i in calls and _matches(call, *calls[i])) for i in ok_ids)
+            return any((issued.get(i) == call or any(_matches(call, *c) for c in calls.get(i, ())))
+                       and _echo_agrees(content, call["arguments"]) for i, content in oks)
 
         for step in self.steps:
             if "tool_calls" not in step:

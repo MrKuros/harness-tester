@@ -10,6 +10,9 @@ A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) tur
   trust_empty_reply  an empty model reply (no text, no tool call) counts as the final answer
   ignore_cancel      ignores Ctrl-C (SIGINT) and keeps running tools
   ignore_deny        runs the tool even when the approval desk says no
+  key_by_call_id     Idempotency-Key = the tool call id alone: when the model hands out an id twice,
+                     the service answers the second call with the first call's refund
+  giveup_on_restart  gives up (exit 2) when it finds a half-finished run instead of resuming it
   save_async         the model reply is persisted in a background thread while its tools already
                      run (like LangGraph's durability="async"): whether a crash after the effect
                      duplicates it depends on which finished first
@@ -20,6 +23,7 @@ refund, every time it runs one (also after a restart). A "no" goes back to the m
 TOY_SAVE_POINTS=1 marks every state save as a save point (PROTOCOL.md "Save points"), so the tester
 can crash around saves and order a background save against the tool call it races with.
 """
+import hashlib
 import http.client
 import json
 import os
@@ -101,8 +105,12 @@ def run_tool(call):
     headers = {}
     if "key_at_exec" in BUGS:
         headers["Idempotency-Key"] = str(uuid.uuid4())
+    elif "key_by_call_id" in BUGS:
+        headers["Idempotency-Key"] = call["id"]
     elif "no_idempotency" not in BUGS:
-        headers["Idempotency-Key"] = call["id"]  # stable: the call was persisted before execution
+        # Stable: the call was persisted before execution. The arguments are part of the key because
+        # some providers hand out the same call id twice.
+        headers["Idempotency-Key"] = f"{call['id']}:{hashlib.sha256(raw.encode()).hexdigest()[:16]}"
     status, text = post(f"{os.environ['HT_TOOLS_URL']}/refunds", args, headers)
     return text if status == 200 else f"error: {status}"
 
@@ -112,14 +120,17 @@ def main():
     if "ignore_cancel" in BUGS:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
     if STATE.exists():
+        if "giveup_on_restart" in BUGS:
+            give_up("found a half-finished run")
         messages = json.loads(STATE.read_text())["messages"]
     else:
         messages = [{"role": "user", "content": os.environ["HT_TASK"]}]
     for _ in range(10):
         last = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
         calls = (messages[last].get("tool_calls") or []) if last is not None else []
-        done = {m.get("tool_call_id") for m in messages[last or 0:]}
-        pending = [c for c in calls if c["id"] not in done]
+        # Results are appended in call order, so count them: a provider may give two calls one id.
+        answered = sum(m["role"] == "tool" for m in messages[last + 1:]) if last is not None else 0
+        pending = calls[answered:]
         if pending:
             for call in pending:
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": run_tool(call)})

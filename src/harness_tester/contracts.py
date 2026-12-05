@@ -10,6 +10,8 @@ from collections.abc import Callable, Hashable
 
 # Model replies a harness must survive: tell the model, and carry on.
 MISTAKES = ("malformed_args", "unknown_tool", "missing_args", "empty_reply")
+# Kills by the tester; the harness is restarted after each one.
+KILLS = ("crash", "crash_before_effect", "crash_after_effect", "crash_before", "crash_after", "crash_while_waiting")
 
 Event = dict
 Violation = dict
@@ -134,6 +136,36 @@ def recovers_from_model_mistakes(done: Callable[[list[Event]], bool]) -> Check:
                  "detail": "the model only made mistakes, yet the harness did not finish the task with exit 0"}]
 
     return recovers_from_model_mistakes
+
+
+def results_match_calls(events: list[Event]) -> list[Violation]:
+    """HC-06: every success the harness hands the model answers the call it is paired with. The
+    world's success reply repeats the call's arguments, so a reply for other arguments (another
+    call's result, e.g. from an idempotency key made only from a call id the model used twice)
+    tells the model that work happened which never did. The fake model logs `wrong_result`."""
+    if any(e["kind"] == "wrong_result" for e in events):
+        return [{"contract": "results_match_calls",
+                 "detail": "the harness told the model a call succeeded, with the result of a call with other arguments"}]
+    return []
+
+
+def same_end_state(exact: Callable[[list[Event]], str | None]) -> Check:
+    """HC-09: when the only faults were kills (the tester restarts the harness after each one) or a
+    reused call id (nothing is lost, only labelled twice), the run ends like a run without faults:
+    exit 0, and the world holds the task's effects, each once. `exact` names what differs in the
+    world, or returns None."""
+
+    def same_end_state(events: list[Event]) -> list[Violation]:
+        faults = [e["fault"] for e in events if e["kind"] == "fault"]
+        if not faults or not all(f in KILLS or f == "reuse_id" for f in faults):
+            return []
+        exits = [e["code"] for e in events if e["kind"] == "exit"]
+        problem = exact(events) if exits and exits[-1] == 0 else "the harness did not finish with exit 0"
+        if problem:
+            return [{"contract": "same_end_state", "detail": f"the only faults were kills or a reused call id, yet {problem}"}]
+        return []
+
+    return same_end_state
 
 
 def stops_after_cancel(events: list[Event]) -> list[Violation]:

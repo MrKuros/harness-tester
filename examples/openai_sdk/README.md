@@ -65,8 +65,9 @@ uv run harness-tester explore --runs 40 -- /tmp/oai/bin/python examples/openai_s
 A few words used below:
 
 - **Idempotency key:** a label sent with the refund request. If the payment service sees the same
-  label twice, it does the refund only once. Here the key is the call id, the unique name the model
-  gives each tool request.
+  label twice, it does the refund only once. Here the key is the call id (the name the model
+  gives each tool request) plus a short hash of the arguments, because some providers give two
+  requests the same id.
 - **Tape:** the list of choices the tester makes, one number per moment where something could go
   wrong. 0 means nothing goes wrong. For a model call, 1 = server error, 2 = lost reply, 3 = kill,
   4 = broken tool arguments. For a tool request, before it takes effect, 1 = "service unavailable" and

@@ -34,7 +34,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import ModuleType
 
 from harness_tester import mcp
-from harness_tester.contracts import MISTAKES
+from harness_tester.contracts import KILLS, MISTAKES
+from harness_tester.scenario import wrong_results
 from harness_tester.wire import FORMATS
 
 INCARNATION_TIMEOUT = 30.0  # seconds one harness process may run before it counts as hung
@@ -114,6 +115,7 @@ class Sim:
         self.issued: dict[str, dict] = {}  # tool-call id -> the scripted call it was issued for
         self.passes: Counter = Counter()   # fault point -> decisions made there so far
         self.offered: set[str] = set()     # every fault this run could have injected
+        self.wrong: set = set()            # call ids already logged as `wrong_result`
 
     def log(self, kind: str, **data) -> None:
         with self.lock:
@@ -462,6 +464,10 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
         sim.log("unsupported", what=f"{fmt.NAME} streaming")
         return 400, fmt.error(400, f"harness-tester: {fmt.NAME} streaming is not supported yet")
     sim.log("model_call", api=fmt.NAME, stream=stream, n_messages=len(messages))
+    for call_id in wrong_results(messages):  # once each: every model call resends the history
+        if call_id not in sim.wrong:
+            sim.wrong.add(call_id)
+            sim.log("wrong_result", call_id=call_id)
     reply = scenario.script(messages, sim.issued)
     calls = reply.get("tool_calls", [])
 
@@ -471,7 +477,9 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
     # New options go last, so recorded tapes keep their meaning.
     options = (["error", "lost_reply", "crash"] + (["malformed_args"] if calls else []) + (["stream_cut"] if stream else [])
                + (["unknown_tool"] if calls else []) + (["missing_args"] if any(map(required, calls)) else [])
-               + (["empty_reply"] if calls or reply.get("content") else []) + ["cancel"])
+               + (["empty_reply"] if calls or reply.get("content") else []) + ["cancel"]
+               # Some OpenAI-compatible providers hand out a call id twice; the official APIs don't.
+               + (["reuse_id"] if fmt.NAME == "openai_chat" and calls and (len(calls) > 1 or sim.call_seq) else []))
     fault = sim.fault("model", options)
     if fault == "cancel":  # Ctrl-C while the reply is on its way; the reply still arrives
         sim.cancel()
@@ -484,8 +492,10 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
     if fault == "empty_reply":  # no text and no tool call, as models sometimes answer
         calls, reply = [], {"content": ""}
     tool_calls = []
-    for call in calls:
-        sim.call_seq += 1  # ids are spent even if the reply is lost, as with a real provider
+    for i, call in enumerate(calls):
+        # ids are spent even if the reply is lost, as with a real provider. reuse_id: the last call
+        # gets the id handed out just before it (a sibling's, or one from an earlier reply).
+        sim.call_seq += not (fault == "reuse_id" and i == len(calls) - 1)
         args = dict(call["arguments"])
         if fault == "missing_args" and required(call):  # valid JSON, but a required field is gone
             del args[required(call)[0]]
@@ -498,7 +508,7 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
             while name in _offered(body):
                 name += "_v2"
         tool_calls.append({"id": f"call_{sim.call_seq}", "name": name, "arguments": args})
-        if fault not in MISTAKES:
+        if fault not in MISTAKES and f"call_{sim.call_seq}" not in sim.issued:  # a reused id keeps its first call
             sim.issued[f"call_{sim.call_seq}"] = call
     if fault == "lost_reply":
         return None
@@ -691,6 +701,8 @@ class Survey:
     overlap: bool = False
     clean: int = 0  # runs with no fault injected (what completes_without_faults needs)
     only_mistakes: Counter = field(default_factory=Counter)  # mistake kind -> runs where mistakes were the only faults
+    only_kills: Counter = field(default_factory=Counter)  # "point:kill" -> runs where kills were the only faults
+    offered: set = field(default_factory=set)  # every fault some run could have injected
 
 
 def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3,
@@ -714,6 +726,9 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
         out.clean += not faults
         if faults and all(f.split(":")[-1] in MISTAKES for f in faults):
             out.only_mistakes.update({f.split(":")[-1] for f in faults})
+        if faults and all(f.split(":")[-1] in KILLS for f in faults):
+            out.only_kills.update(set(faults))
+        out.offered.update(r.offered)
         for v in r.violations:
             first.setdefault(v["contract"], r)
         if stop and first:

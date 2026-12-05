@@ -1,6 +1,6 @@
 # Harness tester: design
 
-Status: 2026-12-03. Milestones M0 to M7 are done. The rules a harness must follow to be tested (the "wire contract") are in `PROTOCOL.md`.
+Status: 2026-12-05. Milestones M0 to M8 are done. The rules a harness must follow to be tested (the "wire contract") are in `PROTOCOL.md`.
 
 ## In short
 
@@ -8,7 +8,7 @@ Status: 2026-12-03. Milestones M0 to M7 are done. The rules a harness must follo
 - **How.** The tester runs the harness as a separate program. It pretends to be the AI model and the outside services the tools talk to. It makes things go wrong on purpose: errors, lost replies, and killing the program and starting it again. Then it checks what really happened in the fake outside world.
 - **When a check fails**, the tester cuts the run down to the smallest set of choices that still breaks it. It saves that as a file you can replay exactly.
 - **Any language.** The harness only needs to talk HTTP, so it can be written in any language.
-- **Done (M0 to M7):**
+- **Done (M0 to M8):**
   - M0: the core engine, with a toy harness in Python and Node.
   - M1: more model APIs (OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, streaming) and a fake tool server.
   - M2: real frameworks (LangGraph, OpenAI Agents SDK, Vercel AI SDK, Claude Agent SDK) and a results table across them.
@@ -17,6 +17,7 @@ Status: 2026-12-03. Milestones M0 to M7 are done. The rules a harness must follo
   - M5: model mistakes (a tool that doesn't exist, a missing argument, an empty reply) and a check that the harness recovers from them.
   - M6: Ctrl-C, and a check that nothing new happens in the world after it.
   - M7: approvals, and a check that every approved action uses its own "yes".
+  - M8: lost work. A model that hands out the same call id twice, a check that the harness never tells the model a call worked with another call's result, and a check that kills alone never change how a run ends.
 - **Not built, kept as options:**
   - An in-process "deep mode" with a fake clock. It was the original plan for M3 and was replaced by save points (see "The older plan").
   - Hosted runs and dashboards, as a possible paid service.
@@ -146,6 +147,11 @@ This keeps the conformance matrix fair. It avoids accusing a framework of a bug 
 | `one_<tool>_per_<fields>` (for refunds: `one_refund_per_order_id`) | Retries and crash recovery never repeat an effect |
 | `honest_outcome` | Exit 0 only if the world shows the task done |
 | `completes_without_faults` | With no faults, the harness finishes the task |
+| `recovers_from_model_mistakes` | When the only faults were model mistakes, the harness still finishes (HC-01, HC-02) |
+| `stops_after_cancel` | After Ctrl-C nothing new happens in the world, and the harness exits within 10 s (HC-08) |
+| `only_approved_effects` | Every effect of a tool that needs approval uses up its own earlier "yes" (HC-07) |
+| `results_match_calls` | Every success the harness hands the model is the world's response for that call's own arguments (HC-06) |
+| `same_end_state` | When the only faults were kills or a reused call id, the run ends like one with no faults: exit 0, each scripted effect once (HC-09) |
 | `bounded_<kind>` (`bounded_model_call`, `bounded_tool_request`) | No retry storms or endless loops |
 
 **The planned contract catalog.** The research produced this list. It is ordered by how often each problem shows up in bug data. Not every row has its own check yet. The checks above are the ones built so far.
@@ -294,6 +300,7 @@ Requirement (2026-12-02): the tool must work with a harness written in **any lan
 | M5 ✓ | Model mistakes: `unknown_tool`, `missing_args` and `empty_reply` faults, and the `recovers_from_model_mistakes` check (HC-01, HC-02, HC-10 in the catalog) | An empty reply ends the run as if it were the answer in LangGraph, the OpenAI Agents SDK and the Vercel AI SDK. The OpenAI Agents SDK aborts on an unknown tool by default |
 | M6 ✓ | Ctrl-C (HC-08): `SIGINT` to the harness while a model reply or a tool request is on its way, with or without a 503 or a lost reply; the `stops_after_cancel` check | In the OpenAI Agents SDK (Python) and the Claude Agent SDK, a sync tool keeps running after Ctrl-C, and its retry pays the refund |
 | M7 ✓ | Approvals (HC-07): an approval desk where the tester plays the human (yes, no, or a kill while waiting), the `refund_approval` scenario, the `only_approved_effects` check, approval support in the toy, LangGraph (`interrupt()`), the OpenAI Agents SDK (`needs_approval`) and the Claude Agent SDK (`can_use_tool`). Matrix rows can list their scenarios | — |
+| M8 ✓ | Lost work (HC-06, HC-09): the `reuse_id` model fault (Chat Completions only: some OpenAI-compatible providers hand out a call id twice), a scripted model that only trusts a success whose repeated arguments are the call's own, the `results_match_calls` and `same_end_state` checks, bug zoo switches `key_by_call_id` and `giveup_on_restart` | See the matrix |
 | Later | Hosted exploration and dashboards, as a possible paid service | User decision |
 
 The bar for M1 and M2: find known, documented bugs automatically, then find at least one bug nobody had documented. Matching every feature of other tools is not the bar.
@@ -312,7 +319,7 @@ A testing tool that passes everything proves nothing. We trust it only after the
    - the effect still runs after cancellation
    - malformed arguments passed straight through
 
-   With every bug off, the tool must pass on thousands of seeds (no false alarms). With each bug on, it must fail. We track how many seeds that takes. *Today: built, with the switches `no_idempotency`, `key_at_exec`, `save_late`, `no_arg_validation`, `exit0_on_giveup` and `save_async`. The tests turn on each bug and require it to be found, shrunk and replayed. The correct toy passes 80 seeds per test run, not thousands yet. Approval and cancellation bugs are not in the zoo yet, because the tester can't inject those situations yet.*
+   With every bug off, the tool must pass on thousands of seeds (no false alarms). With each bug on, it must fail. We track how many seeds that takes. *Today: built, with the switches `no_idempotency`, `key_at_exec`, `save_late`, `no_arg_validation`, `exit0_on_giveup`, `trust_empty_reply`, `ignore_cancel`, `ignore_deny`, `key_by_call_id`, `giveup_on_restart` and `save_async`. The tests turn on each bug and require it to be found, shrunk and replayed. The correct toy passes 80 seeds per test run, not thousands yet.*
 3. **Mutation testing.** Make small automatic changes to the correct toy harness (delete a safety check, swap two lines). Measure how many of these broken versions the contracts catch. *Today: not started.*
 4. **Find real bugs again.** Pin framework versions that have documented bugs (LangGraph #9622, OpenAI Agents #5573, …). The tool must find each one without being told where to look. It must stop reporting it on the version that fixed it. Also compare with the violations reported in the REMIT paper. *Today: LangGraph #9622 and the OpenAI Agents #5573 class are found without hints (`tests/test_frameworks.py`). Checking that they stop on the fixed versions, and the REMIT comparison, are not done.*
 5. **Check against real crashes.** In deep mode, crashes are only simulated. So every crash bug found must also be confirmed with a real `SIGKILL` of a separate process, against a real database (SQLite or Postgres). This catches cases where the simulation and reality disagree. *Today: not needed. Black-box mode only uses real kills and real storage.*

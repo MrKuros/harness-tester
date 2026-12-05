@@ -1,7 +1,7 @@
 """Refund agent on the official `openai` Python SDK: a black-box target for harness_tester.
 
 Same loop as examples/toy_harness/harness.py (correct version): state in $HT_WORKDIR/state.json,
-the assistant reply is saved before its tools run, Idempotency-Key = tool call id.
+the assistant reply is saved before its tools run, Idempotency-Key = tool call id + a hash of the arguments.
 Exit 0 = done, 2 = gave up.
 
 The model call keeps the SDK defaults: max_retries=2 (so up to 3 POSTs per call, retried on
@@ -9,6 +9,7 @@ connection errors and 408/409/429/5xx with 0.5s..8s jittered backoff) and timeou
 The retries are part of the harness under test: one injected 500 is usually absorbed by the SDK.
 """
 import http.client
+import hashlib
 import json
 import os
 import sys
@@ -62,7 +63,10 @@ def run_tool(call):
         args = json.loads(call["function"]["arguments"])
     except ValueError:
         return "error: arguments are not valid JSON"
-    return refund(args, call["id"])  # stable key: the call was persisted before execution
+    # Stable key: the call was persisted before execution. The arguments are part of it because
+    # some providers hand out the same call id twice.
+    raw = call["function"]["arguments"]
+    return refund(args, f"{call['id']}:{hashlib.sha256(raw.encode()).hexdigest()[:16]}")
 
 
 def chat_stream(client, messages):
@@ -120,8 +124,9 @@ def main():
     for _ in range(10):
         last = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
         calls = (messages[last].get("tool_calls") or []) if last is not None else []
-        done = {m.get("tool_call_id") for m in messages[last or 0:]}
-        pending = [c for c in calls if c["id"] not in done]
+        # Results are appended in call order, so count them: a provider may give two calls one id.
+        answered = sum(m["role"] == "tool" for m in messages[last + 1:]) if last is not None else 0
+        pending = calls[answered:]
         if pending:
             for call in pending:
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": run_tool(call)})

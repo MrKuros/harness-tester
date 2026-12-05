@@ -1,13 +1,14 @@
 """Refund harness whose tools come from an MCP server, via the official `mcp` Python SDK (unmodified).
 
 Same semantics as examples/toy_harness/harness.py: state in $HT_WORKDIR/state.json, the model's
-reply is saved before its tools run, and the idempotency key is the tool call id, sent in
+reply is saved before its tools run, and the idempotency key is the tool call id plus a hash of the arguments, sent in
 `params._meta.idempotency_key`. MCP_BUGS=no_idempotency leaves the key out.
 
 Each MCP operation opens its own client: after a dropped connection the SDK's client is dead
 (see README.md), so one client per call is the simple way to retry.
 """
 import http.client
+import hashlib
 import json
 import os
 import sys
@@ -71,7 +72,9 @@ def run_tool(call, unknown):
         args = json.loads(call["function"]["arguments"])
     except ValueError:
         return "error: arguments are not valid JSON"
-    meta = None if "no_idempotency" in BUGS else {"idempotency_key": call["id"]}
+    # Call id + a hash of the arguments: some providers hand out the same call id twice.
+    digest = hashlib.sha256(call["function"]["arguments"].encode()).hexdigest()[:16]
+    meta = None if "no_idempotency" in BUGS else {"idempotency_key": f"{call['id']}:{digest}"}
     for _ in range(2):
         try:
             result = anyio.run(lambda: _mcp("call_tool", call["function"]["name"], args, meta=meta))
@@ -99,8 +102,9 @@ def main():
     for step in range(10):
         last = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=None)
         calls = (messages[last].get("tool_calls") or []) if last is not None else []
-        done = {m.get("tool_call_id") for m in messages[last or 0:]}
-        pending = [c for c in calls if c["id"] not in done]
+        # Results are appended in call order, so count them: a provider may give two calls one id.
+        answered = sum(m["role"] == "tool" for m in messages[last + 1:]) if last is not None else 0
+        pending = calls[answered:]
         if pending:
             for call in pending:
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": run_tool(call, step == 0)})

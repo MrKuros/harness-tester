@@ -76,7 +76,7 @@ def test_background_save_race_is_found_and_replays():
     safe = run(refund, cmd, Choices(tape=[0, 0, 0, 0, 2]))  # canonical order: save first, kill after the effect
     assert not safe.violations
     raced = run(refund, cmd, Choices(tape=[0, 0, 2], order=[1]))  # the refund wins the race
-    assert {v["contract"] for v in raced.violations} == {"one_refund_per_order_id"}
+    assert {v["contract"] for v in raced.violations} == {"one_refund_per_order_id", "same_end_state"}
     assert signature(core.replay(refund, cmd, raced)) == signature(raced)
     s = survey(refund, cmd, runs=60, budget=60)
     assert "one_refund_per_order_id" in s.findings and s.findings["one_refund_per_order_id"].deterministic

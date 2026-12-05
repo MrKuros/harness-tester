@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 from harness_tester import explore, load
 from harness_tester.scenario import _check_args, builtin_names
 
@@ -98,3 +100,85 @@ def test_check_args_type_lists():
     assert _check_args(schema, {"note": None}) is None
     assert _check_args(schema, {"note": "x"}) is None
     assert "type" in _check_args(schema, {"note": 3})
+
+
+def _echo(id_, order, amount):
+    return {"role": "tool", "tool_call_id": id_,
+            "content": json.dumps({"ok": True, "refund_id": "refund_1", "order_id": order, "amount": amount})}
+
+
+def test_a_result_for_other_arguments_neither_confirms_nor_passes():
+    from harness_tester.scenario import wrong_results
+    user = {"role": "user", "content": PAIR.TASK}
+    # The model handed out call_1 twice; the harness answered both with the refund for order 42.
+    asked = {"role": "assistant", "content": None, "tool_calls": [_call("call_1", "42", 50), _call("call_1", "43", 20)]}
+    wrong = [user, asked, _echo("call_1", "42", 50), _echo("call_1", "42", 50)]
+    assert wrong_results(wrong) == ["call_1"]
+    assert PAIR.script(wrong)["tool_calls"] == [PAIR.expected[1]]  # 43 is asked for again
+    right = [user, asked, _echo("call_1", "42", 50), _echo("call_1", "43", 20)]
+    assert wrong_results(right) == [] and "content" in PAIR.script(right)
+    # Content that repeats no arguments can't be judged
+    assert wrong_results([user, asked, _result("call_1"), _result("call_1")]) == []
+
+
+def test_exact_counts_missing_and_extra_effects():
+    def effect(order):
+        return {"kind": "effect", "tool": "refund", "args": {"order_id": order, "amount": 50 if order == "42" else 20}}
+    assert PAIR.exact([effect("42"), effect("43")]) is None
+    assert "misses 1" in PAIR.exact([effect("42")])
+    assert "holds 1 effect(s) beyond" in PAIR.exact([effect("42"), effect("43"), effect("43")])
+
+
+def test_reused_call_id_is_survived_by_the_reference_and_caught_with_a_call_id_key():
+    from harness_tester import Choices, run
+    toy = [sys.executable, str(TOY / "harness.py")]
+    r = run(PAIR, toy, Choices(tape=[9]))  # reuse_id on the first reply: both calls are call_1
+    assert {"kind": "fault", "point": "model", "fault": "reuse_id"} in r.events and not r.violations
+    assert [c["id"] for c in next(e for e in r.events if e["kind"] == "model_reply")["tool_calls"]] == ["call_1"] * 2
+    bad = run(PAIR, ["env", "TOY_BUGS=key_by_call_id", *toy], Choices(tape=[9]))
+    assert {v["contract"] for v in bad.violations} == {"results_match_calls"}
+    # The model is not fooled: it asks for order 43 again, and the run still finishes.
+    assert sorted(e["args"]["order_id"] for e in bad.events if e["kind"] == "effect") == ["42", "43"]
+
+
+def test_reused_call_id_is_found_by_exploration():
+    report = explore(PAIR, ["env", "TOY_BUGS=key_by_call_id", sys.executable, str(TOY / "harness.py")], runs=20)
+    assert report.failure is not None and report.deterministic
+    assert report.shrunk.violations[0]["contract"] == "results_match_calls"
+
+
+def test_only_chat_completions_can_reuse_ids():
+    from harness_tester import Choices, run
+    anthropic = Path(__file__).resolve().parent.parent / "examples" / "anthropic_sdk" / "harness.py"
+    chat = run(PAIR, [sys.executable, str(TOY / "harness.py")], Choices(tape=[]))
+    assert "model:reuse_id" in chat.offered
+    try:
+        import anthropic as _  # noqa: F401
+    except ImportError:
+        return
+    assert "model:reuse_id" not in run(PAIR, [sys.executable, str(anthropic)], Choices(tape=[])).offered
+
+
+def test_two_calls_sharing_an_id_take_one_or_two_results_but_not_three():
+    import pytest
+    from harness_tester.wire import check_tool_pairing
+    user = {"role": "user", "content": PAIR.TASK}
+    asked = {"role": "assistant", "content": None, "tool_calls": [_call("call_1", "42", 50), _call("call_1", "43", 20)]}
+    check_tool_pairing([user, asked, _result("call_1")])
+    check_tool_pairing([user, asked, _result("call_1"), _result("call_1")])
+    with pytest.raises(ValueError, match="does not answer"):
+        check_tool_pairing([user, asked, _result("call_1"), _result("call_1"), _result("call_1")])
+    with pytest.raises(ValueError, match="without results"):
+        check_tool_pairing([user, asked])
+
+
+@pytest.mark.parametrize("cmd", [[sys.executable, str(TOY / "harness.py")], ["node", str(TOY / "harness.mjs")]],
+                         ids=["python", "node"])
+def test_reference_resumes_both_calls_after_a_kill_when_they_share_an_id(cmd):
+    from harness_tester import Choices, run
+    # reuse_id on the first reply, the first refund works, then a kill before the second one's effect
+    r = run(PAIR, cmd, Choices(tape=[9, 0, 0, 2]))
+    assert [e["fault"] for e in r.events if e["kind"] == "fault"] == ["reuse_id", "crash_before_effect"]
+    assert not r.violations, r.violations
+    assert sorted(e["args"]["order_id"] for e in r.events if e["kind"] == "effect") == ["42", "43"]
+    assert r.events[-1] == {"kind": "exit", "code": 0}

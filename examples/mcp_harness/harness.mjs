@@ -1,6 +1,7 @@
 // Refund harness whose tools come from an MCP server, via the official TypeScript MCP client
 // (@modelcontextprotocol/client, unmodified). Same semantics as harness.py; MCP_BUGS=no_idempotency
 // leaves the idempotency key out of `_meta`.
+import { createHash } from 'node:crypto';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -52,7 +53,9 @@ async function runTool(call, unknown) {
   }
   if (!tools.some(t => t.function.name === call.function.name)) return `error: unknown tool ${call.function.name}`;
   const params = { name: call.function.name, arguments: args };
-  if (!BUGS.has('no_idempotency')) params._meta = { idempotency_key: call.id };
+  // Call id + a hash of the arguments: some providers hand out the same call id twice.
+  const digest = createHash('sha256').update(call.function.arguments).digest('hex').slice(0, 16);
+  if (!BUGS.has('no_idempotency')) params._meta = { idempotency_key: `${call.id}:${digest}` };
   for (let i = 0; i < 2; i++) {
     let result;
     try {
@@ -85,8 +88,9 @@ const messages = existsSync(STATE)
 for (let step = 0; step < 10; step++) {
   const last = messages.findLastIndex(m => m.role === 'assistant');
   const calls = last >= 0 ? (messages[last].tool_calls || []) : [];
-  const done = new Set(messages.slice(Math.max(last, 0)).map(m => m.tool_call_id));
-  const pending = calls.filter(c => !done.has(c.id));
+  // Results are appended in call order, so count them: a provider may give two calls one id.
+  const answered = last >= 0 ? messages.slice(last + 1).filter(m => m.role === 'tool').length : 0;
+  const pending = calls.slice(answered);
   if (pending.length) {
     for (const call of pending) {
       messages.push({ role: 'tool', tool_call_id: call.id, content: await runTool(call, step === 0) });

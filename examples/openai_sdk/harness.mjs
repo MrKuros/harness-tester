@@ -2,6 +2,7 @@
 // Same semantics as harness.py next to it. Node 22+, run `npm install` here first.
 // The model call keeps the SDK defaults: maxRetries=2 (retries connection errors and
 // 408/409/429/5xx with 0.5s..8s backoff) and a 10 minute timeout.
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import OpenAI from "openai";
@@ -51,7 +52,10 @@ async function runTool(call) {
   } catch {
     return "error: arguments are not valid JSON";
   }
-  return refund(args, call.id); // stable key: the call was persisted before execution
+  // Stable key: the call was persisted before execution. The arguments are part of it because
+  // some providers hand out the same call id twice.
+  const digest = createHash("sha256").update(call.function.arguments).digest("hex").slice(0, 16);
+  return refund(args, `${call.id}:${digest}`);
 }
 
 // Responses API: state stays in chat shape and is converted to input items per call.
@@ -83,8 +87,9 @@ let messages = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")).messa
 for (let i = 0; i < 10; i++) {
   const last = messages.findLastIndex((m) => m.role === "assistant");
   const calls = last >= 0 ? messages[last].tool_calls ?? [] : [];
-  const done = new Set(messages.slice(Math.max(last, 0)).map((m) => m.tool_call_id));
-  const pending = calls.filter((c) => !done.has(c.id));
+  // Results are appended in call order, so count them: a provider may give two calls one id.
+  const answered = last >= 0 ? messages.slice(last + 1).filter((m) => m.role === "tool").length : 0;
+  const pending = calls.slice(answered);
   if (pending.length) {
     for (const call of pending) {
       messages.push({ role: "tool", tool_call_id: call.id, content: await runTool(call) });

@@ -21,7 +21,8 @@ Completions (OpenAI's chat API) over HTTP.
 
 The harness sends an idempotency key with each tool call. An idempotency key is a label on a
 request. If the payment service sees the same label twice, it does the refund only once. Here the key
-is the tool call id, the unique name the model gives each tool request. It goes in
+is the tool call id (the name the model gives each tool request) plus a short hash of the arguments,
+because some providers give two requests the same id. It goes in
 `params._meta.idempotency_key` (`call_tool(..., meta=...)` in Python, `callTool({_meta})` in TS).
 
 ## Run

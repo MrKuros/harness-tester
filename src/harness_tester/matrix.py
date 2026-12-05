@@ -104,6 +104,15 @@ def tested(contract: str, s: Survey, scenario) -> bool:
     if contract == "recovers_from_model_mistakes":  # every kind of mistake injected, each alone in some run
         injected = {k for k in MISTAKES if s.coverage[f"model:{k}"]}
         return bool(injected) and injected <= set(s.only_mistakes)
+    if contract == "results_match_calls":
+        # A reused call id, where the model API can reuse one and the task has two different calls
+        # (with one call, a reused id can only point at that same call).
+        offered = [k for k in s.offered if k.endswith(":reuse_id")]
+        if offered and len({json.dumps(c, sort_keys=True) for c in scenario.expected}) > 1:
+            return any(s.coverage[k] for k in offered)
+        return s.runs > 0
+    if contract == "same_end_state":  # a run whose only faults were kills, one of them after a real effect
+        return any(k.endswith(":crash_after_effect") for k in s.only_kills)
     return s.runs > 0
 
 
@@ -126,7 +135,9 @@ def header(runs: int, root: str) -> list[str]:
              "- ⚠ after ✗: the replay did not fail the same way, so treat the repro with care.",
              "- untested: the runs never reached the risky moment this check is about, so a pass would mean "
              "nothing. For the \"one refund per order\" check, the runs must include both a lost reply and a kill "
-             "right after a real refund.",
+             "right after a real refund. For `results_match_calls`, the runs must include a reused call id; with a "
+             "model API that never reuses ids (Anthropic, OpenAI Responses), a ✓ only means the harness never mixed "
+             "up results on its own.",
              "- error: the tester could not run this harness at all.", "",
              f"Replay repro files from `{root}` (relative to the config file).", ""]
 

@@ -10,7 +10,30 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
-Nothing yet.
+Milestone M8: lost work.
+
+### Added
+
+- Model fault `reuse_id` (OpenAI Chat Completions only): the last tool call in
+  a reply gets the id handed out just before it, a sibling's or an earlier
+  call's. Some OpenAI-compatible providers do this. It comes after `cancel` on
+  a tape, so older tapes keep their meaning.
+- Check `results_match_calls` (HC-06): every success the harness sends the
+  model is the world's response for that call's own arguments. A harness whose
+  idempotency key is the call id alone fails it when an id is reused: the
+  service answers the second refund with the first one's result.
+- Check `same_end_state` (HC-09): when the only faults were kills or a reused
+  call id, the run ends like one without faults: exit 0, and each scripted
+  effect exactly once.
+- Bug zoo switches `key_by_call_id` and `giveup_on_restart`.
+
+### Changed
+
+- The scripted model counts a call as done only when the success it sees
+  repeats that call's own arguments, so another call's result no longer fools
+  it. Two calls that share an id each need their own result.
+- The toy reference builds its idempotency key from the call id plus a hash
+  of the arguments.
 
 ## [0.7.0] - 2026-12-03
 

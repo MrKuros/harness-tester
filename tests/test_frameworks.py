@@ -27,7 +27,8 @@ AGENTS_JS = {"npm": "examples/openai_agents_js", "cmd": ["node", "examples/opena
 VERCEL = {"npm": "examples/vercel_ai", "cmd": ["node", "examples/vercel_ai/harness.mjs"]}
 CLAUDE = {"python": "examples/claude_agent_sdk/requirements.txt",
           "cmd": ["{python}", "examples/claude_agent_sdk/harness.py"]}
-TWICE = "one_refund_per_order_id"
+TWICE = {"one_refund_per_order_id"}
+KILLED_TWICE = TWICE | {"same_end_state"}  # the only faults were kills, so the end state differs too
 
 CASES = [
     # langgraph#9622: RetryPolicy re-runs the tools node after a lost ack.
@@ -37,17 +38,25 @@ CASES = [
     ("langgraph retry + key, lost ack", LANGGRAPH, ["LG_RETRY=1", "LG_KEY=1"], "refund", [0, 0, 1], None),
     # The AIMessage is checkpointed before the tools run, so the resumed node reuses the call id.
     ("langgraph key, kill after effect", LANGGRAPH, ["LG_KEY=1"], "refund", [0, 0, 2], None),
-    ("langgraph key, durability=exit", LANGGRAPH, ["LG_KEY=1", "LG_DURABILITY=exit"], "refund", [0, 0, 2], TWICE),
+    ("langgraph key, durability=exit", LANGGRAPH, ["LG_KEY=1", "LG_DURABILITY=exit"], "refund", [0, 0, 2], KILLED_TWICE),
     # The session stores a turn only after its tools ran; the restart gets a new call id.
-    ("agents py, kill after effect", AGENTS_PY, [], "refund", [0, 0, 2], TWICE),
+    ("agents py, kill after effect", AGENTS_PY, [], "refund", [0, 0, 2], KILLED_TWICE),
     # openai-agents#5573: the default tool error goes to the model, which calls again with a new id.
     ("agents py, default tool errors", AGENTS_PY, ["AGENTS_TOOL_ERRORS=default"], "refund", [0, 0, 1], TWICE),
-    ("agents js, kill after effect", AGENTS_JS, [], "refund", [0, 0, 2], TWICE),
-    ("vercel persist, kill after effect", VERCEL, ["VERCEL_PERSIST=1"], "refund", [0, 0, 2], TWICE),
+    ("agents js, kill after effect", AGENTS_JS, [], "refund", [0, 0, 2], KILLED_TWICE),
+    ("vercel persist, kill after effect", VERCEL, ["VERCEL_PERSIST=1"], "refund", [0, 0, 2], KILLED_TWICE),
     ("vercel persist, kill at next model call", VERCEL, ["VERCEL_PERSIST=1"], "refund", [0, 0, 0, 3], None),
     # Resumed or not (the CLI saves its transcript asynchronously), the model asks again with a new id.
-    ("claude agent sdk, kill after effect", CLAUDE, [], "refund", [0, 0, 2], TWICE),
+    ("claude agent sdk, kill after effect", CLAUDE, [], "refund", [0, 0, 2], KILLED_TWICE),
     ("claude agent sdk, business key", CLAUDE, ["CAS_KEY=args"], "refund", [0, 0, 2], None),
+    # reuse_id (9) on the two-refund reply: both calls are call_1. A key made from the call id alone
+    # gets order 42 the service's answer for order 43.
+    ("langgraph key, reused call id", LANGGRAPH, ["LG_KEY=1"], "refund_pair", [9], {"results_match_calls"}),
+    ("langgraph, reused call id", LANGGRAPH, [], "refund_pair", [9], None),
+    # The AI SDK sends back the first call's arguments for both calls, so order 43 drops out of the
+    # conversation and the model asks for it again.
+    ("vercel chat, reused call id", VERCEL, ["VERCEL_API=chat"], "refund_pair", [9],
+     TWICE | {"results_match_calls", "same_end_state"}),
 ]
 
 
@@ -58,7 +67,7 @@ def test_framework_finding(name, harness, env, scenario, tape, expected, monkeyp
     monkeypatch.chdir(ROOT)
     r = run(load(scenario), ["env", *env, *_setup(harness)], Choices(tape=tape))
     contracts = {v["contract"] for v in r.violations}
-    assert contracts == ({expected} if expected else set()), (r.violations, r.stderr[-1500:])
+    assert contracts == (expected or set()), (r.violations, r.stderr[-1500:])
 
 
 # Save points (PROTOCOL.md "Save points"): the harness's own writes are crash points, and the order of
@@ -68,17 +77,17 @@ SAVE_CASES = [
     # durability="async" (the default): the tools node ran before the checkpoint holding its
     # AIMessage was written; the crash loses the call id, so the call-id key cannot dedup.
     ("langgraph key, async: tool ran before its call was saved", LG_KEY_SAVES, ["LG_DURABILITY=async"],
-     [0, 0, 0, 0, 0, 1], [1, 1, 2], TWICE),
+     [0, 0, 0, 0, 0, 1], [1, 1, 2], KILLED_TWICE),
     # durability="sync": the same crash before the next checkpoint resumes with the saved call id.
     ("langgraph key, sync: crash before the next checkpoint", LG_KEY_SAVES, ["LG_DURABILITY=sync"], [0] * 13 + [1], [], None),
     # The turn (call + result) is written only after the tool ran: a crash just before that write
     # duplicates, just after it does not.
-    ("agents py, crash before the turn is saved", AGENTS_PY, ["AGENTS_SAVE_POINTS=1"], [0, 0, 0, 0, 0, 1], [], TWICE),
+    ("agents py, crash before the turn is saved", AGENTS_PY, ["AGENTS_SAVE_POINTS=1"], [0, 0, 0, 0, 0, 1], [], KILLED_TWICE),
     ("agents py, crash after the turn is saved", AGENTS_PY, ["AGENTS_SAVE_POINTS=1"], [0, 0, 0, 0, 0, 0, 1], [], None),
     # The JS runner writes the session once, when run() completes: a crash before that redoes the run.
-    ("agents js, crash before the only save", AGENTS_JS, ["AGENTS_SAVE_POINTS=1"], [0, 0, 0, 0, 1], [], TWICE),
+    ("agents js, crash before the only save", AGENTS_JS, ["AGENTS_SAVE_POINTS=1"], [0, 0, 0, 0, 1], [], KILLED_TWICE),
     ("agents js, crash after the only save", AGENTS_JS, ["AGENTS_SAVE_POINTS=1"], [0, 0, 0, 0, 0, 1], [], None),
-    ("vercel, crash before onStepEnd's save", VERCEL, ["VERCEL_PERSIST=1", "VERCEL_SAVE_POINTS=1"], [0, 0, 0, 1], [], TWICE),
+    ("vercel, crash before onStepEnd's save", VERCEL, ["VERCEL_PERSIST=1", "VERCEL_SAVE_POINTS=1"], [0, 0, 0, 1], [], KILLED_TWICE),
     ("vercel, crash after onStepEnd's save", VERCEL, ["VERCEL_PERSIST=1", "VERCEL_SAVE_POINTS=1"], [0, 0, 0, 0, 1], [], None),
 ]
 
@@ -91,7 +100,7 @@ def test_save_points(name, harness, env, tape, order, expected, monkeypatch):
     r = run(load("refund"), ["env", *env, *_setup(harness)], Choices(tape=tape, order=order), parallel=bool(order))
     assert any(e["kind"] == "save" for e in r.events), r.stderr[-1500:]
     contracts = {v["contract"] for v in r.violations}
-    assert contracts == ({expected} if expected else set()), (r.violations, r.stderr[-1500:])
+    assert contracts == (expected or set()), (r.violations, r.stderr[-1500:])
 
 
 # Model mistakes (PROTOCOL.md "Faults"): for a refund reply that is not streamed, 5 = unknown tool,
