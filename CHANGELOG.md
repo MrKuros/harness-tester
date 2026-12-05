@@ -10,6 +10,8 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-05
+
 Milestone M10: rate limits, the REMIT comparison, and a second approval answer.
 
 ### Added
@@ -474,6 +476,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.10.0 | `v0.10.0` | (the commit that sets the version to 0.10.0) | Matrix results for M10 |
 | 0.9.0 | `v0.9.0` | (the commit that sets the version to 0.9.0) | Matrix results for M9 |
 | 0.8.0 | `v0.8.0` | (the commit that sets the version to 0.8.0) | Matrix results for M8 |
 | 0.7.0 | `v0.7.0` | (the commit that sets the version to 0.7.0) | Matrix results for M6 and M7 |
@@ -484,7 +487,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/MrKuros/harness-tester/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/MrKuros/harness-tester/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/MrKuros/harness-tester/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/MrKuros/harness-tester/compare/v0.6.0...v0.7.0
