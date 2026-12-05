@@ -111,8 +111,9 @@ def tested(contract: str, s: Survey, scenario) -> bool:
         if offered and len({json.dumps(c, sort_keys=True) for c in scenario.expected}) > 1:
             return any(s.coverage[k] for k in offered)
         return s.runs > 0
-    if contract == "survives_one_error":  # some transient error injected alone
-        return any(k.split(":")[-1] in TRANSIENT for k in s.alone)
+    if contract == "survives_one_error":  # every transient kind injected, each alone in some run
+        injected = {k.split(":")[-1] for k, n in s.coverage.items() if n and k.split(":")[-1] in TRANSIENT}
+        return bool(injected) and injected <= {k.split(":")[-1] for k in s.alone}
     if contract == "same_end_state":  # a run whose only faults were kills, one of them after a real effect
         return any(k.endswith(":crash_after_effect") for k in s.only_kills)
     return s.runs > 0

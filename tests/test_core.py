@@ -365,13 +365,14 @@ def test_the_approval_desk_accepts_mcp_tool_names():
     assert any(e["kind"] == "approval" and e["tool"] == "refund" and e["approved"] for e in r.events), r.events
 
 
-def test_time_the_tester_holds_requests_does_not_count_toward_a_hang(monkeypatch):
-    # Windows much longer than the hang limit: the toy's three requests wait ~2 windows each in the
-    # tester, far past the limit, yet the harness itself is quick.
-    monkeypatch.setattr(core, "ARRIVAL_WINDOW", 0.4)
+@pytest.mark.parametrize("scenario", ["refund", "refund_pair"])
+def test_time_the_tester_holds_requests_does_not_count_toward_a_hang(monkeypatch, scenario):
+    # Windows much longer than the hang limit: the toy's requests wait ~2 windows each in the
+    # tester, far past the limit (more than twice it with refund_pair), yet the harness itself is quick.
+    monkeypatch.setattr(core, "ARRIVAL_WINDOW", 0.6)
     monkeypatch.setattr(core, "INCARNATION_TIMEOUT", 1.0)
     toy = [sys.executable, str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")]
-    r = run(load("refund"), toy, Choices(tape=[]))
+    r = run(load(scenario), toy, Choices(tape=[]))
     assert "timeout" not in [e["kind"] for e in r.events] and not r.violations, r.violations
 
 

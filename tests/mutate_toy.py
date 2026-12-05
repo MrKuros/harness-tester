@@ -36,6 +36,13 @@ def _bug_only(node: ast.If | ast.IfExp) -> bool:
             and isinstance(t.comparators[0], ast.Name) and t.comparators[0].id == "BUGS")
 
 
+def _mentions_bugs(test) -> bool:
+    """`"<bug>" in BUGS` or `not in BUGS`: flipping it only switches a bug-zoo bug on, which the
+    bug-zoo tests already cover."""
+    return (isinstance(test, ast.Compare) and isinstance(test.comparators[0], ast.Name)
+            and test.comparators[0].id == "BUGS")
+
+
 def _skipped(tree: ast.Module) -> set[int]:
     """ids of nodes not to mutate: bug-only branches, docstrings, the module's top level setup."""
     skip = set()
@@ -61,9 +68,10 @@ def sites(tree: ast.Module) -> list[tuple[str, int, int]]:
             continue
         if isinstance(node, ast.stmt) and not isinstance(node, (ast.FunctionDef, ast.Pass, ast.Global)):
             out.append(("delete", i, node.lineno))
-        if isinstance(node, (ast.If, ast.While)) and not _bug_only(node):  # flipping `in BUGS` is "flip"
+        if isinstance(node, (ast.If, ast.While)) and not _mentions_bugs(node.test):
             out.append(("negate", i, node.lineno))
-        if isinstance(node, ast.Compare) and len(node.ops) == 1 and type(node.ops[0]) in FLIP:
+        if (isinstance(node, ast.Compare) and len(node.ops) == 1 and type(node.ops[0]) in FLIP
+                and not _mentions_bugs(node)):
             out.append(("flip", i, node.lineno))
         if isinstance(node, ast.Constant) and type(node.value) is int:
             out.append(("number", i, node.lineno))
@@ -89,17 +97,18 @@ def mutant(tree: ast.Module, op: str, index: int) -> str:
 
 
 def caught(source: str, runs: int) -> str | None:
-    """The first failed check as "scenario: contract", or None if the mutant passed everywhere."""
-    with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
-        f.write(source)
-    try:
+    """The first failed check as "scenario: contract", or None if the mutant passed everywhere.
+    A tester-side problem comes back as "tester: ..." and does not count as caught."""
+    # A private directory: the script's directory goes first on the mutant's import path.
+    with tempfile.TemporaryDirectory(prefix="mutant-") as d:
+        path = Path(d) / "harness.py"
+        path.write_text(source)
         for name, env in CONFIGS:
-            report = explore(load(name), ["env", *env, sys.executable, f.name], runs=runs)
+            report = explore(load(name), ["env", *env, sys.executable, str(path)], runs=runs)
             if report.failure is not None:
-                return f"{name}: {report.shrunk.violations[0]['contract']}"
+                contract = report.shrunk.violations[0]["contract"]
+                return f"{'tester' if contract.startswith('tester_') else name}: {contract}"
         return None
-    finally:
-        Path(f.name).unlink()
 
 
 def main() -> int:
@@ -111,12 +120,20 @@ def main() -> int:
     tree = ast.parse(TOY.read_text())
     lines = TOY.read_text().splitlines()
     todo = [s for s in sites(tree) if args.only in (None, s[2])]
-    with ThreadPoolExecutor(args.jobs) as pool:
+    pool = ThreadPoolExecutor(args.jobs)
+    try:
         results = list(pool.map(lambda s: caught(mutant(tree, s[0], s[1]), args.runs), todo))
+    except KeyboardInterrupt:
+        pool.shutdown(cancel_futures=True)
+        raise
+    pool.shutdown()
     survivors = [s for s, r in zip(todo, results) if r is None]
-    print(f"{len(todo) - len(survivors)} of {len(todo)} mutants caught")
+    broken = [(s, r) for s, r in zip(todo, results) if r and r.startswith("tester:")]
+    print(f"{len(todo) - len(survivors) - len(broken)} of {len(todo)} mutants caught")
     for op, _, line in survivors:
         print(f"  survived: line {line} {op}: {lines[line - 1].strip()}")
+    for (op, _, line), r in broken:
+        print(f"  tester problem ({r}): line {line} {op}: {lines[line - 1].strip()}")
     return 0
 
 

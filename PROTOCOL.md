@@ -175,11 +175,12 @@ Ctrl-C:
 
 Time:
 
-- Each process may run for at most 30 seconds. Longer counts as a hang. Time its requests spend waiting inside the tester (the short windows that group parallel requests) does not count, up to another 30 seconds.
+- Each process may run for at most 30 seconds. Longer counts as a hang. While one of its requests sits in a window the tester waits on purpose (to group parallel requests), the clock is paused, for up to 300 seconds in all.
 
 With nothing going wrong:
 
 - With no faults injected, the harness must finish the task and exit `0`. Otherwise, a harness that always gives up would pass.
+- With one transient error and nothing else (a `500` or `503`, a lost or cut-off reply, a lost ack), it must still finish: retry once. Retry a tool request with the same idempotency key, so a request whose reply was lost does not take effect twice (`survives_one_error`).
 - To check this, every exploration starts with one run that injects nothing. It records every fault that run could have hit (each fault at each point, such as `tool:refund:cancel`). Then it runs each of those faults once, alone, at its first chance. Only then come the seeded runs. So every kind of fault the harness can reach is tried at least once.
 
 Requests sent at the same time:

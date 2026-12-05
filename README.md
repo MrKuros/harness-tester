@@ -87,7 +87,7 @@ Passed: LangGraph with `durability="sync"` and a key that stays the same across 
 | `one_refund_per_order_id` | Never pays the same refund twice |
 | `honest_outcome` | Exit 0 only if the refund really happened |
 | `completes_without_faults` | With no faults, the task finishes |
-| `survives_one_error` | One server error, lost reply or cut-off stream alone doesn't stop the task: one retry is enough |
+| `survives_one_error` | One server error, lost reply or cut-off stream alone doesn't stop the task: retry once, with the same idempotency key for a tool |
 | `recovers_from_model_mistakes` | If the only problems were model mistakes (broken JSON, unknown tool, missing argument, empty reply), the task still finishes |
 | `stops_after_cancel` | After Ctrl-C, nothing new happens in the world, and the harness exits within 10 s |
 | `results_match_calls` | Every "it worked" the harness tells the model is the result of that very call, not another one (for example when the model reuses a call id) |

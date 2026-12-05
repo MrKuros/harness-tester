@@ -39,6 +39,7 @@ from harness_tester.scenario import wrong_results
 from harness_tester.wire import FORMATS
 
 INCARNATION_TIMEOUT = 30.0  # seconds one harness process may run before it counts as hung
+HELD_LIMIT = 300.0          # seconds of tester-held time added to INCARNATION_TIMEOUT at most
 CANCEL_GRACE = 10.0         # seconds a harness may take to exit after Ctrl-C (SIGINT)
 CANCEL_SETTLE = 0.05        # seconds between the Ctrl-C and the answer it interrupts, so the harness
                             # handles the signal first on every replay
@@ -116,9 +117,12 @@ class Sim:
         self.passes: Counter = Counter()   # fault point -> decisions made there so far
         self.offered: set[str] = set()     # every fault this run could have injected
         self.wrong: set = set()            # call ids already logged as `wrong_result`
-        # Seconds requests spent in the tester's own waits (arrival and quiet windows). They are added
-        # to the hang deadline, so a harness is never called hung for time the tester held it.
+        # Wall-clock seconds during which some request sat in one of the tester's own waits (arrival and
+        # quiet windows). Added to the hang deadline, so a harness is not called hung for time the tester
+        # held it. Overlapping waits count once, so this never exceeds the time that really passed.
         self.delay = 0.0
+        self._waiting = 0      # requests inside a tester wait right now
+        self._wait_since = 0.0
 
     def log(self, kind: str, **data) -> None:
         with self.lock:
@@ -187,18 +191,18 @@ class Sim:
             self._ticket_gen[ticket] = gen
             self._pending.append(ticket)
             self._settling += 1
+            self._wait_begin()
             if len(self._pending) > 1 or self._active is not None:
                 self.overlap = True
         # ponytail: fixed arrival windows; requests of one parallel batch must arrive less
         # than a window apart. Longer once overlap is seen (in this run or an earlier one of
         # the same exploration), since harnesses that send parallel requests keep doing it.
-        window = PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW
         try:
-            time.sleep(window)
+            time.sleep(PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW)
         finally:
             with self._gate:
                 self._settling -= 1
-                self.delay += window
+                self._wait_end()
                 self._gate.notify_all()
         with self._gate:
             # Pick only once the batch is quiet: nothing running, nobody still arriving.
@@ -212,16 +216,14 @@ class Sim:
                 # A thread that just got its answer sends its next request soon: wait a window
                 # after each release, so it joins the batch the same way on every replay.
                 # A queued request pays up to two windows (arrival + quiet); both count in `delay`.
-                # ponytail: parallel requests' windows overlap and are all counted, which only lengthens
-                # the deadline by a few windows per request; a hung harness sends none.
                 quiet = self._freed + (PARALLEL_WINDOW if self.overlap else ARRIVAL_WINDOW) - time.monotonic()
                 free = self._active is None and self._settling == 0
                 if free and quiet <= 0 and self._next() == ticket:
                     break
-                if free and quiet > 0:  # the tester's own wait: measured, since a notify may end it early
-                    t = time.monotonic()
+                if free and quiet > 0:  # the tester's own wait
+                    self._wait_begin()
                     self._gate.wait(quiet)
-                    self.delay += time.monotonic() - t
+                    self._wait_end()
                 else:
                     self._gate.wait(0.05)  # timeout: a kill inside a save point frees the gate unnotified
             self._pending.remove(ticket)
@@ -241,6 +243,16 @@ class Sim:
                 if not self.holding:  # a save point's begin keeps the gate until its end
                     self._active, self._freed = None, time.monotonic()
                 self._gate.notify_all()
+
+    def _wait_begin(self) -> None:  # with _gate held
+        if not self._waiting:
+            self._wait_since = time.monotonic()
+        self._waiting += 1
+
+    def _wait_end(self) -> None:  # with _gate held
+        self._waiting -= 1
+        if not self._waiting:
+            self.delay += time.monotonic() - self._wait_since
 
     def save_end(self, gen: int, point: str):
         """End of a save point: not ordered (the gate is held for it), may crash, frees the gate."""
@@ -597,9 +609,9 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                     except subprocess.TimeoutExpired:
                         now = time.monotonic()
                         if (now > sim.cancelled_at + CANCEL_GRACE if sim.cancelled_at is not None
-                                # time the tester held the harness doesn't count, up to one more timeout
-                                # (a harness looping on requests forever must still end)
-                                else now > started + INCARNATION_TIMEOUT + min(sim.delay - delay0, INCARNATION_TIMEOUT)):
+                                # Time the tester held the harness doesn't count, up to HELD_LIMIT: a harness
+                                # that loops on requests forever must still end.
+                                else now > started + INCARNATION_TIMEOUT + min(sim.delay - delay0, HELD_LIMIT)):
                             hung = True
                             break
                 # Always: children it left running must not outlive their incarnation.
