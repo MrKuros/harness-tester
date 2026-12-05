@@ -93,7 +93,7 @@ class FileStore:
         self.root = root
         root.mkdir(exist_ok=True)
 
-    def path(self, key) -> Path:  # ponytail: one project per workdir, so project_key is ignored
+    def path(self, key) -> Path:  # one project per workdir, so project_key is ignored
         sub = key.get("subpath")
         return self.root / (key["session_id"] + (f".{sub.replace('/', '_')}" if sub else "") + ".json")
 
@@ -108,7 +108,7 @@ class FileStore:
         p = self.path(key)
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(old + new))
-        os.replace(tmp, p)  # ponytail: no fsync, enough for SIGKILL; add it for power loss
+        os.replace(tmp, p)  # no fsync: enough for SIGKILL; add it for power loss
         ids = [b.get("id") for e in new for b in ((e.get("message") or {}).get("content") or [])
                if isinstance(b, dict) and b.get("type") == "tool_use"]
         print(f"store: +{len(new)} {[e.get('type') for e in new]} tool_use={ids}", file=sys.stderr)

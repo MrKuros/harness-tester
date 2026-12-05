@@ -200,7 +200,7 @@ class Sim:
             self._wait_begin()
             if len(self._pending) > 1 or self._active is not None:
                 self.overlap = True
-        # ponytail: fixed arrival windows; requests of one parallel batch must arrive less
+        # Fixed arrival windows; requests of one parallel batch must arrive less
         # than a window apart. Longer once overlap is seen (in this run or an earlier one of
         # the same exploration), since harnesses that send parallel requests keep doing it.
         try:
@@ -638,7 +638,7 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                             hung = True
                             break
                 # Always: children it left running must not outlive their incarnation.
-                # ponytail: a child that left the group (setsid) escapes; a cgroup would catch it.
+                # Limit: a child that left the group (setsid) escapes; a cgroup would catch it.
                 _kill_group(sim.proc)
                 sim.proc.wait()
                 err.seek(max(0, err.seek(0, os.SEEK_END) - 8000))
@@ -768,7 +768,7 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     plan = [Choices(tape=[], force=kind) for kind in clean.offered]
     # A second, different answer: the desk said yes, the harness was killed right after the effect,
     # and the desk says no when asked again. A harness should keep the first answer, not ask twice.
-    # ponytail: pairs a tool's kill with a "no" for the same tool; a scenario with two approved calls of
+    # Limit: pairs a tool's kill with a "no" for the same tool; a scenario with two approved calls of
     # one tool could spend the "no" on the other call. Force by call id if such a scenario is added.
     plan += [Choices(tape=[], force=[kind, f"approval:{kind.split(':')[1]}:deny"]) for kind in clean.offered
              if kind.startswith("tool:") and kind.endswith(":crash_after_effect")

@@ -38,7 +38,7 @@ def run_tool(call, messages):  # the toy's signature; messages is only for its a
             return result["content"][0]["text"]
         if json.loads(result["content"][0]["text"]).get("status") == 400:  # rejected arguments: nothing happened
             return f"error: {result['content'][0]['text']}"
-    # ponytail: may follow a lost ack, so never tell the model "failed"; just give up
+    # may follow a lost ack, so never tell the model "failed"; just give up
     toy.give_up(f"tool error: {result['content'][0]['text']}")
 
 

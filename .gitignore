@@ -3,7 +3,5 @@ __pycache__/
 *.egg-info/
 repro.json
 node_modules/
-.claude/
 .harness-tester/
 conformance-results/
-HANDOFF.md

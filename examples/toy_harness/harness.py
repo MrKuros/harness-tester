@@ -93,7 +93,7 @@ def write(messages):
     with save_point("state"):
         tmp = STATE.with_suffix(".tmp")
         tmp.write_text(json.dumps({"messages": messages, "approvals": approvals}))
-        os.replace(tmp, STATE)  # ponytail: no fsync, SIGKILL keeps the page cache; add it for power loss
+        os.replace(tmp, STATE)  # no fsync: SIGKILL keeps the page cache; add it for power loss
 
 
 def run_tool(call, messages):
