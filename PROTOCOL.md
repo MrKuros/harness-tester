@@ -180,8 +180,8 @@ Time:
 With nothing going wrong:
 
 - With no faults injected, the harness must finish the task and exit `0`. Otherwise, a harness that always gives up would pass.
-- With one transient error and nothing else (a `500` or `503`, a lost or cut-off reply, a lost ack), it must still finish: retry once. Retry a tool request with the same idempotency key, so a request whose reply was lost does not take effect twice (`survives_one_error`).
-- To check this, every exploration starts with one run that injects nothing. It records every fault that run could have hit (each fault at each point, such as `tool:refund:cancel`). Then it runs each of those faults once, alone, at its first chance. Only then come the seeded runs. So every kind of fault the harness can reach is tried at least once.
+- With one transient error and nothing else (a `500`, `429` or `503`, a lost or cut-off reply, a lost ack), it must still finish: retry once (after a `429`, wait as `Retry-After` says). Retry a tool request with the same idempotency key, so a request whose reply was lost does not take effect twice (`survives_one_error`).
+- To check this, every exploration starts with one run that injects nothing. It records every fault that run could have hit (each fault at each point, such as `tool:refund:cancel`). Then it runs each of those faults once, alone, at its first chance. If the desk was reached, it also runs a kill right after each effect followed by a "no" (see [Approvals](#approvals)). Only then come the seeded runs. So every kind of fault the harness can reach is tried at least once.
 
 Requests sent at the same time:
 
@@ -259,11 +259,11 @@ Some harnesses ask a human before they run a risky tool. The tester plays that h
 2. The answer is `200 {"approved": true}` or `200 {"approved": false}`. The tester may also kill the harness while it waits.
 3. On `false`, don't run the tool. Tell the model it was denied, as the tool result.
 
-Ask every time you are about to run the tool, also after a restart. Don't put a client timeout on the request: a human may take a while.
+Ask once for each call, and save the answer before you act on it. After a restart, use the saved answer; ask again only if no answer was saved (for example, you were killed while waiting). A second answer can differ from the first: if the first was "yes" and the refund already ran, a "no" can't undo it, and the model would be told the refund was denied when it went through. Don't put a client timeout on the request: a human may take a while.
 
 In a scenario, a tool with `"approval": true` needs this. The `only_approved_effects` check then counts approvals: each real effect of that tool must use up one earlier "yes" for the same tool and the same arguments. These fail it: running the tool after a "no", using one "yes" for two effects (for example after a crash and restart), approving one set of arguments and running another, asking after the effect, or never asking. The built-in scenario `refund_approval` is `refund` with this flag.
 
-Exploration tries a "no" and a kill while waiting at least once, if a run without faults reaches the desk.
+Exploration tries a "no" and a kill while waiting at least once, if a run without faults reaches the desk. It also tries a second, different answer: a "yes", a kill right after the tool's effect, then a "no" if the harness asks again.
 
 ```mermaid
 sequenceDiagram
@@ -291,7 +291,7 @@ The tester picks faults from a decision tape: a list of numbers, one per decisio
 
 | Point | Faults |
 | --- | --- |
-| Model call | HTTP 500 error; reply lost (connection dropped, tool-call ids still spent); kill the harness on arrival; malformed tool arguments (only if the reply has tool calls); `stream_cut` (streaming only: the first half of the events, then the connection closes; SDKs do not retry this); and three mistakes a real model makes: `unknown_tool` (it calls a tool that was never offered, named `<tool>_v2`), `missing_args` (valid JSON, but a required argument is left out) and `empty_reply` (no text and no tool call); and `reuse_id` (Chat Completions only, when the reply has two calls or an earlier reply had one: the last call gets the id handed out just before it, a sibling's or an earlier call's) |
+| Model call | HTTP 500 error; reply lost (connection dropped, tool-call ids still spent); kill the harness on arrival; malformed tool arguments (only if the reply has tool calls); `stream_cut` (streaming only: the first half of the events, then the connection closes; SDKs do not retry this); and three mistakes a real model makes: `unknown_tool` (it calls a tool that was never offered, named `<tool>_v2`), `missing_args` (valid JSON, but a required argument is left out) and `empty_reply` (no text and no tool call); `rate_limited` (HTTP `429` with `Retry-After: 1` and `retry-after-ms: 100`, always offered; a model request sent after the `429` that arrives less than 80 ms after it gets another `429`, which is not a decision on the tape. 80, not 100, so a client whose timer fires a little early is not punished. The wait does not restart, and a request already waiting in the tester's queue when the `429` went out does not count); and `reuse_id` (Chat Completions only, when the reply has two calls or an earlier reply had one: the last call gets the id handed out just before it, a sibling's or an earlier call's) |
 | Model call (all replies) | `cancel`: Ctrl-C while the reply is on its way; the reply still arrives |
 | Tool request | `503` before the effect; kill before the effect; `cancel` (Ctrl-C, then the request goes through); `cancel_then_fail` (Ctrl-C, then `503`). Once an effect has really happened: connection dropped (lost ack); kill; `cancel_then_lost_ack` (Ctrl-C, then the connection is dropped) |
 | Save point | kill at `begin` (`crash_before`); kill at `end` (`crash_after`) |
@@ -305,7 +305,7 @@ You use a tape with `harness-tester run --tape`.
 
 - Each decision is one number. The numbers are in the order the decisions happen.
 - 0 always means "no fault".
-- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call gives a value for a required argument), empty reply (unless the scripted reply is already empty). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply. Ctrl-C (`cancel`) comes next: 8 for a refund reply that is not streamed, 5 for a final text reply. `reuse_id` comes after it, when it applies (Chat Completions only, see the table): 9 for the two-refund reply of `refund_pair`, and 9 for a refund reply asked again after an earlier call.
+- A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call gives a value for a required argument), empty reply (unless the scripted reply is already empty). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply. Ctrl-C (`cancel`) comes next: 8 for a refund reply that is not streamed, 5 for a final text reply. `reuse_id` comes after it, when it applies (Chat Completions only, see the table): 9 for the two-refund reply of `refund_pair`, and 9 for a refund reply asked again after an earlier call. `rate_limited` is always the last number: 9 for the first refund reply of `refund` and 6 for a final text reply, not streamed. Add one when streamed, and one more where `reuse_id` applies.
 - A tool request makes one decision before the effect: 1 = 503, 2 = kill, 3 = Ctrl-C, 4 = Ctrl-C then 503. If the effect happened, it makes one more decision after it: 1 = lost ack, 2 = kill, 3 = Ctrl-C then lost ack.
 - After a Ctrl-C, no more fault decisions are made.
 - A save point makes one decision at `begin` and one at `end`: 1 = kill.

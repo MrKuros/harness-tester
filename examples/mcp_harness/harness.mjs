@@ -29,8 +29,9 @@ async function postModel(body) {
       const r = await fetch(`${process.env.OPENAI_BASE_URL}/chat/completions`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
-      if (r.status < 500) return [r.status, await r.text()];
+      if (r.status < 500 && r.status !== 429) return [r.status, await r.text()];
       err = `HTTP ${r.status}`;
+      if (r.status === 429) await new Promise((ok) => setTimeout(ok, 1000 * Math.min(Number(r.headers.get('retry-after')) || 0, 5))); // rate limited: wait as asked
     } catch (e) {
       err = String(e);
     }

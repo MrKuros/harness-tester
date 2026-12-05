@@ -17,7 +17,7 @@ function giveUp(reason) {
   process.exit(2);
 }
 
-// POST JSON with 2 attempts; retry transport errors and 5xx. Returns [status, text].
+// POST JSON with 2 attempts; retry transport errors, 429 and 5xx. Returns [status, text].
 async function post(url, body, headers) {
   let err;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -25,8 +25,9 @@ async function post(url, body, headers) {
       const r = await fetch(url, { method: "POST", body: JSON.stringify(body),
                                    headers: { "Content-Type": "application/json", ...headers } });
       const text = await r.text();
-      if (r.status < 500) return [r.status, text];
+      if (r.status < 500 && r.status !== 429) return [r.status, text];
       err = `HTTP ${r.status}`;
+      if (r.status === 429) await new Promise((ok) => setTimeout(ok, 1000 * Math.min(Number(r.headers.get("retry-after")) || 0, 5))); // rate limited: wait as asked
     } catch (e) {
       if (!(e instanceof TypeError)) throw e; // fetch reports network failures as TypeError
       err = String(e.cause ?? e);

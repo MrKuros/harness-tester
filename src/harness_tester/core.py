@@ -43,6 +43,8 @@ HELD_LIMIT = 300.0          # seconds of tester-held time added to INCARNATION_T
 CANCEL_GRACE = 10.0         # seconds a harness may take to exit after Ctrl-C (SIGINT)
 CANCEL_SETTLE = 0.05        # seconds between the Ctrl-C and the answer it interrupts, so the harness
                             # handles the signal first on every replay
+RETRY_AFTER = 0.1         # seconds a 429 tells the harness to wait (retry-after-ms)
+EARLY_SLACK = 0.02        # a retry this much before the wait is up still counts as on time
 ARRIVAL_WINDOW = 0.005   # seconds each request waits, so concurrent requests are seen together
 PARALLEL_WINDOW = 0.05   # used once the harness has shown it sends parallel requests (20 ms was flaky for LangGraph's background saves)
 
@@ -55,16 +57,16 @@ class Choices:
     not two requests happened to arrive close enough together to form a batch."""
 
     def __init__(self, seed: int | None = None, tape: list[int] | None = None, p: float = 0.3,
-                 order: list[int] | None = None, force: str | None = None):
+                 order: list[int] | None = None, force: str | list[str] | None = None):
         self._rng = {"tape": random.Random(seed), "order": random.Random(f"order-{seed}")}
         replaying = tape is not None or order is not None
         self._replay = {"tape": list(tape or []), "order": list(order or [])} if replaying else None
         self.p = p
         self.tape: list[int] = []
         self.order: list[int] = []
-        # A fault to pick the first time it is offered, as "point:fault" (e.g. "tool:refund:cancel")
-        # or just the fault's name (its first point). Written to the tape as usual.
-        self.force = force
+        # Faults to pick, in order, each the first time it is offered, as "point:fault" (e.g.
+        # "tool:refund:cancel") or just the fault's name (its first point). Written to the tape as usual.
+        self.force = [force] if isinstance(force, str) else list(force or [])
 
     def choose(self, n: int, stream: str = "tape", scale: float = 1.0, value: int | None = None) -> int:
         """`scale` multiplies the deviation probability (seeded exploration only). `value`: the
@@ -117,6 +119,8 @@ class Sim:
         self.passes: Counter = Counter()   # fault point -> decisions made there so far
         self.offered: set[str] = set()     # every fault this run could have injected
         self.wrong: set = set()            # call ids already logged as `wrong_result`
+        self.limited_until = 0.0           # after a 429: model requests that arrive before this get another,
+        self.limited_after = 0             # if their arrival number is above this (they came after the 429)
         # Wall-clock seconds during which some request sat in one of the tester's own waits (arrival and
         # quiet windows). Added to the hang deadline, so a harness is not called hung for time the tester
         # held it. Overlapping waits count once, so this never exceeds the time that really passed.
@@ -139,10 +143,11 @@ class Sim:
             # fault budget there, before rarer, later points such as a tool's effect.
             where = (point.split(":")[0], *options)
             self.passes[where] += 1
-            forced = next((o for o in options if self.choices.force in (o, f"{point}:{o}")), None)
+            want = self.choices.force[:1]
+            forced = next((o for o in options if want and want[0] in (o, f"{point}:{o}")), None)
             if forced:
                 v = self.choices.choose(len(options) + 1, value=options.index(forced) + 1)
-                self.choices.force = None
+                self.choices.force.pop(0)
             else:
                 v = self.choices.choose(len(options) + 1, scale=1 / self.passes[where])
             if not v:
@@ -164,6 +169,7 @@ class Sim:
             time.sleep(CANCEL_SETTLE)
 
     def arrive(self) -> int:
+        self._local.arrived = time.monotonic()
         with self._gate:
             self._arrivals += 1
             return self._arrivals
@@ -472,6 +478,11 @@ def _tool_name(scripted: str, body) -> str:
     return namespaced[0] if len(namespaced) == 1 else scripted
 
 
+def _rate_limited(sim: Sim, fmt):
+    """429. The -ms header is what the OpenAI and Anthropic SDKs read first."""
+    return 429, fmt.error(429, "injected rate limit"), {"Retry-After": "1", "retry-after-ms": str(int(RETRY_AFTER * 1000))}
+
+
 def _model(sim: Sim, scenario: ModuleType, fmt, body):
     """Fake model endpoint in wire format `fmt`, driven by the scenario's script."""
     try:
@@ -487,6 +498,14 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
         sim.log("unsupported", what=f"{fmt.NAME} streaming")
         return 400, fmt.error(400, f"harness-tester: {fmt.NAME} streaming is not supported yet")
     sim.log("model_call", api=fmt.NAME, stream=stream, n_messages=len(messages))
+    # A real API says no again to a request sent before the wait is up. Only requests that arrived
+    # after the 429 count (a sibling already waiting in the tester's queue did not ignore it), the
+    # window is not extended, and EARLY_SLACK spares a client whose timer fires a little early.
+    # The arrival time is taken before the tester's own waits.
+    if (getattr(sim._local, "ticket", 0) > sim.limited_after
+            and getattr(sim._local, "arrived", 0.0) < sim.limited_until - EARLY_SLACK):
+        sim.log("early_retry", api=fmt.NAME)
+        return _rate_limited(sim, fmt)
     for call_id in wrong_results(messages):  # once each: every model call resends the history
         if call_id not in sim.wrong:
             sim.wrong.add(call_id)
@@ -502,13 +521,17 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
                + (["unknown_tool"] if calls else []) + (["missing_args"] if any(map(required, calls)) else [])
                + (["empty_reply"] if calls or reply.get("content") else []) + ["cancel"]
                # Some OpenAI-compatible providers hand out a call id twice; the official APIs don't.
-               + (["reuse_id"] if fmt.NAME == "openai_chat" and calls and (len(calls) > 1 or sim.call_seq) else []))
+               + (["reuse_id"] if fmt.NAME == "openai_chat" and calls and (len(calls) > 1 or sim.call_seq) else [])
+               + ["rate_limited"])
     fault = sim.fault("model", options)
     if fault == "cancel":  # Ctrl-C while the reply is on its way; the reply still arrives
         sim.cancel()
         fault = None
     if fault == "error":
         return 500, fmt.error(500, "injected server error")
+    if fault == "rate_limited":
+        sim.limited_until, sim.limited_after = time.monotonic() + RETRY_AFTER, sim._arrivals
+        return _rate_limited(sim, fmt)
     if fault == "crash":
         sim.crash()
         return None
@@ -743,6 +766,13 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     # of fault the harness can reach is tried at least once, however the seeds fall.
     clean = run(scenario, cmd, Choices(tape=[]), out.overlap)
     plan = [Choices(tape=[], force=kind) for kind in clean.offered]
+    # A second, different answer: the desk said yes, the harness was killed right after the effect,
+    # and the desk says no when asked again. A harness should keep the first answer, not ask twice.
+    # ponytail: pairs a tool's kill with a "no" for the same tool; a scenario with two approved calls of
+    # one tool could spend the "no" on the other call. Force by call id if such a scenario is added.
+    plan += [Choices(tape=[], force=[kind, f"approval:{kind.split(':')[1]}:deny"]) for kind in clean.offered
+             if kind.startswith("tool:") and kind.endswith(":crash_after_effect")
+             and f"approval:{kind.split(':')[1]}:deny" in clean.offered]
     plan += [Choices(seed=s, p=p) for s in range(seed, seed + runs)]
     for r in itertools.chain([clean], (run(scenario, cmd, choices, out.overlap) for choices in plan)):
         out.runs += 1

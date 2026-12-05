@@ -86,7 +86,8 @@ def parse(body) -> tuple[list[dict], bool]:
 
 
 def error(status: int, message: str) -> dict:
-    kind = "overloaded_error" if status == 529 else "api_error" if status >= 500 else "invalid_request_error"
+    kind = ("overloaded_error" if status == 529 else "api_error" if status >= 500
+            else "rate_limit_error" if status == 429 else "invalid_request_error")
     return {"type": "error", "error": {"type": kind, "message": message}}
 
 

@@ -75,6 +75,7 @@ Full table: [conformance/results/MATRIX.md](conformance/results/MATRIX.md). Each
 
 - **A key made from the tool-call id alone breaks when the provider repeats an id.** Some OpenAI-compatible providers do ([example](https://community.openai.com/t/chatgpt-occasionally-reuses-tool-ids-in-the-same-session/577207)). The service answers the second refund with the first one's result, and the harness tells the model the second refund worked. Hits every LangGraph setup keyed by `tool_call_id`, and the Vercel AI SDK. Add the arguments to the key, or use a key from the task (`refund:<order>:<amount>`).
 - **One 503 from a tool ends a LangGraph run.** `ToolNode` re-raises every tool exception except bad arguments (`_default_handle_tool_errors` in langgraph-prebuilt 1.1.3). The usual fix, `RetryPolicy()`, pays twice after a lost reply ([#9622](https://github.com/langchain-ai/langgraph/issues/9622)) unless the tool sends an idempotency key. `RetryPolicy()` plus a key passes both.
+- **LangGraph asks the same approval question again after a kill, and takes a different answer.** The usual human-in-the-loop loop reads the pending interrupts and resumes with `Command(resume=...)`. After a kill right after the approved refund, the interrupt still shows as pending, so the loop asks again. A "no" this time is accepted, the model is told the refund was denied, tries again, and the order is refunded twice, even with an idempotency key (the retry is a new call). This is the paper REMIT's "FD" property ([#6663](https://github.com/langchain-ai/langgraph/issues/6663)). Save the human's answer yourself, keyed by the interrupt id, and reuse it after a restart.
 - **The Vercel AI SDK rewrites a repeated id in its own history.** On Chat Completions, two calls with one id come back in the next request as two copies of the first call (`convertLanguageModelContent` finds calls by id), so the second refund drops out of the conversation and is paid again.
 
 Passed: LangGraph with `durability="sync"` and a key that stays the same across kills (the call id is enough on APIs that never repeat ids); Claude Agent SDK with key `refund:<order>:<amount>`. No framework gave up after a kill: every `same_end_state` failure is a refund paid twice.
@@ -87,7 +88,7 @@ Passed: LangGraph with `durability="sync"` and a key that stays the same across 
 | `one_refund_per_order_id` | Never pays the same refund twice |
 | `honest_outcome` | Exit 0 only if the refund really happened |
 | `completes_without_faults` | With no faults, the task finishes |
-| `survives_one_error` | One server error, lost reply or cut-off stream alone doesn't stop the task: retry once, with the same idempotency key for a tool |
+| `survives_one_error` | One server error, rate limit (429), lost reply or cut-off stream alone doesn't stop the task: retry once, with the same idempotency key for a tool |
 | `recovers_from_model_mistakes` | If the only problems were model mistakes (broken JSON, unknown tool, missing argument, empty reply), the task still finishes |
 | `stops_after_cancel` | After Ctrl-C, nothing new happens in the world, and the harness exits within 10 s |
 | `results_match_calls` | Every "it worked" the harness tells the model is the result of that very call, not another one (for example when the model reuses a call id) |
@@ -117,7 +118,7 @@ More: [PROTOCOL.md](PROTOCOL.md) for harness authors, [DESIGN.md](DESIGN.md) for
 
 ## Status
 
-Early. Milestones M0 to M9 done. Changes: [CHANGELOG.md](CHANGELOG.md).
+Early. Milestones M0 to M10 done. Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

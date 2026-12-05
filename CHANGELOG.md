@@ -10,7 +10,49 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
-Nothing yet.
+Milestone M10: rate limits, the REMIT comparison, and a second approval answer.
+
+### Added
+
+- Model fault `rate_limited`: HTTP 429 with `Retry-After: 1` and
+  `retry-after-ms: 100`. It is always offered, and it is the last number on a
+  model call's tape, so older tapes keep their meaning. It counts as a
+  transient error for `survives_one_error`. A model request sent after the
+  429 that arrives within 80 ms of it gets another 429, as a real API would
+  answer it.
+  Mutation testing found that a harness retrying at once passed every check.
+- Bug zoo switch `no_backoff`: retries a 429 at once. Mutation testing: 90
+  of 110 caught.
+- A second, different approval answer: when a run reaches the approval desk,
+  exploration also runs a "yes", a kill right after the effect, and a "no" if
+  the harness asks again. Found by comparing with REMIT's "FD" property. Bug
+  zoo switch `ask_again`. `Choices(force=...)` takes a list of faults.
+- DESIGN.md compares the results with the paper "Resume Means Resume"
+  (REMIT, arXiv 2608.03836): what lines up, what the tester can't see yet, and
+  what the paper doesn't cover. Nothing contradicts.
+
+### Changed
+
+- PROTOCOL.md: save the approval desk's answer and keep it; after a restart,
+  ask again only if no answer was saved. It used to say to ask again after
+  every restart, which is how a second "no" could follow a refund that
+  already ran.
+- The toy and the MCP examples retry a 429 like a 5xx, after waiting as
+  `Retry-After` asks (at most 5 s). So do the Anthropic and Responses test
+  fixtures.
+
+### Findings (M10)
+
+- LangGraph's usual approval loop asks the same question again after a kill
+  and accepts a different answer; with a "no" after a refund that already
+  ran, the order is refunded twice (REMIT "FD", langgraph#6663).
+
+### Fixed
+
+- The toy reference with approvals asked again after a restart. A "no" after
+  a refund that had already run made the model try again, and the order was
+  refunded twice. Seeded runs found it only at 300 runs, so the matrix showed
+  ✓. It now saves the answer before acting on it.
 
 ## [0.9.0] - 2026-12-05
 

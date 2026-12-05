@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -45,16 +46,17 @@ async def _mcp(op, *args, **kwargs):
 
 
 def post(url, body):
-    """POST JSON with 2 attempts; retry transport errors and 5xx. Returns (status, text)."""
+    """POST JSON with 2 attempts; retry transport errors, 429 and 5xx. Returns (status, text)."""
     for _ in range(2):
         req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 return r.status, r.read().decode()
         except urllib.error.HTTPError as e:
-            if e.code < 500:
+            if e.code < 500 and e.code != 429:
                 return e.code, e.read().decode()
             err = f"HTTP {e.code}"
+            time.sleep(min(float(e.headers.get("Retry-After") or 0), 5))  # rate limited: wait as asked
         except (OSError, http.client.HTTPException) as e:
             err = repr(e)
     give_up(f"{url}: {err}")

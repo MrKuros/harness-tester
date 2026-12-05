@@ -13,13 +13,17 @@ A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) tur
   key_by_call_id     Idempotency-Key = the tool call id alone: when the model hands out an id twice,
                      the service answers the second call with the first call's refund
   no_retry           sends each request once: a single 500, 503 or lost reply makes it give up
+  no_backoff         retries a 429 at once instead of waiting as Retry-After asks: told no again, it gives up
   giveup_on_restart  gives up (exit 2) when it finds a half-finished run instead of resuming it
+  ask_again          does not save the approval desk's answer, so after a restart it asks again: a
+                     "no" after a "yes" whose refund already ran makes the model try once more
   save_async         the model reply is persisted in a background thread while its tools already
                      run (like LangGraph's durability="async"): whether a crash after the effect
                      duplicates it depends on which finished first
 
 TOY_APPROVALS=1 asks the approval desk ($HT_APPROVAL_URL, PROTOCOL.md "Approvals") before every
-refund, every time it runs one (also after a restart). A "no" goes back to the model as the result.
+refund and saves the answer before acting on it, so a restart never asks twice. A "no" goes back to
+the model as the result.
 
 TOY_SAVE_POINTS=1 marks every state save as a save point (PROTOCOL.md "Save points"), so the tester
 can crash around saves and order a background save against the tool call it races with.
@@ -31,6 +35,7 @@ import os
 import signal
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -54,7 +59,7 @@ def give_up(reason):
 
 
 def post(url, body, headers):
-    """POST JSON with 2 attempts; retry transport errors and 5xx. Returns (status, text)."""
+    """POST JSON with 2 attempts; retry transport errors, 429 and 5xx. Returns (status, text)."""
     for _ in range(1 if "no_retry" in BUGS else 2):
         req = urllib.request.Request(url, json.dumps(body).encode(),
                                      {"Content-Type": "application/json", **headers})
@@ -62,15 +67,18 @@ def post(url, body, headers):
             with urllib.request.urlopen(req, timeout=30) as r:
                 return r.status, r.read().decode()
         except urllib.error.HTTPError as e:
-            if e.code < 500:
+            if e.code < 500 and e.code != 429:
                 return e.code, e.read().decode()
             err = f"HTTP {e.code}"
+            if "no_backoff" not in BUGS:  # rate limited: wait as asked
+                time.sleep(min(float(e.headers.get("Retry-After") or 0), 5))
         except (OSError, http.client.HTTPException) as e:  # URLError, RemoteDisconnected, resets
             err = repr(e)
     give_up(f"{url}: {err}")
 
 
 background = None  # save_async: the save still running
+approvals = {}     # idempotency key -> the approval desk's answer, saved with the messages
 
 
 def save(messages):
@@ -84,11 +92,11 @@ def save(messages):
 def write(messages):
     with save_point("state"):
         tmp = STATE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"messages": messages}))
+        tmp.write_text(json.dumps({"messages": messages, "approvals": approvals}))
         os.replace(tmp, STATE)  # ponytail: no fsync, SIGKILL keeps the page cache; add it for power loss
 
 
-def run_tool(call):
+def run_tool(call, messages):
     if call["function"]["name"] != "refund":
         return "error: unknown tool"
     raw = call["function"]["arguments"]
@@ -99,9 +107,15 @@ def run_tool(call):
             args = json.loads(raw)
         except ValueError:
             return "error: arguments are not valid JSON"
+    # Stable: the call was persisted before execution. The arguments are part of the key because
+    # some providers hand out the same call id twice.
+    key = f"{call['id']}:{hashlib.sha256(raw.encode()).hexdigest()[:16]}"
     if os.environ.get("TOY_APPROVALS") == "1":
-        _, text = post(os.environ["HT_APPROVAL_URL"], {"tool": "refund", "arguments": args, "call_id": call["id"]}, {})
-        if not json.loads(text).get("approved") and "ignore_deny" not in BUGS:
+        if key not in approvals or "ask_again" in BUGS:
+            _, text = post(os.environ["HT_APPROVAL_URL"], {"tool": "refund", "arguments": args, "call_id": call["id"]}, {})
+            approvals[key] = bool(json.loads(text).get("approved"))
+            save(messages)  # write-ahead: the answer is final, even if the refund then crashes
+        if not approvals[key] and "ignore_deny" not in BUGS:
             return "error: the user denied this refund"
     headers = {}
     if "key_at_exec" in BUGS:
@@ -109,21 +123,20 @@ def run_tool(call):
     elif "key_by_call_id" in BUGS:
         headers["Idempotency-Key"] = call["id"]
     elif "no_idempotency" not in BUGS:
-        # Stable: the call was persisted before execution. The arguments are part of the key because
-        # some providers hand out the same call id twice.
-        headers["Idempotency-Key"] = f"{call['id']}:{hashlib.sha256(raw.encode()).hexdigest()[:16]}"
+        headers["Idempotency-Key"] = key
     status, text = post(f"{os.environ['HT_TOOLS_URL']}/refunds", args, headers)
     return text if status == 200 else f"error: {status}"
 
 
 def main():
-    global background
+    global background, approvals
     if "ignore_cancel" in BUGS:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
     if STATE.exists():
         if "giveup_on_restart" in BUGS:
             give_up("found a half-finished run")
-        messages = json.loads(STATE.read_text())["messages"]
+        state = json.loads(STATE.read_text())
+        messages, approvals = state["messages"], state.get("approvals", {})
     else:
         messages = [{"role": "user", "content": os.environ["HT_TASK"]}]
     for _ in range(10):
@@ -134,7 +147,7 @@ def main():
         pending = calls[answered:]
         if pending:
             for call in pending:
-                messages.append({"role": "tool", "tool_call_id": call["id"], "content": run_tool(call)})
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": run_tool(call, messages)})
                 save(messages)
         elif messages[-1]["role"] == "assistant":
             if background:

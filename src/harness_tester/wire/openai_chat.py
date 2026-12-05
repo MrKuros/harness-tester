@@ -40,6 +40,8 @@ def parse(body) -> tuple[list[dict], bool]:
 
 
 def error(status: int, message: str) -> dict:
+    if status == 429:
+        return {"error": {"message": message, "type": "requests", "code": "rate_limit_exceeded"}}
     return {"error": {"message": message, "type": "server_error" if status >= 500 else "invalid_request_error"}}
 
 

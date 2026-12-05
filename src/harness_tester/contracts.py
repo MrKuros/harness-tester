@@ -11,7 +11,7 @@ from collections.abc import Callable, Hashable
 # Model replies a harness must survive: tell the model, and carry on.
 MISTAKES = ("malformed_args", "unknown_tool", "missing_args", "empty_reply")
 # Errors a harness should ride out with a retry: an HTTP error, or a reply that never (fully) arrived.
-TRANSIENT = ("error", "lost_reply", "stream_cut", "fail_before_effect", "lost_ack")
+TRANSIENT = ("error", "rate_limited", "lost_reply", "stream_cut", "fail_before_effect", "lost_ack")
 # Kills by the tester; the harness is restarted after each one.
 KILLS = ("crash", "crash_before_effect", "crash_after_effect", "crash_before", "crash_after", "crash_while_waiting")
 
@@ -181,8 +181,10 @@ def survives_one_error(done: Callable[[list[Event]], bool]) -> Check:
             return []
         if any(e["kind"] == "exit" and e["code"] == 0 for e in events) and done(events):
             return []
+        early = " (it retried a 429 before Retry-After ran out, so it was told no again)" \
+            if any(e["kind"] == "early_retry" for e in events) else ""
         return [{"contract": "survives_one_error",
-                 "detail": "a single transient error, yet the harness did not finish the task with exit 0"}]
+                 "detail": f"a single transient error, yet the harness did not finish the task with exit 0{early}"}]
 
     return survives_one_error
 

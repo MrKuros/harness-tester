@@ -44,6 +44,7 @@ BUG_ZOO = {
     "ignore_cancel": "stops_after_cancel",
     "giveup_on_restart": "same_end_state",
     "no_retry": "survives_one_error",
+    "no_backoff": "survives_one_error",
 }
 
 

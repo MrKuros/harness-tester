@@ -333,6 +333,15 @@ def test_approval_bugs_are_caught():
     assert {v["contract"] for v in never_asked.violations} == {"only_approved_effects"}
 
 
+@pytest.mark.parametrize("bugs,contracts", [([], set()), (["env", "TOY_BUGS=ask_again"], {"one_refund_per_order_id"})],
+                         ids=["reference", "ask_again"])
+def test_a_second_different_answer_after_a_kill(bugs, contracts):
+    # Yes, killed right after the refund, then no when asked again: the first answer must stand.
+    r = run(load("refund_approval"), [*bugs, *APPROVING_TOY], Choices(tape=[], force=["crash_after_effect", "deny"]))
+    assert {v["contract"] for v in r.violations} == contracts, r.violations
+    assert [e["approved"] for e in r.events if e["kind"] == "approval"][:2] == ([True, False] if bugs else [True])
+
+
 def test_hiding_paths_matches_whole_folder_names_longest_first(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path / "al"))
     monkeypatch.chdir(tmp_path)  # the working folder holds home, not the other way round
@@ -351,9 +360,40 @@ def test_repros_do_not_carry_the_users_home_or_working_folder(monkeypatch, tmp_p
 def test_survey_forces_every_fault_the_clean_run_could_have_injected():
     from harness_tester.core import survey
     s = survey(load("refund"), TOY, runs=0)
-    assert s.runs == 16 and s.clean == 1  # 1 clean + 15 forced: each fault at each point, alone
-    assert all(n >= 1 for n in s.coverage.values()) and len(s.coverage) == 15
+    assert s.runs == 17 and s.clean == 1  # 1 clean + 16 forced: each fault at each point, alone
+    assert all(n >= 1 for n in s.coverage.values()) and len(s.coverage) == 16
     assert s.coverage["model:cancel"] and s.coverage["tool:refund:cancel"]  # the same fault at two points
+
+
+def test_survey_forces_a_second_different_answer_when_there_is_a_desk():
+    from harness_tester.core import survey
+    s = survey(load("refund_approval"), ["env", "TOY_BUGS=ask_again", *APPROVING_TOY], runs=0)
+    assert "one_refund_per_order_id" in s.findings  # only the forced yes, kill, no run finds it
+
+
+# Retries each model request after exactly retry-after-ms, like the OpenAI, Anthropic and Vercel SDKs.
+EXACT_WAITER = (
+    "import json, os, sys, threading, time, urllib.request, urllib.error\n"
+    "def ask(tag):\n"
+    "    for _ in range(3):\n"
+    "        req = urllib.request.Request(os.environ['OPENAI_BASE_URL'] + '/chat/completions', json.dumps(\n"
+    "            {'model': 'm', 'messages': [{'role': 'user', 'content': os.environ['HT_TASK'] + tag}]}).encode(),\n"
+    "            {'Content-Type': 'application/json'})\n"
+    "        try:\n"
+    "            return urllib.request.urlopen(req, timeout=10).read()\n"
+    "        except urllib.error.HTTPError as e:\n"
+    "            time.sleep(float(e.headers.get('retry-after-ms', 0)) / 1000)\n"
+    "ts = [threading.Thread(target=ask, args=(t,)) for t in sys.argv[1:]]\n"
+    "[t.start() for t in ts]; [t.join() for t in ts]\n")
+
+
+@pytest.mark.parametrize("tags", [[""], ["", " "]], ids=["alone", "two_at_once"])
+def test_a_retry_after_exactly_retry_after_ms_is_on_time(tags):
+    # Two at once: the sibling queued behind the 429 did not ignore it, and must not be told no.
+    for _ in range(3):
+        r = run(load("refund"), [sys.executable, "-c", EXACT_WAITER, *tags], Choices(tape=[], force="rate_limited"))
+        assert not any(e["kind"] == "early_retry" for e in r.events), r.events
+        assert sum(e["kind"] == "model_call" for e in r.events) == len(tags) + 1
 
 
 def test_the_approval_desk_accepts_mcp_tool_names():
@@ -396,3 +436,15 @@ def test_exploration_is_the_same_whatever_the_hash_seed(tmp_path, bug, scenario)
         repro = json.loads(out.read_text())
         repros.append({k: repro[k] for k in ("tape", "order", "violations", "events")})
     assert repros[0] == repros[1]
+
+
+@pytest.mark.parametrize("cmd", [
+    [sys.executable, str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")],
+    ["env", "TOY_BUGS=no_retry", sys.executable, str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")],
+    ["env", "TOY_BUGS=no_backoff", sys.executable, str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")],
+], ids=["reference", "no_retry", "no_backoff"])
+def test_a_rate_limit_is_ridden_out_by_the_reference_only(cmd):
+    r = run(load("refund"), cmd, Choices(tape=[], force="rate_limited"))
+    assert [e["fault"] for e in r.events if e["kind"] == "fault"] == ["rate_limited"]
+    assert {v["contract"] for v in r.violations} == (set() if cmd[0] != "env" else {"survives_one_error"})
+    assert any(e["kind"] == "early_retry" for e in r.events) == ("TOY_BUGS=no_backoff" in cmd)

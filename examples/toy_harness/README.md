@@ -33,6 +33,8 @@ Set `TOY_BUGS` to one or more names, separated by commas.
 | `ignore_cancel` | Ignores Ctrl-C | It keeps running and still sends refund requests after the user pressed Ctrl-C |
 | `key_by_call_id` | Uses the model's call id alone as the idempotency key | When the model hands out the same id for two refunds, the service answers the second with the first one's result, and the harness tells the model the second refund worked (scenario `refund_pair`) |
 | `no_retry` | Sends each request only once | A single server error or lost reply makes it give up, though one retry would have finished the task |
+| `no_backoff` | Retries a `429` at once instead of waiting as `Retry-After` asks | The fake model says no again to a retry that comes too early, and the harness gives up |
+| `ask_again` | Doesn't save the approval desk's answer, so asks again after a restart (`TOY_APPROVALS=1`) | A "yes", a kill right after the refund, then a "no": the model is told it was denied, tries again, and the order is refunded twice |
 | `giveup_on_restart` | Gives up (exit 2) when it finds a half-finished run, instead of carrying on | A kill turns a task it could have finished into a failure |
 | `save_async` | Saves the model's request in the background while the tool already runs (like LangGraph's default `durability="async"`) | Whether a crash after the refund pays it twice depends on which finished first. Only save points let the tester control that race |
 

@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -50,7 +51,8 @@ def ask(messages):
                     raw[b["id"]] = raw.get(b["id"], "") + e["delta"]["partial_json"]
                 elif e["type"] == "message_stop":
                     stopped = True
-    except (OSError, http.client.HTTPException):  # an HTTP error, a lost reply or a stream cut
+    except (OSError, http.client.HTTPException) as e:  # an HTTP error, a lost reply or a stream cut
+        time.sleep(float(getattr(e, "headers", None) and e.headers.get("Retry-After") or 0))  # 429: wait as asked
         return None
     return (blocks, raw) if stopped else None  # None: the caller asks once more
 

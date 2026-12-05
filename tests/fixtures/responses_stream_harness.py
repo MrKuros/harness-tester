@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -87,6 +88,7 @@ for _ in range(10):
         try:
             out = model(items)
         except (OSError, http.client.HTTPException) as e:
+            time.sleep(float(getattr(e, "headers", None) and e.headers.get("Retry-After") or 0))  # 429: wait as asked
             failures += 1
             if failures == 2:
                 give_up(f"model: {e!r}")

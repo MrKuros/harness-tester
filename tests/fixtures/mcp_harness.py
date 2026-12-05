@@ -24,7 +24,7 @@ def rpc(method, params):
     return reply["result"]
 
 
-def run_tool(call):
+def run_tool(call, messages):  # the toy's signature; messages is only for its approval saves
     try:
         args = json.loads(call["function"]["arguments"])
     except ValueError:
