@@ -167,5 +167,5 @@
       "code": 0
     }
   ],
-  "stderr": "store: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\nstore: +2 ['tools-used', 'assistant'] tool_use=['call_2']\nstore: +2 ['user', 'attachment'] tool_use=[]\nstore: +1 ['assistant'] tool_use=[]\nstore: +1 ['last-prompt'] tool_use=[]\nstore: +1 ['cost-state'] tool_use=[]\nresult: success is_error=False 'Refund issued for order 42.'\n"
+  "stderr": "store: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\nstore: +4 ['tools-used', 'assistant', 'user', 'attachment'] tool_use=['call_2']\nstore: +1 ['assistant'] tool_use=[]\nstore: +1 ['last-prompt'] tool_use=[]\nstore: +1 ['cost-state'] tool_use=[]\nresult: success is_error=False 'Refund issued for order 42.'\n"
 }

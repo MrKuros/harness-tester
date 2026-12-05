@@ -136,7 +136,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 3
+      "n_messages": 8
     },
     {
       "kind": "model_reply",
@@ -184,7 +184,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 6
+      "n_messages": 11
     },
     {
       "kind": "model_reply",
@@ -196,5 +196,5 @@
       "code": 0
     }
   ],
-  "stderr": "store: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\nstore: +4 ['tools-used', 'assistant', 'assistant', 'user'] tool_use=['call_3', 'call_4']\nstore: +2 ['user', 'attachment'] tool_use=[]\nstore: +1 ['assistant'] tool_use=[]\nstore: +1 ['last-prompt'] tool_use=[]\nstore: +1 ['cost-state'] tool_use=[]\nresult: success is_error=False 'Both refunds issued.'\n"
+  "stderr": "store: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\nstore: +3 ['tools-used', 'assistant', 'assistant'] tool_use=['call_1', 'call_2']\nstore: +6 ['queue-operation', 'queue-operation', 'user', 'user', 'assistant', 'user'] tool_use=[]\nstore: +5 ['assistant', 'assistant', 'user', 'user', 'attachment'] tool_use=['call_3', 'call_4']\nstore: +1 ['assistant'] tool_use=[]\nstore: +1 ['last-prompt'] tool_use=[]\nstore: +2 ['mode', 'cost-state'] tool_use=[]\nresult: success is_error=False 'Both refunds issued.'\n"
 }

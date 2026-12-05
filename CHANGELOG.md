@@ -18,8 +18,10 @@ Milestone M9: checking the tester itself.
 
 ### Added
 
-- Mutation testing of the toy reference (`tests/mutate_toy.py`): 93 of 111
-  mutants caught. The other 18 are listed and explained in DESIGN.md.
+- Mutation testing of the toy reference (`tests/mutate_toy.py`): 79 of 97
+  mutants caught. The other 18 are listed and explained in DESIGN.md: 14
+  change nothing a check can see, 2 need a `429` model fault the tester
+  doesn't have yet, 1 needs two lost replies in a row.
 - Check `survives_one_error`: when the only fault in a run was one transient
   error (500, 503, lost or cut-off reply, lost ack), the harness must finish.
   Mutation testing showed that a harness giving up after one 500 passed every
@@ -38,7 +40,9 @@ Milestone M9: checking the tester itself.
   exception except bad arguments (`_default_handle_tool_errors` in
   langgraph-prebuilt 1.1.3). `RetryPolicy()` survives it but pays twice after a
   lost reply (#9622) unless the tool sends an idempotency key; with a key it
-  passes both. Every other framework in the matrix survives one error.
+  passes both. Every other framework in the matrix survives one error (the
+  matrix rows don't stream, so a cut-off stream is tested only on the
+  plain-SDK examples).
 
 ### Fixed
 
@@ -50,9 +54,9 @@ Milestone M9: checking the tester itself.
   after one failed model call (a 500 or a cut-off stream); they now ask once
   more. The stdlib MCP fixture now retries a failed tool call once with the
   same key.
-- Time a request spends waiting inside the tester (the windows that group
-  parallel requests) no longer counts toward the 30 s hang limit, up to another
-  30 s. A harness with many queued requests could be reported as hung.
+- While a request sits in a window the tester waits on purpose (to group
+  parallel requests), the 30 s hang clock is paused, for up to 300 s in all.
+  A harness with many queued requests could be reported as hung.
 - DESIGN.md's fault table was missing the faults added since M5.
 - The docs cited LangGraph #8039 for the `durability="async"` finding. #8039 is
   a related write-order race under `durability="sync"`; the citations now say so.
