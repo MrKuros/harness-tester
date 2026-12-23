@@ -10,6 +10,35 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-23
+
+Faster: several runs at once, and results kept between matrix runs.
+
+### Added
+
+- `explore --jobs N`: several runs at once, by default half the cores and at
+  most 4. About twice as fast with 4. It finds the same first failure as one
+  run at a time. A failure that does not come back when replayed alone is
+  shown, and then all runs are redone one by one: the runs may have been in
+  each other's way. Pass `--jobs 1` if your harness uses a fixed port or a
+  shared file.
+- `matrix --reuse` keeps the last result of a harness that lists the files it
+  depends on under `"inputs"`, as long as those files, its settings and
+  packages, the scenario, the tester, the environment variables, and the Python
+  and Node versions are the same. Errors, and failures that did not come back
+  in the replay, are always tested again. A pass is kept even
+  if it was luck, so test without `--reuse` now and then.
+
+### Fixed
+
+- `matrix` installs a harness's npm packages again when its `package.json` or
+  lock file changed. Before, it kept testing the old versions.
+
+### Changed
+
+- The opencode example runs about 40% faster: opencode no longer converts its
+  built-in list of models on every start.
+
 ## [0.14.0] - 2026-12-23
 
 Milestone M14: the HTML report.
@@ -584,6 +613,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.15.0 | `v0.15.0` | (the commit that sets the version to 0.15.0) | Parallel runs in `explore`, `matrix --reuse` |
 | 0.14.0 | `v0.14.0` | (the commit that sets the version to 0.14.0) | M14: the HTML report |
 | 0.13.0 | `v0.13.0` | (the commit that sets the version to 0.13.0) | M13: approvals in the coding-agent CLIs |
 | 0.12.0 | `v0.12.0` | (the commit that sets the version to 0.12.0) | M12: shell scenarios |
@@ -599,7 +629,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/MrKuros/harness-tester/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/MrKuros/harness-tester/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/MrKuros/harness-tester/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/MrKuros/harness-tester/compare/v0.11.0...v0.12.0
