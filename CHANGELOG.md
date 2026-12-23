@@ -10,6 +10,45 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+Milestone M11: testing coding-agent CLIs.
+
+### Added
+
+- A careful scripted model. A scenario tool can be a read-only lookup for
+  another (`"lookup_for": "refund"`). When the harness offers it, the model
+  looks an earlier attempt up before asking for it again. So the test can
+  tell a harness that keeps an interrupted call (the model finds the refund
+  and stops) from one that loses it (the model pays again). New scenario
+  `refund_lookup`, opt-in in the matrix.
+- Matrix rows for four coding-agent CLIs: Claude Code (`claude -p`), Codex
+  CLI (`codex exec`), opencode (`opencode run`) and Goose (`goose run`).
+  Each is pinned, kept away from the user's accounts and the network, given
+  the scenario's tools over MCP, and resumed with its own resume command
+  after a kill. All run for free against the fake model: no account or key.
+- Fix hints: the CLI prints "what to do" under each failed check, and
+  MATRIX.md ends with "What to do when a check fails".
+- Matrix rows may give a `setup` command, run once before the runs (Goose's
+  pinned binary download).
+
+### Changed
+
+- Fake Anthropic API: a `system` turn with no content (Claude Code
+  `-p --bare` sends one) is ignored instead of rejected.
+- Fake Responses API: a tool offered inside a `namespace` tool (how Codex
+  offers MCP tools) is called with that `namespace`, as the real API does.
+- The scripted model reads a tool result's JSON after a short text header
+  (Codex puts `Wall time: ...` in front).
+
+### Findings
+
+- None of Claude Code, Codex, opencode and Goose sends an idempotency key
+  with an MCP tool call or retries one whose reply was lost: a lost reply or
+  a kill right after a refund pays it twice in all four.
+- After a kill, Codex tells the model an interrupted call was "aborted"
+  though it ran, and Goose deletes the call without telling the model.
+- Codex and opencode end the task with exit 0 on an empty model reply.
+- opencode keys tool calls by call id, so two calls with one id pay twice.
+
 ## [0.10.0] - 2026-12-05
 
 Milestone M10: rate limits, the REMIT comparison, and a second approval answer.

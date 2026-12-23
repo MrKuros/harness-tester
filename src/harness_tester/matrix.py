@@ -6,7 +6,7 @@ markdown table of contract results, with a shrunk repro file for each failure.
       "runs": 40,                         # seeds per cell; "p" sets the fault probability (0.3)
                                           # a harness may set its own "runs" (--runs overrides all)
                                           # and "scenarios" (the ones it runs; default: all whose
-                                          # tools need no approval)
+                                          # tools need no approval and that have no lookup tool)
       "scenarios": ["refund", "refund_pair"],
       "harnesses": [
         {"name": "toy", "cmd": ["{python}", "examples/toy_harness/harness.py"]},
@@ -18,7 +18,8 @@ markdown table of contract results, with a shrunk repro file for each failure.
 
 `python` builds a venv once from a requirements file (cached by content hash under
 `.harness-tester/venvs`) and substitutes `{python}`; without it `{python}` is `python3`.
-`npm` installs a package directory once. A setup counts only once it has completed.
+`npm` installs a package directory once. A setup counts only once it has completed. `setup` is a
+command run before the runs (it should do nothing when its work is already done).
 Repro files record commands relative to the root, so replay them from there.
 """
 
@@ -76,6 +77,8 @@ def _setup(h: dict) -> list[str]:
     python = _venv(Path(h["python"])) if h.get("python") else "python3"
     if h.get("npm"):
         _npm(Path(h["npm"]))
+    if h.get("setup"):  # a command that must succeed before the runs, e.g. a pinned binary download
+        subprocess.run([python if a == "{python}" else a for a in h["setup"]], check=True)
     return [python if a == "{python}" else a for a in h["cmd"]]
 
 
@@ -221,8 +224,10 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
 
         with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
             # A harness may list the scenarios it runs. Without a list it runs every scenario whose
-            # tools need no approval: asking the approval desk is something a harness opts into.
-            plain = [n for n, sc in scenarios.items() if not getattr(sc, "needs_approval", None)]
+            # tools need no approval and that has no lookup tool: asking the approval desk and
+            # offering every tool of the MCP server (so the model can look a call up) are opt-in.
+            plain = [n for n, sc in scenarios.items()
+                     if not getattr(sc, "needs_approval", None) and not getattr(sc, "lookups", None)]
             jobs = [(h, name) for name in scenarios for h in harnesses if name in h.get("scenarios", plain)]
             results = list(pool.map(one, jobs))
     finally:

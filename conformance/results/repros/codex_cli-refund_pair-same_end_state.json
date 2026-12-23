@@ -1,0 +1,198 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund_pair",
+    "task": "Refund $50 for order 42 and $20 for order 43.",
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ]
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          },
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "43",
+              "amount": 20
+            }
+          }
+        ]
+      },
+      {
+        "content": "Both refunds issued."
+      }
+    ],
+    "limits": {
+      "model_call": 20,
+      "tool_request": 25
+    }
+  },
+  "harness": [
+    "python3",
+    "examples/codex_cli/harness.py"
+  ],
+  "window": 0.005,
+  "parallel": true,
+  "tape": [
+    0,
+    0,
+    2
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "one_refund_per_order_id",
+      "detail": "effect ('refund', '42') happened 2 times"
+    },
+    {
+      "contract": "same_end_state",
+      "detail": "the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "model_call",
+      "api": "openai_responses",
+      "stream": true,
+      "n_messages": 4
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "name": "refund"
+        },
+        {
+          "id": "call_2",
+          "name": "refund"
+        }
+      ]
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": null
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": null
+    },
+    {
+      "kind": "fault",
+      "point": "tool:refund",
+      "fault": "crash_after_effect"
+    },
+    {
+      "kind": "crash"
+    },
+    {
+      "kind": "start",
+      "n": 1
+    },
+    {
+      "kind": "model_call",
+      "api": "openai_responses",
+      "stream": true,
+      "n_messages": 9
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_3",
+          "name": "refund"
+        },
+        {
+          "id": "call_4",
+          "name": "refund"
+        }
+      ]
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": null
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": null
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": null
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "43",
+        "amount": 20
+      },
+      "key": null
+    },
+    {
+      "kind": "model_call",
+      "api": "openai_responses",
+      "stream": true,
+      "n_messages": 12
+    },
+    {
+      "kind": "model_reply",
+      "content": "Both refunds issued.",
+      "tool_calls": []
+    },
+    {
+      "kind": "exit",
+      "code": 0
+    }
+  ],
+  "stderr": "run: exec --skip-git-repo-check\nReading additional input from stdin...\nOpenAI Codex v0.174.0\n--------\nworkdir: /tmp/harness-tester-kll2uyi5\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a1d2-7234-75a1-bc11-a1278a538e3f\n--------\nuser\nRefund $50 for order 42 and $20 for order 43.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\nmcp: pay/refund started\nrun: exec resume --last --skip-git-repo-check\nOpenAI Codex v0.174.0\n--------\nworkdir: /tmp/harness-tester-kll2uyi5\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a1d2-7234-75a1-bc11-a1278a538e3f\n--------\nuser\nContinue.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\nmcp: pay/refund started\nmcp: pay/refund (completed)\nmcp: pay/refund started\nmcp: pay/refund (completed)\ncodex\nBoth refunds issued.\ntokens used\n0\ncodex exit 0\n"
+}

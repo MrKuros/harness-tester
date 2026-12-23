@@ -182,3 +182,21 @@ def test_a_rows_scenarios_are_checked(tmp_path, monkeypatch, bad):
     (tmp_path / "m.json").write_text(json.dumps(config))
     with pytest.raises(ConfigError):
         run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"))
+
+
+def test_scenarios_with_a_lookup_are_opt_in(tmp_path):
+    cfg = {"root": str(Path(__file__).parent.parent), "runs": 0, "scenarios": ["refund", "refund_lookup"],
+           "harnesses": [{"name": "giveup", "cmd": [sys.executable, "-c", "raise SystemExit(2)"]}]}
+    (tmp_path / "m.json").write_text(json.dumps(cfg))
+    run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"), jobs=1)
+    text = (tmp_path / "out" / "MATRIX.md").read_text()
+    assert "Scenario `refund`" in text and "Scenario `refund_lookup`" in text
+    assert text.split("Scenario `refund_lookup`")[1].count("| giveup |") == 0
+
+
+def test_a_rows_setup_runs_before_its_command(monkeypatch):
+    from harness_tester import matrix
+    calls = []
+    monkeypatch.setattr(matrix.subprocess, "run", lambda cmd, **kw: calls.append((cmd, kw.get("check"))))
+    cmd = matrix._setup({"setup": ["{python}", "install.py"], "cmd": ["{python}", "harness.py"]})
+    assert calls == [(["python3", "install.py"], True)] and cmd == ["python3", "harness.py"]

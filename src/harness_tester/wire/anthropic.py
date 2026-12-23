@@ -49,7 +49,10 @@ def parse(body) -> tuple[list[dict], bool]:
         if not isinstance(blocks, list) or not all(isinstance(b, dict) and isinstance(b.get("type"), str)
                                                    for b in blocks):
             raise ValueError(f"{where}: content must be a string or a list of content blocks")
-        if not blocks and not (m["role"] == "assistant" and i == len(body["messages"]) - 1):
+        # An empty `system` turn only carries settings (Claude Code `-p --bare` sends
+        # `{"role": "system", "content": [], "output_config": {...}}`); it adds nothing.
+        last_assistant = m["role"] == "assistant" and i == len(body["messages"]) - 1
+        if not blocks and m["role"] != "system" and not last_assistant:
             raise ValueError(f"{where}: all messages must have non-empty content except for the optional "
                              "final assistant message")
         results = {b.get("tool_use_id") for b in blocks if b["type"] == "tool_result"}

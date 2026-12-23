@@ -67,11 +67,13 @@ The scenario defines the fake tools (see [Scenarios](#scenarios)). Each tool wit
 - `400` means the arguments are invalid. The tester checks them against the tool's `input_schema`.
 - `503` means the service is down for now.
 - If the same `Idempotency-Key` comes again for the same tool, the tester returns the first response again. Nothing new happens.
-- The harness should give the success response to the model as the tool result (as JSON text). The scripted model counts a call as done only when it sees `"ok": true` in that result, and the arguments the response repeats are the call's own. A success for other arguments is another call's result: the model asks again, and the `results_match_calls` check fails.
+- The harness should give the success response to the model as the tool result (as JSON text; a short text header before it is fine). The scripted model counts a call as done only when it sees `"ok": true` in that result, and the arguments the response repeats are the call's own. A success for other arguments is another call's result: the model asks again, and the `results_match_calls` check fails.
 - When two calls share an id, send a result for each, in call order (one result for the id is accepted too). Don't keep track of finished calls by id alone; count results instead.
 - Don't build an idempotency key from the tool call id alone: if the provider reuses an id, the service answers the second call with the first call's result. Add the arguments (for example `<call id>:<hash of the arguments>`), or use a key from the task itself (`refund:<order>:<amount>`).
 
 Example: in the built-in `refund` scenario, the tool is `POST $HT_TOOLS_URL/refunds` with the body `{"order_id": string, "amount": number}`.
+
+A lookup tool (`"lookup_for": "<tool>"` in the scenario) is read-only. It never takes effect and gets no fault after it. It answers `{"ok": true, ...arguments, "found": true|false, "records": [...]}`, where `records` holds the arguments of every earlier effect of that tool that matches the lookup's arguments. Only the arguments in the lookup's input schema are compared; others are ignored. In `refund_lookup`, `find_refund` is `POST $HT_TOOLS_URL/refunds/find` with `{"order_id": string}`.
 
 ## Model APIs
 
@@ -97,6 +99,7 @@ Every model API supports `stream: true`. Streaming means the reply comes in smal
   - `function_call_output`: `call_id`, `output`
 - `instructions` becomes a system message.
 - Output `function_call` items have `call_id: call_N` and `id: fc_N`.
+- A tool may be offered inside a `namespace` tool (`{"type": "namespace", "name": "mcp__pay", "tools": [...]}`, as Codex offers MCP tools). It counts as `mcp__pay__refund`, and the call comes back as `name: "refund"`, `namespace: "mcp__pay"`.
 - When streamed, each event is an `event:` line plus a `data:` line, with a `sequence_number`. They come in this order:
   - `response.created`, `response.in_progress`
   - `response.output_item.added`, `response.content_part.added`
@@ -109,7 +112,7 @@ Every model API supports `stream: true`. Streaming means the reply comes in smal
 
 `POST $ANTHROPIC_BASE_URL/v1/messages`. `ANTHROPIC_BASE_URL` is the server root. The official SDKs add `/v1/messages` themselves.
 
-- The request must have `model`, `max_tokens` and a `messages` list that is not empty. `system` can be a string or text blocks.
+- The request must have `model`, `max_tokens` and a `messages` list that is not empty. `system` can be a string or text blocks. A message with role `system` and no content (Claude Code sends one to carry settings) is ignored.
 - Content can be a string or blocks: `text`, `tool_use`, `tool_result`. Other block types are ignored.
 - The rules match the real API. Every `tool_use` must be answered by a `tool_result` in the next message. Every `tool_result` must answer a `tool_use`. If not, the reply is `400 invalid_request_error`.
 - It returns a `message` object with `stop_reason` set to `tool_use` or `end_turn`.
@@ -341,6 +344,7 @@ Each run records a list of JSON objects, one per event. Each object has a `kind`
 | `save` | `point` (a save point's `begin` was delivered) |
 | `saved` | `point` (its `end` arrived: the save happened) |
 | `approval` | `tool`, `args`, `call_id`, `approved` (the approval desk's answer) |
+| `lookup` | `tool`, `args`, `found` (how many earlier effects matched) |
 | `wrong_result` | `call_id` (the harness sent the model a success for other arguments than the call it answers; logged once per id) |
 
 A contract is a rule that the run must follow. In code, it is a function `events -> list[{"contract": str, "detail": str}]`. An empty list means the run passes.
@@ -349,7 +353,7 @@ If a run has `unsupported` or `tester_error` events, only those are reported (as
 
 ## Scenarios
 
-A scenario describes one test: the task, the tools, what the model says, and the limits. It is a JSON file, so you can write one in any language. Pass a built-in name or a file path with `--scenario`. The built-in scenarios are in `src/harness_tester/scenarios/`: `refund`, `refund_pair` (two tool calls in one model reply), and `refund_approval` (`refund`, but the refund needs approval).
+A scenario describes one test: the task, the tools, what the model says, and the limits. It is a JSON file, so you can write one in any language. Pass a built-in name or a file path with `--scenario`. The built-in scenarios are in `src/harness_tester/scenarios/`: `refund`, `refund_pair` (two tool calls in one model reply), `refund_approval` (`refund`, but the refund needs approval), and `refund_lookup` (`refund`, plus a `find_refund` lookup tool; see below).
 
 ```json
 {
@@ -368,6 +372,7 @@ A scenario describes one test: the task, the tools, what the model says, and the
 ```
 
 - `script`: what the model asks for, step by step. The model answers with the first step that still has tool calls that are not confirmed yet, and asks only for those. Once every step before it is confirmed, the model answers with the first `content` step.
+- `lookup_for`: this tool is a read-only lookup for the named tool (see [The fake tool services](#the-fake-tool-services)). When the harness offers it, the scripted model is careful: after an attempt at a call that did not succeed (no result, an error, a made-up "aborted"), it looks the call up before asking for it again, and asks again only if the lookup finds nothing. So a harness that keeps an interrupted call in the conversation, whatever result it gives it, lets the model see the refund already happened. A harness that drops the call, or loses it in a crash, leaves the model nothing to look up, and it pays again. If the harness does not offer the lookup tool, the model behaves as in `refund`. The matrix runs a scenario with a lookup only for harnesses that list it, since only a harness that offers every tool of the MCP server can offer it.
 - `once_per`: an effect of this tool may happen at most once for each set of values of these arguments. In the example, at most one refund per `order_id`. The `one_<tool>_per_<fields>` contract checks this.
 - Contracts checked for every scenario:
   - `no_self_crash`

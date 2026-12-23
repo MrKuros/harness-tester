@@ -1,6 +1,6 @@
 # Harness tester: design
 
-Status: 2026-12-05. Milestones M0 to M10 are done. The rules a harness must follow to be tested (the "wire contract") are in `PROTOCOL.md`.
+Status: 2026-12-23. Milestones M0 to M11 are done. The rules a harness must follow to be tested (the "wire contract") are in `PROTOCOL.md`.
 
 ## In short
 
@@ -8,7 +8,7 @@ Status: 2026-12-05. Milestones M0 to M10 are done. The rules a harness must foll
 - **How.** The tester runs the harness as a separate program. It pretends to be the AI model and the outside services the tools talk to. It makes things go wrong on purpose: errors, lost replies, and killing the program and starting it again. Then it checks what really happened in the fake outside world.
 - **When a check fails**, the tester cuts the run down to the smallest set of choices that still breaks it. It saves that as a file you can replay exactly.
 - **Any language.** The harness only needs to talk HTTP, so it can be written in any language.
-- **Done (M0 to M10):**
+- **Done (M0 to M11):**
   - M0: the core engine, with a toy harness in Python and Node.
   - M1: more model APIs (OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, streaming) and a fake tool server.
   - M2: real frameworks (LangGraph, OpenAI Agents SDK, Vercel AI SDK, Claude Agent SDK) and a results table across them.
@@ -20,6 +20,7 @@ Status: 2026-12-05. Milestones M0 to M10 are done. The rules a harness must foll
   - M8: lost work. A model that hands out the same call id twice, a check that the harness never tells the model a call worked with another call's result, and a check that kills alone never change how a run ends.
   - M9: checking the tester itself: mutation testing of the toy reference, a determinism test across processes, and a new check (`survives_one_error`) for a gap mutation testing found.
   - M10: a rate-limit (429) fault, a comparison with the REMIT paper's results, and a second, different approval answer after a kill (a gap the comparison showed).
+  - M11: coding-agent CLIs (Claude Code, Codex CLI, opencode, Goose) in the matrix, run for free against the fake model, and a careful scripted model that looks an interrupted call up before asking for it again.
 - **Not built, kept as options:**
   - An in-process "deep mode" with a fake clock. It was the original plan for M3 and was replaced by save points (see "The older plan").
   - Hosted runs and dashboards, as a possible paid service.
@@ -307,6 +308,7 @@ Requirement (2026-12-02): the tool must work with a harness written in **any lan
 | M8 ✓ | Lost work (HC-06, HC-09): the `reuse_id` model fault (Chat Completions only: some OpenAI-compatible providers hand out a call id twice), a scripted model that only trusts a success whose repeated arguments are the call's own, the `results_match_calls` and `same_end_state` checks, bug zoo switches `key_by_call_id` and `giveup_on_restart` | A key made from the call id alone fails in every LangGraph setup keyed by `tool_call_id`. The Vercel AI SDK collapses two calls sharing an id in its own history and pays the second refund twice. No framework gave up after a kill |
 | M9 ✓ | Checking the tester itself: mutation testing of the toy reference, a determinism test across tester processes, the `survives_one_error` check (a gap mutation testing found), framework-tier tests for every plain-SDK example | Mutation testing found the gap: a harness giving up after one 500 passed every check. One 503 from a tool ends a LangGraph run (`ToolNode` re-raises tool errors); `RetryPolicy()` plus an idempotency key is the only LangGraph setup that survives it without paying twice. The new tests found three example bugs that had gone unseen since M5 |
 | M10 ✓ | The `rate_limited` (429) model fault (an early retry is told no again), the comparison with the REMIT paper (validation item 4), and from it a forced run with a second, different approval answer: a "yes", a kill right after the effect, then a "no" | The toy reference asked the desk again after a restart (as PROTOCOL.md then told harnesses to). A "no" after a refund that already ran made the model try again, and the order was refunded twice. Seeded runs found it only at 300 runs, so the matrix had shown ✓. The toy now saves the answer, and the protocol says to. The forced run also fails LangGraph's usual approval loop: after a kill the interrupt is still pending, and a different second answer is accepted (REMIT's FD) |
+| M11 ✓ | Coding-agent CLIs as harnesses: Claude Code (`claude -p`), Codex CLI (`codex exec`), opencode (`opencode run`) and Goose (`goose run`), each pinned, kept away from the user's accounts and the network, given the scenario's tools over MCP and resumed with its own resume command. A careful scripted model: a scenario tool marked `lookup_for` is a read-only lookup, and the model uses it to check an earlier unfinished call before asking for it again (`refund_lookup`). Fix hints under every failed check | None of the four sends an idempotency key or retries an MCP call whose reply was lost, so a lost reply or a kill right after the refund pays twice in all four. With the lookup, Codex and opencode pass: after a kill they tell the model the call was interrupted, so it checks and stops. Claude Code loses the turn (its transcript is written late) and Goose deletes the unfinished call, so the model pays again. Codex and opencode take an empty reply as the answer; opencode pays twice when two calls share an id |
 | Later | Hosted exploration and dashboards, as a possible paid service | User decision |
 
 The bar for M1 and M2: find known, documented bugs automatically, then find at least one bug nobody had documented. Matching every feature of other tools is not the bar.

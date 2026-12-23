@@ -121,6 +121,18 @@ def test_a_result_for_other_arguments_neither_confirms_nor_passes():
     assert wrong_results([user, asked, _result("call_1"), _result("call_1")]) == []
 
 
+def test_a_text_header_before_the_result_json_is_read_past():
+    from harness_tester.scenario import wrong_results
+    user = {"role": "user", "content": PAIR.TASK}
+    asked = {"role": "assistant", "content": None, "tool_calls": [_call("call_1", "42", 50), _call("call_2", "43", 20)]}
+
+    def codex(m):  # how Codex shows an MCP result to the model
+        return {**m, "content": "Wall time: 0.0472 seconds\nOutput:\n" + m["content"]}
+    assert "content" in PAIR.script([user, asked, codex(_echo("call_1", "42", 50)), codex(_echo("call_2", "43", 20))])
+    assert wrong_results([user, asked, codex(_echo("call_1", "43", 20))]) == ["call_1"]
+    assert PAIR.script([user, asked, {"role": "tool", "tool_call_id": "call_1", "content": "error: {not json"}])["tool_calls"]
+
+
 def test_exact_counts_missing_and_extra_effects():
     def effect(order):
         return {"kind": "effect", "tool": "refund", "args": {"order_id": order, "amount": 50 if order == "42" else 20}}
@@ -182,3 +194,47 @@ def test_reference_resumes_both_calls_after_a_kill_when_they_share_an_id(cmd):
     assert not r.violations, r.violations
     assert sorted(e["args"]["order_id"] for e in r.events if e["kind"] == "effect") == ["42", "43"]
     assert r.events[-1] == {"kind": "exit", "code": 0}
+
+
+LOOKUP = load("refund_lookup")
+OFFERS_BOTH = ["mcp__pay__refund", "mcp__pay__find_refund"]
+CALL_1 = {"id": "call_1", "name": "mcp__pay__refund", "arguments": '{"order_id": "42", "amount": 50}'}
+LOOK_2 = {"id": "call_2", "name": "mcp__pay__find_refund", "arguments": '{"order_id": "42"}'}
+
+
+def _after_failed_attempt(*more):
+    return [{"role": "user", "content": "x"}, {"role": "assistant", "tool_calls": [CALL_1]},
+            {"role": "tool", "tool_call_id": "call_1", "content": "aborted"}, *more]
+
+
+@pytest.mark.parametrize("lookup_result,next_step", [
+    (None, "find_refund"),                       # an attempt that did not succeed: look it up first
+    ('{"ok": true, "order_id": "42", "found": true, "records": [{"order_id": "42", "amount": 50}]}', "content"),
+    ('{"ok": true, "order_id": "42", "found": false, "records": []}', "refund"),  # not there: try again
+    ("error: 503", "find_refund"),               # the lookup failed: look again
+    ('{"ok": true, "found": true, "records": [{"order_id": "42", "amount": 99}]}', "refund"),  # another refund
+    ('Output:\n{"ok": true, "found": true, "records": [{"order_id": "42", "amount": 50}]}\n(took 3ms)', "content"),
+])
+def test_the_careful_model_looks_a_call_up_before_asking_again(lookup_result, next_step):
+    more = [] if lookup_result is None else [{"role": "assistant", "tool_calls": [LOOK_2]},
+                                             {"role": "tool", "tool_call_id": "call_2", "content": lookup_result}]
+    reply = LOOKUP.script(_after_failed_attempt(*more), {}, OFFERS_BOTH)
+    got = reply["tool_calls"][0]["name"] if reply.get("tool_calls") else "content"
+    assert got == next_step, reply
+
+
+def test_a_lookup_reply_under_a_reused_id_does_not_confirm_the_call():
+    reused = {**LOOK_2, "id": "call_1"}  # a provider handed out the refund's id again
+    msgs = _after_failed_attempt({"role": "assistant", "tool_calls": [reused]},
+                                 {"role": "tool", "tool_call_id": "call_1",
+                                  "content": '{"ok": true, "order_id": "42", "found": false, "records": []}'})
+    reply = LOOKUP.script(msgs, {"call_1": {"name": "find_refund", "arguments": {"order_id": "42"}}}, OFFERS_BOTH)
+    assert reply.get("tool_calls", [{}])[0].get("name") == "refund", reply
+
+
+def test_the_careful_model_needs_an_attempt_and_an_offered_lookup():
+    first = LOOKUP.script([{"role": "user", "content": "x"}], {}, OFFERS_BOTH)
+    assert first["tool_calls"][0]["name"] == "refund"  # nothing attempted yet: just do it
+    blind = LOOKUP.script(_after_failed_attempt(), {}, ["refund"])  # the harness does not offer the lookup
+    assert blind["tool_calls"][0]["name"] == "refund"
+    assert "find_refund" not in {c["name"] for c in LOOKUP.expected}  # a lookup is never part of the task

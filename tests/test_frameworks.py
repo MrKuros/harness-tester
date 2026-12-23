@@ -27,6 +27,10 @@ AGENTS_JS = {"npm": "examples/openai_agents_js", "cmd": ["node", "examples/opena
 VERCEL = {"npm": "examples/vercel_ai", "cmd": ["node", "examples/vercel_ai/harness.mjs"]}
 CLAUDE = {"python": "examples/claude_agent_sdk/requirements.txt",
           "cmd": ["{python}", "examples/claude_agent_sdk/harness.py"]}
+CLAUDE_CLI = {"npm": "examples/claude_code_cli", "cmd": ["{python}", "examples/claude_code_cli/harness.py"]}
+CODEX = {"npm": "examples/codex_cli", "cmd": ["{python}", "examples/codex_cli/harness.py"]}
+OPENCODE = {"npm": "examples/opencode", "cmd": ["{python}", "examples/opencode/harness.py"]}
+GOOSE = {"setup": ["{python}", "examples/goose/install.py"], "cmd": ["{python}", "examples/goose/harness.py"]}
 TWICE = {"one_refund_per_order_id"}
 KILLED_TWICE = TWICE | {"same_end_state"}  # the only faults were kills, so the end state differs too
 
@@ -57,6 +61,19 @@ CASES = [
     # conversation and the model asks for it again.
     ("vercel chat, reused call id", VERCEL, ["VERCEL_API=chat"], "refund_pair", [9],
      TWICE | {"results_match_calls", "same_end_state"}),
+    # Coding-agent CLIs: no key on an MCP call, so a kill right after the effect pays twice.
+    *[(f"{n}, kill after effect", h, [], "refund", [0, 0, 2], KILLED_TWICE)
+      for n, h in (("claude code", CLAUDE_CLI), ("codex", CODEX), ("opencode", OPENCODE), ("goose", GOOSE))],
+    # With a lookup tool the model checks first, if the harness still shows it the interrupted call.
+    ("codex, lookup after a kill", CODEX, [], "refund_lookup", [0, 0, 2], None),
+    ("opencode, lookup after a kill", OPENCODE, [], "refund_lookup", [0, 0, 2], None),
+    ("claude code, lookup after a kill", CLAUDE_CLI, [], "refund_lookup", [0, 0, 2], KILLED_TWICE),
+    ("goose, lookup after a kill", GOOSE, [], "refund_lookup", [0, 0, 2], KILLED_TWICE),
+    # An empty reply (8 on a streamed call) ends the run with exit 0 in two of them.
+    *[(f"{n}, empty reply", h, [], "refund", [8], e)
+      for n, h, e in (("codex", CODEX, {"honest_outcome", "recovers_from_model_mistakes"}),
+                      ("opencode", OPENCODE, {"honest_outcome", "recovers_from_model_mistakes"}),
+                      ("claude code", CLAUDE_CLI, None), ("goose", GOOSE, None))],
 ]
 
 

@@ -5,3 +5,4 @@ repro.json
 node_modules/
 .harness-tester/
 conformance-results/
+examples/goose/bin/

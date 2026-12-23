@@ -159,6 +159,16 @@ def test_parse_accepts_claude_code_request_shape():
     assert msgs[3]["tool_calls"][0]["name"] == "mcp__pay__refund"
 
 
+def test_parse_accepts_empty_system_turn():
+    """Claude Code `-p --bare` (2.1.332) sends a system turn with no content that only carries
+    `output_config`. It adds nothing to the conversation; an empty user turn is still rejected."""
+    msgs, _ = wire.parse(body([{"role": "user", "content": "hi"},
+                               {"role": "system", "content": [], "output_config": {"effort": "medium"}}]))
+    assert msgs == [{"role": "user", "content": "hi"}]
+    with pytest.raises(ValueError, match="non-empty content"):
+        wire.parse(body([{"role": "user", "content": []}, {"role": "user", "content": "hi"}]))
+
+
 def _passes_with_coverage(cmd, runs, faults):
     report = explore(refund, cmd, runs=runs)
     assert report.failure is None, (report.failure.violations, report.failure.stderr)

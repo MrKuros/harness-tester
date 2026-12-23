@@ -62,7 +62,7 @@ uv run harness-tester explore -- env TOY_SAVE_POINTS=1 TOY_BUGS=save_async pytho
 
 ## Examples
 
-The same refund agent on different stacks: [toy_harness](examples/toy_harness) (with switchable bugs), [openai_sdk](examples/openai_sdk), [openai_agents_js](examples/openai_agents_js), [anthropic_sdk](examples/anthropic_sdk), [mcp_harness](examples/mcp_harness), [langgraph](examples/langgraph), [vercel_ai](examples/vercel_ai), [claude_agent_sdk](examples/claude_agent_sdk).
+The same refund agent on different stacks: [toy_harness](examples/toy_harness) (with switchable bugs), [openai_sdk](examples/openai_sdk), [openai_agents_js](examples/openai_agents_js), [anthropic_sdk](examples/anthropic_sdk), [mcp_harness](examples/mcp_harness), [langgraph](examples/langgraph), [vercel_ai](examples/vercel_ai), [claude_agent_sdk](examples/claude_agent_sdk). Coding-agent CLIs: [claude_code_cli](examples/claude_code_cli), [codex_cli](examples/codex_cli), [opencode](examples/opencode), [goose](examples/goose).
 
 ## Findings
 

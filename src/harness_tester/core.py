@@ -463,6 +463,10 @@ def _offered(body) -> list:
     tools = body.get("tools") if isinstance(body, dict) else None
     offered = []
     for t in tools if isinstance(tools, list) else []:
+        if isinstance(t, dict) and t.get("type") == "namespace" and isinstance(t.get("tools"), list):
+            # Responses `namespace` tool (how Codex offers MCP tools): listed as `<namespace>__<tool>`
+            offered += [f"{t.get('name')}__{x.get('name')}" for x in t["tools"] if isinstance(x, dict)]
+            continue
         fn = t.get("function") if isinstance(t, dict) else None
         offered.append(t.get("name") or (fn.get("name") if isinstance(fn, dict) else None) if isinstance(t, dict) else None)
     return offered
@@ -476,6 +480,17 @@ def _tool_name(scripted: str, body) -> str:
         return scripted
     namespaced = [n for n in offered if isinstance(n, str) and n.startswith("mcp__") and n.endswith(f"__{scripted}")]
     return namespaced[0] if len(namespaced) == 1 else scripted
+
+
+def _in_namespace(name: str, body) -> dict:
+    """A tool inside a Responses `namespace` tool is called by its own name plus `namespace`, as
+    the real API does: `mcp__pay__refund` -> {"name": "refund", "namespace": "mcp__pay"}."""
+    tools = body.get("tools") if isinstance(body, dict) else None
+    for t in tools if isinstance(tools, list) else []:
+        ns = t.get("name") if isinstance(t, dict) and t.get("type") == "namespace" else None
+        if isinstance(ns, str) and name.startswith(f"{ns}__"):
+            return {"name": name.removeprefix(f"{ns}__"), "namespace": ns}
+    return {"name": name}
 
 
 def _rate_limited(sim: Sim, fmt):
@@ -510,7 +525,7 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
         if call_id not in sim.wrong:
             sim.wrong.add(call_id)
             sim.log("wrong_result", call_id=call_id)
-    reply = scenario.script(messages, sim.issued)
+    reply = scenario.script(messages, sim.issued, _offered(body))
     calls = reply.get("tool_calls", [])
 
     def required(call) -> list:
@@ -553,7 +568,7 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
             name += "_v2"
             while name in _offered(body):
                 name += "_v2"
-        tool_calls.append({"id": f"call_{sim.call_seq}", "name": name, "arguments": args})
+        tool_calls.append({"id": f"call_{sim.call_seq}", **_in_namespace(name, body), "arguments": args})
         if fault not in MISTAKES and f"call_{sim.call_seq}" not in sim.issued:  # a reused id keeps its first call
             sim.issued[f"call_{sim.call_seq}"] = call
     if fault == "lost_reply":

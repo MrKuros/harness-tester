@@ -56,7 +56,8 @@ def _output(content: str | None, tool_calls: list[dict]) -> list[dict]:
                     "content": [{"type": "output_text", "text": content, "annotations": [], "logprobs": []}]})
     for c in tool_calls:
         out.append({"id": "fc_" + c["id"].removeprefix("call_"), "type": "function_call", "status": "completed",
-                    "call_id": c["id"], "name": c["name"], "arguments": c["arguments"]})
+                    "call_id": c["id"], "name": c["name"], **({"namespace": c["namespace"]} if c.get("namespace") else {}),
+                    "arguments": c["arguments"]})
     return out
 
 

@@ -13,6 +13,13 @@ what the scripted model asks for, and the limits. No Python needed to write one.
       "limits": {"model_call": 15, "tool_request": 15}
     }
 
+A tool may be a read-only lookup for another: {"name": "find_refund", ..., "lookup_for": "refund"}.
+It makes no effect; it answers {"ok": true, <its arguments>, "found": bool, "records": [<arguments
+of each matching effect>]}. When the harness offers it, the scripted model is careful: before it
+asks for a call again after an attempt that did not succeed, it looks the call up, and only asks
+again if the lookup finds nothing. A harness that keeps an interrupted call in the conversation
+lets the model find out it already happened; one that drops it does not.
+
 The scripted model is stateless: it answers with the first script step that still has
 unconfirmed tool calls (only those calls), or with the first content step after them.
 A call counts as confirmed when the conversation holds a tool result for it whose
@@ -57,9 +64,21 @@ def _matches(scripted: dict, name, args) -> bool:
             and all(k in args and args[k] == v for k, v in scripted["arguments"].items()))
 
 
+def _result(content):
+    """A tool result's JSON. A short text header before it is skipped, as a model would read past
+    it (Codex sends `Wall time: ... seconds\nOutput:\n{...}`), and so is text after it. Raises
+    TypeError or ValueError."""
+    try:
+        return json.loads(content)
+    except ValueError:
+        if not isinstance(content, str) or "{" not in content:
+            raise
+        return json.JSONDecoder().raw_decode(content, content.index("{"))[0]
+
+
 def _ok(content) -> bool:
     try:
-        return json.loads(content).get("ok") is True
+        return _result(content).get("ok") is True
     except (TypeError, ValueError, AttributeError):
         return False
 
@@ -68,7 +87,7 @@ def _echo_agrees(content, args) -> bool:
     """The world's success response repeats the call's arguments. False when it repeats other
     values: it is the response to a different call. Content that repeats nothing can't be judged."""
     try:
-        body = json.loads(content)
+        body = _result(content)
     except (TypeError, ValueError):
         return True
     if not isinstance(body, dict) or not isinstance(args, dict):
@@ -134,6 +153,7 @@ class Scenario:
         self.MAX_FAULTS = spec.get("max_faults", 3)
         self.tools = {t["name"]: t for t in spec["tools"]}
         self.TOOLS = [{k: t[k] for k in ("name", "description", "input_schema")} for t in spec["tools"]]
+        self.lookups = {t["lookup_for"]: t for t in spec["tools"] if t.get("lookup_for")}  # tool -> its lookup
         self.steps = spec["script"]
         self.expected = [c for step in self.steps for c in step.get("tool_calls", [])]
         limits = spec.get("limits", {"model_call": 15, "tool_request": 15})
@@ -177,8 +197,9 @@ class Scenario:
             return f"the world holds {len(effects)} effect(s) beyond the task's"
         return None
 
-    def script(self, messages: list[dict], issued: dict | None = None) -> dict:
-        """`issued` maps tool-call ids handed out by the fake model to the scripted call."""
+    def script(self, messages: list[dict], issued: dict | None = None, offered: list | None = None) -> dict:
+        """`issued` maps tool-call ids handed out by the fake model to the scripted call. `offered`:
+        the tool names the request offered (a lookup is used only if the harness offers it)."""
         issued = issued or {}
         calls: dict = {}  # id -> every (name, args) asked under it; a provider may reuse an id
         for m in messages:
@@ -187,19 +208,59 @@ class Scenario:
                     calls.setdefault(c.get("id"), []).append((c.get("name"), json.loads(c.get("arguments"))))
                 except (TypeError, ValueError):
                     pass
-        oks = [(m.get("tool_call_id"), m["content"]) for m in messages if m.get("role") == "tool" and _ok(m.get("content"))]
+        results: dict = {}  # id -> every result under it, in order
+        for m in messages:
+            if m.get("role") == "tool":
+                results.setdefault(m.get("tool_call_id"), []).append(m.get("content"))
 
         def confirmed(call: dict) -> bool:
-            return any((issued.get(i) == call or any(_matches(call, *c) for c in calls.get(i, ())))
-                       and _echo_agrees(content, call["arguments"]) for i, content in oks)
+            # The k-th result under an id answers the k-th call under it, so a reused id can't let
+            # a lookup's reply confirm the call it looked for.
+            for i, contents in results.items():
+                asked = calls.get(i, [])
+                for k, content in enumerate(contents):
+                    ours = (_matches(call, *asked[min(k, len(asked) - 1)]) if asked else False) \
+                        or (len(asked) <= 1 and issued.get(i) == call)
+                    if ours and _ok(content) and _echo_agrees(content, call["arguments"]):
+                        return True
+            return False
 
         for step in self.steps:
             if "tool_calls" not in step:
                 return {"content": step.get("content", "")}
             todo = [c for c in step["tool_calls"] if not confirmed(c)]
+            todo = [n for n in (self._careful(c, messages, offered or []) for c in todo) if n]
             if todo:
                 return {"tool_calls": todo}
         return {"content": ""}
+
+    def _careful(self, call: dict, messages: list[dict], offered: list) -> dict | None:
+        """What to ask for instead of an unconfirmed `call`: the call itself, a lookup for it (after an
+        attempt that did not succeed, when the harness offers the lookup), or None if a lookup found it."""
+        spec = self.lookups.get(call["name"])
+        if not spec or not any(_matches({"name": spec["name"], "arguments": {}}, n, {}) for n in offered):
+            return call
+        query = {k: call["arguments"][k] for k in spec["input_schema"].get("required", []) if k in call["arguments"]}
+        lookup = {"name": spec["name"], "arguments": query}
+        results = {m.get("tool_call_id"): m.get("content") for m in messages if m.get("role") == "tool"}
+        attempted, answer = False, None  # answer: the latest lookup's result since the latest attempt
+        for m in messages:
+            for c in m.get("tool_calls") or []:
+                name, args = c.get("name"), _args(c.get("arguments"))
+                if _matches(call, name, args):
+                    attempted, answer = True, None
+                elif attempted and _matches(lookup, name, args):
+                    answer = results.get(c.get("id"))
+        if not attempted:
+            return call
+        try:
+            body = _result(answer)
+        except (TypeError, ValueError):
+            return lookup  # not looked up yet, or the lookup failed: look (again)
+        if not isinstance(body, dict) or body.get("ok") is not True:
+            return lookup
+        records = body.get("records") if isinstance(body.get("records"), list) else []
+        return None if any(_matches(call, call["name"], r) for r in records) else call
 
 
 class World:
@@ -215,6 +276,7 @@ class World:
         self.sim = sim
         self.by_key: dict[tuple, dict] = {}
         self.count: Counter = Counter()
+        self.effects: list[tuple[str, dict]] = []  # (tool, arguments) of every effect, for lookups
 
     def approve(self, body):
         """The approval desk (PROTOCOL.md "Approvals"): the tester plays the human."""
@@ -261,12 +323,19 @@ class World:
         problem = _check_args(spec["input_schema"], args)
         if problem:
             return 400, {"error": problem}
+        if spec.get("lookup_for"):  # read-only: no effect, no fault after it
+            records = [a for t, a in self.effects if t == spec["lookup_for"]
+                       and all(_same(a.get(k)) == _same(v) for k, v in args.items()
+                               if k in spec["input_schema"].get("properties", {}))]
+            self.sim.log("lookup", tool=tool, args=args, found=len(records))
+            return 200, {"ok": True, **args, "found": bool(records), "records": records}
         if key and (tool, key) in self.by_key:
             self.sim.log("dedup", tool=tool, key=key)
             return 200, self.by_key[tool, key]
         self.count[tool] += 1
         response = {"ok": True, f"{tool}_id": f"{tool}_{self.count[tool]}", **args}
         self.sim.log("effect", tool=tool, args=args, key=key, **late)
+        self.effects.append((tool, args))
         if key:
             self.by_key[tool, key] = response
         # Post-effect faults are only decided once an effect really happened.

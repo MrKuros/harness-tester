@@ -1,0 +1,169 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund",
+    "task": "Refund $50 for order 42.",
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ]
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          }
+        ]
+      },
+      {
+        "content": "Refund issued for order 42."
+      }
+    ],
+    "limits": {
+      "model_call": 15,
+      "tool_request": 15
+    }
+  },
+  "harness": [
+    "python3",
+    "examples/claude_code_cli/harness.py"
+  ],
+  "window": 0.005,
+  "parallel": false,
+  "tape": [
+    0,
+    0,
+    2
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "one_refund_per_order_id",
+      "detail": "effect ('refund', '42') happened 2 times"
+    },
+    {
+      "contract": "same_end_state",
+      "detail": "the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 2
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "name": "mcp__pay__refund"
+        }
+      ]
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": null
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": null
+    },
+    {
+      "kind": "fault",
+      "point": "tool:refund",
+      "fault": "crash_after_effect"
+    },
+    {
+      "kind": "crash"
+    },
+    {
+      "kind": "start",
+      "n": 1
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 2
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_2",
+          "name": "mcp__pay__refund"
+        }
+      ]
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": null
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": null
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 4
+    },
+    {
+      "kind": "model_reply",
+      "content": "Refund issued for order 42.",
+      "tool_calls": []
+    },
+    {
+      "kind": "exit",
+      "code": 0
+    }
+  ],
+  "stderr": "--session-id 6df7b860-291d-4e3c-bd08-fa60f59d0c04\n--resume 6df7b860-291d-4e3c-bd08-fa60f59d0c04\nNo conversation found with session ID: 6df7b860-291d-4e3c-bd08-fa60f59d0c04\n--session-id 316c6a05-4697-489a-a8b6-ae531694f4c9\nresult: success is_error=False 'Refund issued for order 42.'\n"
+}

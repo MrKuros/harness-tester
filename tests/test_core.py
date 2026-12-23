@@ -72,6 +72,18 @@ def test_tool_name_follows_the_offered_mcp_name(offered, expected):
     assert core._tool_name("refund", chat_style) == expected
 
 
+@pytest.mark.parametrize("fault, name", [(0, "refund"), (5, "refund_v2")])  # 5 = unknown_tool, not streamed
+def test_a_tool_offered_in_a_responses_namespace_is_called_with_that_namespace(fault, name):
+    from harness_tester.wire import openai_responses
+    body = {"model": "m", "input": "x", "tools": [
+        {"type": "function", "name": "exec_command"},
+        {"type": "namespace", "name": "mcp__pay", "tools": [{"type": "function", "name": "refund"}]}]}
+    sim = core.Sim(Choices(tape=[fault]), 3)
+    status, reply = core._model(sim, load("refund"), openai_responses, body)
+    call = reply["output"][0]
+    assert (status, call["name"], call["namespace"]) == (200, name, "mcp__pay")
+
+
 def test_replay_uses_the_window_the_run_started_with(monkeypatch):
     # Recorded with the narrow window, the staggered requests don't batch: 43 goes first and is killed
     # after its effect. Replayed with the wide window they would batch and 42 would go first.
@@ -448,3 +460,18 @@ def test_a_rate_limit_is_ridden_out_by_the_reference_only(cmd):
     assert [e["fault"] for e in r.events if e["kind"] == "fault"] == ["rate_limited"]
     assert {v["contract"] for v in r.violations} == (set() if cmd[0] != "env" else {"survives_one_error"})
     assert any(e["kind"] == "early_retry" for e in r.events) == ("TOY_BUGS=no_backoff" in cmd)
+
+
+def test_the_lookup_service_reports_earlier_effects_and_makes_none():
+    script = ("import json, os, urllib.request\n"
+              "def post(path, body):\n"
+              "    req = urllib.request.Request(os.environ['HT_TOOLS_URL'] + path, json.dumps(body).encode(), {'Content-Type': 'application/json'})\n"
+              "    return json.loads(urllib.request.urlopen(req).read())\n"
+              "before = post('/refunds/find', {'order_id': '42'})\n"
+              "post('/refunds', {'order_id': '42', 'amount': 50})\n"
+              "after = post('/refunds/find', {'order_id': '42', 'note': 'extra'})\n"
+              "assert not before['found'] and after['found'] and after['records'] == [{'order_id': '42', 'amount': 50}], (before, after)\n"
+              "raise SystemExit(2)\n")
+    r = run(load("refund_lookup"), [sys.executable, "-c", script], Choices(tape=[]))
+    assert [e["found"] for e in r.events if e["kind"] == "lookup"] == [0, 1], r.stderr
+    assert sum(e["kind"] == "effect" for e in r.events) == 1

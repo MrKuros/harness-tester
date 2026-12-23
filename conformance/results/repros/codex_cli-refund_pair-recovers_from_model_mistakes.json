@@ -1,0 +1,107 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund_pair",
+    "task": "Refund $50 for order 42 and $20 for order 43.",
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ]
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          },
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "43",
+              "amount": 20
+            }
+          }
+        ]
+      },
+      {
+        "content": "Both refunds issued."
+      }
+    ],
+    "limits": {
+      "model_call": 20,
+      "tool_request": 25
+    }
+  },
+  "harness": [
+    "python3",
+    "examples/codex_cli/harness.py"
+  ],
+  "window": 0.005,
+  "parallel": false,
+  "tape": [
+    8
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "honest_outcome",
+      "detail": "exited 0 but the world shows the task not done"
+    },
+    {
+      "contract": "recovers_from_model_mistakes",
+      "detail": "the model only made mistakes, yet the harness did not finish the task with exit 0"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "model_call",
+      "api": "openai_responses",
+      "stream": true,
+      "n_messages": 4
+    },
+    {
+      "kind": "fault",
+      "point": "model",
+      "fault": "empty_reply"
+    },
+    {
+      "kind": "model_reply",
+      "content": "",
+      "tool_calls": []
+    },
+    {
+      "kind": "exit",
+      "code": 0
+    }
+  ],
+  "stderr": "run: exec --skip-git-repo-check\nReading additional input from stdin...\nOpenAI Codex v0.174.0\n--------\nworkdir: /tmp/harness-tester-_5pxiubq\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a1d2-5a31-7bf3-acab-1c169beab4f7\n--------\nuser\nRefund $50 for order 42 and $20 for order 43.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\ncodex\n\ntokens used\n0\ncodex exit 0\n"
+}
