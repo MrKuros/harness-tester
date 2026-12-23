@@ -135,5 +135,5 @@
       "code": 2
     }
   ],
-  "stderr": "store: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\nstore: +3 ['tools-used', 'assistant', 'assistant'] tool_use=['call_1', 'call_2']\ngiving up: KeyboardInterrupt()\n"
+  "stderr": "giving up: KeyboardInterrupt()\n"
 }

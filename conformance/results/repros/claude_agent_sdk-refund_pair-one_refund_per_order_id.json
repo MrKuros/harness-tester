@@ -134,7 +134,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 8
+      "n_messages": 3
     },
     {
       "kind": "model_reply",
@@ -182,7 +182,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 11
+      "n_messages": 6
     },
     {
       "kind": "model_reply",

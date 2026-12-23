@@ -69,6 +69,13 @@ CASES = [
     ("opencode, lookup after a kill", OPENCODE, [], "refund_lookup", [0, 0, 2], None),
     ("claude code, lookup after a kill", CLAUDE_CLI, [], "refund_lookup", [0, 0, 2], KILLED_TWICE),
     ("goose, lookup after a kill", GOOSE, [], "refund_lookup", [0, 0, 2], KILLED_TWICE),
+    # The CLI's own shell tool, Ctrl-C while the command runs: opencode exits and leaves it running.
+    *[(f"{n}, Ctrl-C during a shell command", h, [], "refund_shell", [0, 1], e)
+      for n, h, e in (("claude code", CLAUDE_CLI, None), ("codex", CODEX, None), ("goose", GOOSE, None),
+                      ("opencode", OPENCODE, {"stops_after_cancel"}))],
+    *[(f"{n}, shell lookup after a kill", h, [], "refund_shell", [0, 0, 0, 2], None)
+      for n, h in (("codex", CODEX), ("opencode", OPENCODE))],  # Claude Code: a race, see its README
+    ("goose, shell lookup after a kill", GOOSE, [], "refund_shell", [0, 0, 0, 2], KILLED_TWICE),
     # An empty reply (8 on a streamed call) ends the run with exit 0 in two of them.
     *[(f"{n}, empty reply", h, [], "refund", [8], e)
       for n, h, e in (("codex", CODEX, {"honest_outcome", "recovers_from_model_mistakes"}),

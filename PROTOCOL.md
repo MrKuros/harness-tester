@@ -34,6 +34,7 @@ The tester starts your harness command with these environment variables:
 | `HT_TASK` | The user's task, as plain text. Use it as the first user message. |
 | `HT_SAVE_URL` | The address for save points. Using it is optional. See [Save points](#save-points). |
 | `HT_APPROVAL_URL` | The approval desk, where the harness asks a "human" before a tool that needs approval. See [Approvals](#approvals). |
+| `HT_SHELL` | `1` in a shell scenario, otherwise empty. The harness should then offer the model its own shell tool. See [Shell scenarios](#shell-scenarios). |
 | `PYTHONPATH` | The tester's folder that holds `harness_tester_shim` comes first, so a Python harness can import it. |
 
 
@@ -149,6 +150,22 @@ The server: `HT_MCP_URL` (for example `http://127.0.0.1:PORT/mcp`) is a fake MCP
   - Success: `{content: [{type: "text", text: <JSON>}], structuredContent: <JSON>, isError: false}`
   - A tool failure (for example a `503`): a normal result with `isError: true` and the status in the text.
   - A lost ack (the reply never arrives) or a kill: the connection closes with no response.
+
+## Shell scenarios
+
+A coding agent does most of its work through a shell tool. In a scenario with `"shell": true` (built in: `refund_shell`), the fake model does not call `refund` by name. It asks the harness's own shell tool to run a command that calls the same fake service:
+
+```sh
+curl -s "$HT_TOOLS_URL/ht/shell/refund"; curl -sS -X POST "$HT_TOOLS_URL/refunds" -H "Content-Type: application/json" -d '{"order_id": "42", "amount": 50}'
+```
+
+- The tester sets `HT_SHELL=1`, so one harness command can serve both kinds of scenario.
+- The harness offers a tool named `Bash`, `bash`, `shell`, `exec_command`, `run_shell_command` or `developer__shell`. The command goes in its `command` argument (`cmd`, if the tool's schema has one), as `["sh", "-c", "..."]` if the schema asks for an array. If a request offers no such tool, the history shows `no_shell_tool`. If no request in the run offers one, the run ends as `tester_unsupported`.
+- Commands need `sh`, `curl`, the variable `HT_TOOLS_URL`, and access to 127.0.0.1.
+- The command's output is the tool result. The tester finds the service's JSON reply inside it: text around it is fine, and so is a JSON object that holds the output as a string.
+- A shell command carries no idempotency key. So don't run an interrupted command again after a restart. Tell the model it was interrupted and may have run. `refund_shell` has a lookup (`find_refund`, also through `curl`), so the model checks before it asks again.
+- The first `curl` tells the tester that the command is running. The tester can press Ctrl-C at that moment. It then holds the command for 2 seconds. A harness that stops the command in that time passes. If the command lives on (the tester waits up to 2 more seconds to see), its refund arrives after the Ctrl-C and `stops_after_cancel` fails, even if the harness itself has already exited.
+- Limit: the tester does not kill the harness at that moment. Whether a command that outlives a killed harness finishes before the restart is a race the tester does not control.
 
 ## Rules the harness must follow
 
@@ -297,6 +314,7 @@ The tester picks faults from a decision tape: a list of numbers, one per decisio
 | Model call | HTTP 500 error; reply lost (connection dropped, tool-call ids still spent); kill the harness on arrival; malformed tool arguments (only if the reply has tool calls); `stream_cut` (streaming only: the first half of the events, then the connection closes; SDKs do not retry this); and three mistakes a real model makes: `unknown_tool` (it calls a tool that was never offered, named `<tool>_v2`), `missing_args` (valid JSON, but a required argument is left out) and `empty_reply` (no text and no tool call); `rate_limited` (HTTP `429` with `Retry-After: 1` and `retry-after-ms: 100`, always offered; a model request sent after the `429` that arrives less than 80 ms after it gets another `429`, which is not a decision on the tape. 80, not 100, so a client whose timer fires a little early is not punished. The wait does not restart, and a request already waiting in the tester's queue when the `429` went out does not count); and `reuse_id` (Chat Completions only, when the reply has two calls or an earlier reply had one: the last call gets the id handed out just before it, a sibling's or an earlier call's) |
 | Model call (all replies) | `cancel`: Ctrl-C while the reply is on its way; the reply still arrives |
 | Tool request | `503` before the effect; kill before the effect; `cancel` (Ctrl-C, then the request goes through); `cancel_then_fail` (Ctrl-C, then `503`). Once an effect has really happened: connection dropped (lost ack); kill; `cancel_then_lost_ack` (Ctrl-C, then the connection is dropped) |
+| Shell command starts (shell scenarios) | `cancel`: Ctrl-C while the command runs |
 | Save point | kill at `begin` (`crash_before`); kill at `end` (`crash_after`) |
 | Approval | answer "no" (`deny`); kill while the harness waits (`crash_while_waiting`) |
 
@@ -310,6 +328,7 @@ You use a tape with `harness-tester run --tape`.
 - 0 always means "no fault".
 - A model call makes one decision: 1 = 500, 2 = lost reply, 3 = kill. The next numbers go, in this order, to the faults that apply to this reply: malformed arguments (if it has tool calls), `stream_cut` (if streamed), unknown tool (if it has tool calls), missing argument (if a call gives a value for a required argument), empty reply (unless the scripted reply is already empty). For a refund reply that is not streamed: 4 = malformed arguments, 5 = unknown tool, 6 = missing argument, 7 = empty reply. Streamed, `stream_cut` is 5 and the rest move up by one. For a final text reply that is not streamed: 4 = empty reply. Ctrl-C (`cancel`) comes next: 8 for a refund reply that is not streamed, 5 for a final text reply. `reuse_id` comes after it, when it applies (Chat Completions only, see the table): 9 for the two-refund reply of `refund_pair`, and 9 for a refund reply asked again after an earlier call. `rate_limited` is always the last number: 9 for the first refund reply of `refund` and 6 for a final text reply, not streamed. Add one when streamed, and one more where `reuse_id` applies.
 - A tool request makes one decision before the effect: 1 = 503, 2 = kill, 3 = Ctrl-C, 4 = Ctrl-C then 503. If the effect happened, it makes one more decision after it: 1 = lost ack, 2 = kill, 3 = Ctrl-C then lost ack.
+- In a shell scenario, a command with an effect makes one decision when it starts, before its tool request: 1 = Ctrl-C. So `0,1` is a Ctrl-C while the first command runs, and `0,0,0,2` is a kill right after its refund.
 - After a Ctrl-C, no more fault decisions are made.
 - A save point makes one decision at `begin` and one at `end`: 1 = kill.
 - An approval request makes one decision: 1 = "no", 2 = kill.
@@ -327,7 +346,7 @@ Each run records a list of JSON objects, one per event. Each object has a `kind`
 | `start` | `n`: incarnation number (how many times the harness has been started in this run), starting at 0 |
 | `model_call` | `api`, `stream`, `n_messages` |
 | `model_reply` | `tool_calls`: list of `{id, name}`; `content` |
-| `fault` | `point` (`"model"` or `"tool:<name>"`), `fault` (name) |
+| `fault` | `point` (`"model"`, `"tool:<name>"`, `"shell:<name>"`...), `fault` (name) |
 | `crash` | (the tester killed the harness) |
 | `cancel` | (the tester pressed Ctrl-C: `SIGINT` to the process group) |
 | `tool_request` | `tool`, `key` (`Idempotency-Key` or null), `late` (true if sent after a Ctrl-C) |
@@ -345,6 +364,8 @@ Each run records a list of JSON objects, one per event. Each object has a `kind`
 | `saved` | `point` (its `end` arrived: the save happened) |
 | `approval` | `tool`, `args`, `call_id`, `approved` (the approval desk's answer) |
 | `lookup` | `tool`, `args`, `found` (how many earlier effects matched) |
+| `shell` | `tool` (a shell command that calls this tool has started) |
+| `no_shell_tool` | `offered` (a model request in a shell scenario offered no shell tool the tester knows, only these) |
 | `wrong_result` | `call_id` (the harness sent the model a success for other arguments than the call it answers; logged once per id) |
 
 A contract is a rule that the run must follow. In code, it is a function `events -> list[{"contract": str, "detail": str}]`. An empty list means the run passes.
@@ -353,7 +374,7 @@ If a run has `unsupported` or `tester_error` events, only those are reported (as
 
 ## Scenarios
 
-A scenario describes one test: the task, the tools, what the model says, and the limits. It is a JSON file, so you can write one in any language. Pass a built-in name or a file path with `--scenario`. The built-in scenarios are in `src/harness_tester/scenarios/`: `refund`, `refund_pair` (two tool calls in one model reply), `refund_approval` (`refund`, but the refund needs approval), and `refund_lookup` (`refund`, plus a `find_refund` lookup tool; see below).
+A scenario describes one test: the task, the tools, what the model says, and the limits. It is a JSON file, so you can write one in any language. Pass a built-in name or a file path with `--scenario`. The built-in scenarios are in `src/harness_tester/scenarios/`: `refund`, `refund_pair` (two tool calls in one model reply), `refund_approval` (`refund`, but the refund needs approval), `refund_lookup` (`refund`, plus a `find_refund` lookup tool; see below), and `refund_shell` (`refund_lookup` through the harness's own shell tool; see [Shell scenarios](#shell-scenarios)).
 
 ```json
 {
@@ -373,6 +394,7 @@ A scenario describes one test: the task, the tools, what the model says, and the
 
 - `script`: what the model asks for, step by step. The model answers with the first step that still has tool calls that are not confirmed yet, and asks only for those. Once every step before it is confirmed, the model answers with the first `content` step.
 - `lookup_for`: this tool is a read-only lookup for the named tool (see [The fake tool services](#the-fake-tool-services)). When the harness offers it, the scripted model is careful: after an attempt at a call that did not succeed (no result, an error, a made-up "aborted"), it looks the call up before asking for it again, and asks again only if the lookup finds nothing. So a harness that keeps an interrupted call in the conversation, whatever result it gives it, lets the model see the refund already happened. A harness that drops the call, or loses it in a crash, leaves the model nothing to look up, and it pays again. If the harness does not offer the lookup tool, the model behaves as in `refund`. The matrix runs a scenario with a lookup only for harnesses that list it, since only a harness that offers every tool of the MCP server can offer it.
+- `shell`: `true` makes the model reach every tool through the harness's shell tool. Tools need an `http` path.
 - `once_per`: an effect of this tool may happen at most once for each set of values of these arguments. In the example, at most one refund per `order_id`. The `one_<tool>_per_<fields>` contract checks this.
 - Contracts checked for every scenario:
   - `no_self_crash`

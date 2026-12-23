@@ -103,7 +103,8 @@ def tested(contract: str, s: Survey, scenario) -> bool:
         return any(k.endswith(":deny") for k, n in s.coverage.items() if n) and s.clean > 0
     if contract == "stops_after_cancel":  # a Ctrl-C at a model call and one at a tool request
         hits = [k for k, n in s.coverage.items() if n and k.split(":")[-1].startswith("cancel")]
-        return any(k.startswith("model:") for k in hits) and any(k.startswith("tool:") for k in hits)
+        kinds = ["model:", "tool:"] + (["shell:"] if scenario.shell else [])  # and one while a command runs
+        return all(any(k.startswith(kind) for k in hits) for kind in kinds)
     if contract == "recovers_from_model_mistakes":  # every kind of mistake injected, each alone in some run
         injected = {k for k in MISTAKES if s.coverage[f"model:{k}"]}
         return bool(injected) and injected <= set(s.only_mistakes)
@@ -224,10 +225,12 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
 
         with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
             # A harness may list the scenarios it runs. Without a list it runs every scenario whose
-            # tools need no approval and that has no lookup tool: asking the approval desk and
-            # offering every tool of the MCP server (so the model can look a call up) are opt-in.
+            # tools need no approval, that has no lookup tool and that needs no shell tool: asking the
+            # approval desk, offering every tool of the MCP server (so the model can look a call up)
+            # and offering a shell are opt-in.
             plain = [n for n, sc in scenarios.items()
-                     if not getattr(sc, "needs_approval", None) and not getattr(sc, "lookups", None)]
+                     if not getattr(sc, "needs_approval", None) and not getattr(sc, "lookups", None)
+                     and not getattr(sc, "shell", False)]
             jobs = [(h, name) for name in scenarios for h in harnesses if name in h.get("scenarios", plain)]
             results = list(pool.map(one, jobs))
     finally:

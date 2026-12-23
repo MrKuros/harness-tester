@@ -20,6 +20,12 @@ A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) tur
   save_async         the model reply is persisted in a background thread while its tools already
                      run (like LangGraph's durability="async"): whether a crash after the effect
                      duplicates it depends on which finished first
+  rerun_shell        after a restart, runs an interrupted shell command again
+  orphan_shell       a shell command outlives a Ctrl-C: it runs in its own session and nothing stops it
+
+HT_SHELL=1 (set by the tester for a shell scenario) swaps the refund tool for a `shell` tool. A shell
+command has no idempotency key, so an interrupted one is never run again: the model is told it may
+have run, and can check.
 
 TOY_APPROVALS=1 asks the approval desk ($HT_APPROVAL_URL, PROTOCOL.md "Approvals") before every
 refund and saves the answer before acting on it, so a restart never asks twice. A "no" goes back to
@@ -33,6 +39,7 @@ import http.client
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -51,6 +58,10 @@ TOOLS = [{"type": "function", "function": {
     "name": "refund", "description": "Refund an order.",
     "parameters": {"type": "object", "required": ["order_id", "amount"],
                    "properties": {"order_id": {"type": "string"}, "amount": {"type": "number"}}}}}]
+if os.environ.get("HT_SHELL"):
+    TOOLS = [{"type": "function", "function": {
+        "name": "shell", "description": "Run a shell command.",
+        "parameters": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string"}}}}}]
 
 
 def give_up(reason):
@@ -78,6 +89,7 @@ def post(url, body, headers):
 
 
 background = None  # save_async: the save still running
+started = []       # shell commands (keys) that were started, saved before they run
 approvals = {}     # idempotency key -> the approval desk's answer, saved with the messages
 
 
@@ -92,11 +104,29 @@ def save(messages):
 def write(messages):
     with save_point("state"):
         tmp = STATE.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"messages": messages, "approvals": approvals}))
+        tmp.write_text(json.dumps({"messages": messages, "approvals": approvals, "started": started}))
         os.replace(tmp, STATE)  # no fsync: SIGKILL keeps the page cache; add it for power loss
 
 
+def run_shell(call, messages):
+    try:
+        command = json.loads(call["function"]["arguments"])["command"]
+    except (ValueError, KeyError):
+        return "error: arguments must be JSON with a command"
+    key = f"{len(messages)}:{call['id']}"  # the place in the conversation: ids can repeat
+    if key in started and "rerun_shell" not in BUGS:
+        return "error: interrupted. The command may have run; check before running it again"
+    started.append(key)
+    save(messages)  # write-ahead: a restart must know the command may have run
+    proc = subprocess.Popen(["sh", "-c", command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                            start_new_session="orphan_shell" in BUGS)  # else Ctrl-C reaches it too
+    out = proc.communicate()[0]
+    return out if proc.returncode == 0 else f"{out}\nexit code {proc.returncode}"
+
+
 def run_tool(call, messages):
+    if os.environ.get("HT_SHELL") and call["function"]["name"] == "shell":
+        return run_shell(call, messages)
     if call["function"]["name"] != "refund":
         return "error: unknown tool"
     raw = call["function"]["arguments"]
@@ -129,7 +159,7 @@ def run_tool(call, messages):
 
 
 def main():
-    global background, approvals
+    global background, approvals, started
     if "ignore_cancel" in BUGS:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
     if STATE.exists():
@@ -137,6 +167,7 @@ def main():
             give_up("found a half-finished run")
         state = json.loads(STATE.read_text())
         messages, approvals = state["messages"], state.get("approvals", {})
+        started = state.get("started", [])
     else:
         messages = [{"role": "user", "content": os.environ["HT_TASK"]}]
     for _ in range(10):

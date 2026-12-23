@@ -1,0 +1,143 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund_shell",
+    "task": "Refund $50 for order 42.",
+    "shell": true,
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ]
+      },
+      {
+        "name": "find_refund",
+        "description": "Look up the refunds made for an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            }
+          }
+        },
+        "http": "/refunds/find",
+        "lookup_for": "refund"
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          }
+        ]
+      },
+      {
+        "content": "Refund issued for order 42."
+      }
+    ],
+    "limits": {
+      "model_call": 15,
+      "tool_request": 15
+    }
+  },
+  "harness": [
+    "python3",
+    "examples/opencode/harness.py"
+  ],
+  "window": 0.005,
+  "parallel": false,
+  "tape": [
+    0,
+    1
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "stops_after_cancel",
+      "detail": "1 effect(s) from tool requests sent after Ctrl-C"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "model_call",
+      "api": "openai_chat",
+      "stream": true,
+      "n_messages": 2
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "name": "bash"
+        }
+      ]
+    },
+    {
+      "kind": "shell",
+      "tool": "refund"
+    },
+    {
+      "kind": "fault",
+      "point": "shell:refund",
+      "fault": "cancel"
+    },
+    {
+      "kind": "cancel"
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": null,
+      "late": true
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": null,
+      "late": true
+    },
+    {
+      "kind": "exit",
+      "code": 130
+    }
+  ],
+  "stderr": "run: resume=False\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\ninterrupted: opencode exit -2\n"
+}

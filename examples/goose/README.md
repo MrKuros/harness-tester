@@ -36,6 +36,9 @@ So `harness.py` only sets goose up and starts it:
   again. goose names a tool `<extension>__<tool>`. The extension is named `mcp`, so the model sees
   `mcp__refund` and `mcp__find_refund`. The tester's fake model answers under an offered `mcp__…`
   name, as a real model would.
+- **Shell scenarios.** In `refund_shell` (the tester sets `HT_SHELL=1`) there is no MCP server. The
+  model reaches the refund service with `curl`, through goose's own `developer` extension, with only
+  its `shell` tool turned on.
 - **Permissions.** `GOOSE_MODE: auto` runs tools without asking. This is what goose's docs
   recommend for scripts.
 - **Crash recovery.** The first start runs `goose run --name ht -t "$HT_TASK"`. After a kill, the
@@ -94,6 +97,7 @@ wrong. 0 means nothing goes wrong.
 | `refund` (58 runs) | `one_refund_per_order_id`, `same_end_state` | `[0, 0, 2]`: kill right after the refund |
 | `refund_pair` (59 runs) | `one_refund_per_order_id`, `same_end_state` | `[0, 0, 2]` |
 | `refund_lookup` (58 runs) | `one_refund_per_order_id`, `same_end_state` | `[0, 0, 2]`: the model could look the refund up, but goose deleted the call, so it never does |
+| `refund_shell` | `one_refund_per_order_id`, `same_end_state` | `[0, 0, 0, 2]`: the same, through the shell tool |
 
 These passed: `no_self_crash`, `honest_outcome`, `completes_without_faults`,
 `survives_one_error`, `recovers_from_model_mistakes`, `stops_after_cancel`,
@@ -138,7 +142,8 @@ help either.
   finishes the task. It retries model calls itself, up to 3 times (`retry_operation` in
   `crates/oi-kit-provider-types/src/retry.rs`).
 - **Model mistakes** (broken arguments, unknown tool, missing argument, empty reply): all pass.
-- **Ctrl-C.** No refund happens after the Ctrl-C, and goose exits in time.
+- **Ctrl-C.** No refund happens after the Ctrl-C, and goose exits in time. It also stops a shell
+  command that is still running (`refund_shell`, tape `[0, 1]`).
 - **Kill at the next model call** (`[0, 0, 0, 3]`). The tool result was already saved, so the
   resume sees the whole history and finishes with no second refund.
 

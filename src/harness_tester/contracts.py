@@ -233,7 +233,8 @@ HINTS = {
                           "After a 429, wait as long as Retry-After says.",
     "recovers_from_model_mistakes": "Send bad tool arguments, unknown tools and empty replies back to the model "
                                     "as an error and ask again, instead of crashing or stopping.",
-    "stops_after_cancel": "On Ctrl-C, start no new tool requests and exit soon. A tool running in a thread must "
+    "stops_after_cancel": "On Ctrl-C, start no new tool requests and exit soon. Kill a shell command you started, "
+                          "with everything it started (its process group). A tool running in a thread must "
                           "check for cancellation itself.",
     "results_match_calls": "Give each tool call its own result. Don't look results up by call id alone: some "
                            "providers repeat ids. Match by position, or put the arguments in the key.",

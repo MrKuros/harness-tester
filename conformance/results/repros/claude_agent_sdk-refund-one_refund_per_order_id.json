@@ -123,7 +123,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 7
+      "n_messages": 3
     },
     {
       "kind": "model_reply",
@@ -153,7 +153,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 9
+      "n_messages": 5
     },
     {
       "kind": "model_reply",

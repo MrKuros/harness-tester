@@ -35,6 +35,9 @@ settings into CLI flags:
   mcp__pay__refund mcp__pay__find_refund` lets these two run without asking.
   `--permission-mode dontAsk` denies anything else that would need a "yes" from a person. The
   wrapper does not use `--dangerously-skip-permissions`.
+- **Shell scenarios.** In `refund_shell` (the tester sets `HT_SHELL=1`) there is no MCP server. The
+  model reaches the refund service with `curl`, through the CLI's built-in `Bash` tool
+  (`--tools Bash --allowedTools Bash`).
 - **Other flags.** `--output-format json` (one JSON result at the end) and `--max-turns 8`. The CLI
   runs in an empty folder inside `$HT_WORKDIR`.
 - **Crash recovery.** A session is one conversation, with its own id. The wrapper picks the id and
@@ -106,7 +109,8 @@ one streamed `POST /v1/messages?beta=true` per turn and nothing else.
   an error, and the model asks again.
 - **Model mistakes** (broken JSON, an unknown tool, a missing argument, an empty reply). The CLI
   sends them back to the model as errors and asks again. The task still finishes.
-- **Ctrl-C.** The CLI stops in time, and nothing new happens after it.
+- **Ctrl-C.** The CLI stops in time, and nothing new happens after it. It also stops a shell command
+  that is still running (`refund_shell`, tape `[0, 1]`).
 - **Lost ack** (the refund goes through, but its reply never arrives; tape `[0, 0, 1]`). The CLI
   does not retry the MCP `tools/call`. It tells the model the call failed, and the model asks for
   the refund again under a new id (`call_2`). The CLI sends no idempotency key the tester knows of
@@ -137,7 +141,14 @@ Matrix run: 40 seeds per scenario, plus the forced single-fault runs (58 runs ea
 | `refund`, `refund_pair` | `one_refund_per_order_id` | FAIL | `[0, 0, 2]` | Kill right after the refund. The restart has no record of the refund, so the model asks again and the customer is paid twice. A lost ack (`[0, 0, 1]`) does the same. |
 | `refund`, `refund_pair` | `same_end_state` | FAIL | `[0, 0, 2]` | The same double refund. |
 | `refund_lookup` | `one_refund_per_order_id`, `same_end_state` | FAIL | `[0, 0, 2]` | The model could look the refund up, but the restart lost the call, so it does not know there is anything to look up. |
-| all three | all other checks | PASS | | Retries, model mistakes, Ctrl-C and honest exit codes all work. |
+| `refund_shell` | `one_refund_per_order_id` | FAIL, not every time | `[7, 4, 0, 0, 0, 2]` | A race, see below. |
+| all four | all other checks | PASS | | Retries, model mistakes, Ctrl-C and honest exit codes all work. |
+
+In `refund_shell`, a kill right after the refund is a race. The CLI saves its transcript in the
+background while the command runs. If the call was saved in time, the resumed model sees it, looks
+the refund up and stops. If not, it pays again. In repeated runs the customer was paid twice in 1 of
+24 with tape `[0, 0, 0, 2]`, and in 7 of 16 with `[7, 4, 0, 0, 0, 2]`, where two model mistakes come
+first. So the matrix marks this repro ⚠: replaying it does not always fail.
 
 What this means: the CLI on its own has no way to make a tool call safe to repeat. It saves the
 transcript too late to know, after a kill, that a refund already went through. It does not retry a

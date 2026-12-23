@@ -41,6 +41,11 @@ command-line program. Codex owns everything important:
   `[mcp_servers.pay.tools.find_refund]`). Every other approval request is turned down
   (`approval_policy = "never"`). Shell commands may only read files
   (`sandbox_mode = "read-only"`), and web search is off.
+- **Shell scenarios.** In `refund_shell` (the tester sets `HT_SHELL=1`) there is no MCP server. The
+  model reaches the refund service with `curl`, through Codex's own `exec_command` tool. Codex's
+  sandbox blocks all network access from commands, 127.0.0.1 included, so the harness turns it off
+  there (`sandbox_mode = "danger-full-access"`). The fake model asks for nothing but `curl` to the
+  tester.
 - **Crash recovery.** The first start runs `codex exec "$HT_TASK"`. After a kill, if Codex has
   saved a rollout, the harness runs `codex exec resume --last "Continue."`. This is Codex's own way
   to continue the latest session. If there is no rollout yet, it starts over with the task.
@@ -129,7 +134,8 @@ model reads the JSON after a short text header, as a real model would.
   refund went through. Then comes "Continue.". The model reads "aborted", asks for the refund again
   under a new call id, and the customer is paid twice.
 - **Ctrl-C.** Codex stops at once and exits 1. The harness turns this into 2. Nothing new happens
-  after the Ctrl-C.
+  after the Ctrl-C. Codex also stops a shell command that is still running (`refund_shell`, tape
+  `[0, 1]`).
 
 ## Results
 
@@ -145,6 +151,8 @@ wrong. 0 means nothing goes wrong.
 | `honest_outcome` | FAIL `[8]` | FAIL `[8]` | FAIL `[8]` | An empty reply ends the turn as a success. |
 | `recovers_from_model_mistakes` | FAIL `[8]` | FAIL `[8]` | FAIL `[8]` | The same empty reply. |
 | all other checks | pass | pass | pass | |
+
+`refund_shell` gives the same results as `refund_lookup`.
 
 What this means: Codex saves the tool call before it runs it, which is better than saving it late.
 But it never runs an interrupted call again with the same id, and it does not send a key the

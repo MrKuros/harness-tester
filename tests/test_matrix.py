@@ -194,6 +194,16 @@ def test_scenarios_with_a_lookup_are_opt_in(tmp_path):
     assert text.split("Scenario `refund_lookup`")[1].count("| giveup |") == 0
 
 
+def test_shell_scenarios_are_opt_in(tmp_path, monkeypatch):
+    from harness_tester import matrix
+    spec = {**load("refund").spec, "name": "sh", "shell": True}
+    (tmp_path / "sh.json").write_text(json.dumps(spec))
+    (tmp_path / "m.json").write_text(json.dumps({"scenarios": [str(tmp_path / "sh.json")],
+                                                 "harnesses": [{"name": "h", "cmd": ["true"]}]}))
+    monkeypatch.setattr(matrix, "survey", lambda *a, **k: pytest.fail("ran"))
+    assert run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out")) == 0
+
+
 def test_a_rows_setup_runs_before_its_command(monkeypatch):
     from harness_tester import matrix
     calls = []

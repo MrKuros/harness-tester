@@ -9,6 +9,7 @@ $XDG_DATA_HOME/opencode). This file only writes its config and starts the CLI.
   `<server>_<tool>`, so the server is called `mcp__pay_` and the tool becomes `mcp__pay__refund`,
   the MCP name the fake model knows. Permission: every tool is denied except the scenario's
   (`refund`, and `find_refund` for the lookup scenario).
+- In a shell scenario (HT_SHELL=1) there is no MCP server and only the built-in `bash` tool is allowed.
 - Isolation: a fresh environment (PATH, locale, the tester's variables, its base URL and dummy key);
   HOME, XDG_* and TMPDIR live in $HT_WORKDIR; models.dev, autoupdate, sharing, plugins, LSP
   downloads and the npm registry are switched off or pointed at a dead port, and so is any request
@@ -55,6 +56,7 @@ def env() -> dict:
 
 
 def write_config():
+    shell = bool(os.environ.get("HT_SHELL"))
     cfg = {
         "$schema": "https://opencode.ai/config.json",
         "autoupdate": False, "share": "disabled", "snapshot": False, "lsp": False, "formatter": False,
@@ -64,8 +66,9 @@ def write_config():
             "options": {"baseURL": os.environ["OPENAI_BASE_URL"], "apiKey": os.environ.get("OPENAI_API_KEY", "sim")},
             "models": {"sim": {"name": "sim", "tool_call": True, "limit": {"context": 128000, "output": 4096}}},
         }},
-        "mcp": {"mcp__pay_": {"type": "remote", "url": os.environ["HT_MCP_URL"], "oauth": False, "enabled": True}},
-        "permission": {"*": "deny", "mcp__pay__refund": "allow", "mcp__pay__find_refund": "allow"},
+        "mcp": {} if shell else {"mcp__pay_": {"type": "remote", "url": os.environ["HT_MCP_URL"], "oauth": False, "enabled": True}},
+        "permission": {"*": "deny", **({"bash": "allow"} if shell else
+                                       {"mcp__pay__refund": "allow", "mcp__pay__find_refund": "allow"})},
     }
     d = WORK / "config" / "opencode"
     d.mkdir(parents=True, exist_ok=True)

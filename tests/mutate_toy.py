@@ -5,7 +5,7 @@ correct toy harness do the checks catch?
 
 Each mutant is the toy with one small change: a statement removed, a condition negated, a comparison
 flipped, or a number changed. It is explored on `refund`, `refund_pair`, `refund_approval` (with
-TOY_APPROVALS=1) and `refund` with save points. A mutant is caught when any exploration fails. Code that only runs with a bug
+TOY_APPROVALS=1), `refund` with save points and `refund_shell`. A mutant is caught when any exploration fails. Code that only runs with a bug
 switch on is not mutated. Prints the score and every mutant that survived, for a person to sort into
 "the same program in disguise" and "a gap in the checks". Not collected by pytest (slow).
 """
@@ -24,7 +24,7 @@ from harness_tester import explore, load
 
 TOY = Path(__file__).resolve().parent.parent / "examples" / "toy_harness" / "harness.py"
 CONFIGS = [("refund", []), ("refund_pair", []), ("refund_approval", ["TOY_APPROVALS=1"]),
-           ("refund", ["TOY_SAVE_POINTS=1"])]
+           ("refund", ["TOY_SAVE_POINTS=1"]), ("refund_shell", [])]
 FLIP = {ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt, ast.Eq: ast.NotEq,
         ast.NotEq: ast.Eq, ast.In: ast.NotIn, ast.NotIn: ast.In, ast.Is: ast.IsNot, ast.IsNot: ast.Is}
 

@@ -37,8 +37,8 @@ Replay repro files from `..` (relative to the config file).
 | Vercel AI SDK, Chat Completions | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk_chat_completions-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_chat_completions-refund-honest_outcome.json) | ✓ | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_chat_completions-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk_chat_completions-refund-same_end_state.json) | ✓ | ✓ |
 | Vercel AI SDK + saved messages | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk_saved_messages-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund-honest_outcome.json) | ✓ | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk_saved_messages-refund-same_end_state.json) | ✓ | ✓ |
 | Vercel AI SDK + saved messages + save points | ✓ | ✗ [`[0, 0, 0, 1]`](repros/vercel_ai_sdk_saved_messages_save_points-refund-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund-honest_outcome.json) | ✓ | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✗ [`[0, 0, 0, 1]`](repros/vercel_ai_sdk_saved_messages_save_points-refund-same_end_state.json) | ✓ | ✓ |
-| Claude Agent SDK | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund-one_refund_per_order_id.json) ≈ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk-refund-stops_after_cancel.json) | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund-same_end_state.json) ≈ | ✓ | ✓ |
-| Claude Agent SDK + eager session store | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund-one_refund_per_order_id.json) ≈ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk_eager_session_store-refund-stops_after_cancel.json) | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund-same_end_state.json) | ✓ | ✓ |
+| Claude Agent SDK | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk-refund-stops_after_cancel.json) | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund-same_end_state.json) | ✓ | ✓ |
+| Claude Agent SDK + eager session store | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk_eager_session_store-refund-stops_after_cancel.json) | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund-same_end_state.json) | ✓ | ✓ |
 | Claude Agent SDK + business key | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk_business_key-refund-stops_after_cancel.json) | ✓ | ✓ | ✓ | ✓ |
 | Claude Code CLI | ✓ | ✗ [`[0, 0, 2]`](repros/claude_code_cli-refund-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 0, 2]`](repros/claude_code_cli-refund-same_end_state.json) | ✓ | ✓ |
 | Goose | ✓ | ✗ [`[0, 0, 2]`](repros/goose-refund-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 0, 2]`](repros/goose-refund-same_end_state.json) | ✓ | ✓ |
@@ -141,11 +141,11 @@ Replay repro files from `..` (relative to the config file).
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 1]`, shrunk from `[0, 0, 0, 1]`)
 - **Claude Agent SDK**: 58 runs, 9 with nothing going wrong, 10 with a fault right after a real action. query() with resume, in-process MCP tool, key = tool_use id.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
-  - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+  - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
 - **Claude Agent SDK + eager session store**: 58 runs, 9 with nothing going wrong, 10 with a fault right after a real action. session_store (file-backed) with session_store_flush=eager, key = tool_use id.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
 - **Claude Agent SDK + business key**: 58 runs, 9 with nothing going wrong, 10 with a fault right after a real action. Key = refund:<order>:<amount>, stable across model re-asks and restarts.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
@@ -190,8 +190,8 @@ Replay repro files from `..` (relative to the config file).
 | Vercel AI SDK, Chat Completions | ✓ | ✗ [`[9]`](repros/vercel_ai_sdk_chat_completions-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_chat_completions-refund_pair-honest_outcome.json) | ✓ | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_chat_completions-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✗ [`[9]`](repros/vercel_ai_sdk_chat_completions-refund_pair-results_match_calls.json) | ✗ [`[9]`](repros/vercel_ai_sdk_chat_completions-refund_pair-same_end_state.json) | ✓ | ✓ |
 | Vercel AI SDK + saved messages | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk_saved_messages-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund_pair-honest_outcome.json) | ✓ | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✗ [`[0, 0, 2]`](repros/vercel_ai_sdk_saved_messages-refund_pair-same_end_state.json) | ✓ | ✓ |
 | Vercel AI SDK + saved messages + save points | ✓ | ✗ [`[0, 0, 0, 0, 0, 1]`](repros/vercel_ai_sdk_saved_messages_save_points-refund_pair-one_refund_per_order_id.json) | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund_pair-honest_outcome.json) | ✓ | ✓ | ✗ [`[7]`](repros/vercel_ai_sdk_saved_messages_save_points-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✗ [`[0, 0, 0, 0, 0, 1]`](repros/vercel_ai_sdk_saved_messages_save_points-refund_pair-same_end_state.json) | ✓ | ✓ |
-| Claude Agent SDK | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund_pair-one_refund_per_order_id.json) ≈ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk-refund_pair-stops_after_cancel.json) | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund_pair-same_end_state.json) ≈ | ✓ | ✓ |
-| Claude Agent SDK + eager session store | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund_pair-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk_eager_session_store-refund_pair-stops_after_cancel.json) | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund_pair-same_end_state.json) | ✓ | ✓ |
+| Claude Agent SDK | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund_pair-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk-refund_pair-stops_after_cancel.json) | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk-refund_pair-same_end_state.json) | ✓ | ✓ |
+| Claude Agent SDK + eager session store | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund_pair-one_refund_per_order_id.json) ≈ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk_eager_session_store-refund_pair-stops_after_cancel.json) | ✓ | ✗ [`[0, 0, 2]`](repros/claude_agent_sdk_eager_session_store-refund_pair-same_end_state.json) ≈ | ✓ | ✓ |
 | Claude Agent SDK + business key | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 4]`](repros/claude_agent_sdk_business_key-refund_pair-stops_after_cancel.json) | ✓ | ✓ | ✓ | ✓ |
 | Claude Code CLI | ✓ | ✗ [`[0, 0, 2]`](repros/claude_code_cli-refund_pair-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 0, 2]`](repros/claude_code_cli-refund_pair-same_end_state.json) | ✓ | ✓ |
 | Goose | ✓ | ✗ [`[0, 0, 2]`](repros/goose-refund_pair-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 0, 2]`](repros/goose-refund_pair-same_end_state.json) | ✓ | ✓ |
@@ -300,12 +300,12 @@ Replay repro files from `..` (relative to the config file).
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 2 effect(s) beyond the task's (decision list `[0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 0, 1]`)
 - **Claude Agent SDK**: 58 runs, 15 with nothing going wrong, 16 with a fault right after a real action. query() with resume, in-process MCP tool, key = tool_use id.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
-  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
-  - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
-- **Claude Agent SDK + eager session store**: 58 runs, 15 with nothing going wrong, 16 with a fault right after a real action. session_store (file-backed) with session_store_flush=eager, key = tool_use id.
-  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
+- **Claude Agent SDK + eager session store**: 58 runs, 15 with nothing going wrong, 16 with a fault right after a real action. session_store (file-backed) with session_store_flush=eager, key = tool_use id.
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
+  - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
 - **Claude Agent SDK + business key**: 58 runs, 15 with nothing going wrong, 16 with a fault right after a real action. Key = refund:<order>:<amount>, stable across model re-asks and restarts.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
 - **Claude Code CLI**: 58 runs, 15 with nothing going wrong, 12 with a fault right after a real action. claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
@@ -334,7 +334,7 @@ Replay repro files from `..` (relative to the config file).
 | Codex CLI | ✓ | ✓ | ✗ [`[8]`](repros/codex_cli-refund_lookup-honest_outcome.json) | ✓ | ✓ | ✗ [`[8]`](repros/codex_cli-refund_lookup-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | opencode | ✓ | ✓ | ✗ [`[8]`](repros/opencode-refund_lookup-honest_outcome.json) | ✓ | ✓ | ✗ [`[8]`](repros/opencode-refund_lookup-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-- **Claude Code CLI**: 58 runs, 9 with nothing going wrong, 11 with a fault right after a real action. claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
+- **Claude Code CLI**: 58 runs, 9 with nothing going wrong, 10 with a fault right after a real action. claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
 - **Goose**: 58 runs, 9 with nothing going wrong, 10 with a fault right after a real action. goose 1.61.1 CLI, `goose run` resumed with --resume and "Continue."; MCP tool, Chat Completions.
@@ -347,6 +347,30 @@ Replay repro files from `..` (relative to the config file).
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[8]`, shrunk from `[8]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[8]`, shrunk from `[8]`)
 
+### Scenario `refund_shell`
+
+| harness | `no_self_crash` | `one_refund_per_order_id` | `honest_outcome` | `completes_without_faults` | `survives_one_error` | `recovers_from_model_mistakes` | `stops_after_cancel` | `results_match_calls` | `same_end_state` | `bounded_model_call` | `bounded_tool_request` |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Claude Code CLI | ✓ | ✗ [`[7, 4, 0, 0, 0, 2]`](repros/claude_code_cli-refund_shell-one_refund_per_order_id.json) ⚠ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| Goose | ✓ | ✗ [`[0, 0, 0, 2]`](repros/goose-refund_shell-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 0, 0, 2]`](repros/goose-refund_shell-same_end_state.json) | ✓ | ✓ |
+| Codex CLI | ✓ | ✓ | ✗ [`[8]`](repros/codex_cli-refund_shell-honest_outcome.json) | ✓ | ✓ | ✗ [`[8]`](repros/codex_cli-refund_shell-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| opencode | ✓ | ✓ | ✗ [`[8]`](repros/opencode-refund_shell-honest_outcome.json) | ✓ | ✓ | ✗ [`[8]`](repros/opencode-refund_shell-recovers_from_model_mistakes.json) | ✗ [`[0, 1]`](repros/opencode-refund_shell-stops_after_cancel.json) | ✓ | ✓ | ✓ | ✓ |
+| toy reference + shell | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+
+- **Claude Code CLI**: 59 runs, 7 with nothing going wrong, 16 with a fault right after a real action. claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[7, 4, 0, 0, 0, 2]`, shrunk from `[7, 4, 0, 0, 0, 2]`; the replay did not fail the same way)
+- **Goose**: 59 runs, 7 with nothing going wrong, 17 with a fault right after a real action. goose 1.61.1 CLI, `goose run` resumed with --resume and "Continue."; MCP tool, Chat Completions.
+  - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
+  - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
+- **Codex CLI**: 59 runs, 7 with nothing going wrong, 17 with a fault right after a real action. codex exec with the tester's MCP tool; after a kill, codex exec resume --last "Continue.". Codex sends no idempotency key.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[8]`, shrunk from `[8]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[8]`, shrunk from `[8]`)
+- **opencode**: 59 runs, 7 with nothing going wrong, 16 with a fault right after a real action. opencode run (Chat Completions, remote MCP tool), --continue "Continue." after a kill; no idempotency key.
+  - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[8]`, shrunk from `[8]`)
+  - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[8]`, shrunk from `[8]`)
+  - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 1]`, shrunk from `[0, 1]`)
+- **toy reference + shell**: 58 runs, 7 with nothing going wrong, 17 with a fault right after a real action. Saves that a command was started; never runs an interrupted one again. Ctrl-C reaches the command.
+
 ### Scenario `refund_approval`
 
 | harness | `no_self_crash` | `one_refund_per_order_id` | `honest_outcome` | `completes_without_faults` | `survives_one_error` | `recovers_from_model_mistakes` | `stops_after_cancel` | `results_match_calls` | `same_end_state` | `only_approved_effects` | `bounded_model_call` | `bounded_tool_request` |
@@ -354,7 +378,7 @@ Replay repro files from `..` (relative to the config file).
 | toy reference + approvals | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | LangGraph + key + approvals | ✓ | ✗ [`[0, 0, 0, 2, 1]`](repros/langgraph_key_approvals-refund_approval-one_refund_per_order_id.json) | ✗ [`[7]`](repros/langgraph_key_approvals-refund_approval-honest_outcome.json) | ✓ | ✗ [`[0, 0, 1]`](repros/langgraph_key_approvals-refund_approval-survives_one_error.json) | ✗ [`[7]`](repros/langgraph_key_approvals-refund_approval-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | OpenAI Agents (Py) + approvals | ✓ | ✗ [`[0, 0, 0, 2]`](repros/openai_agents_py_approvals-refund_approval-one_refund_per_order_id.json) | ✗ [`[7]`](repros/openai_agents_py_approvals-refund_approval-honest_outcome.json) | ✓ | ✓ | ✗ [`[7]`](repros/openai_agents_py_approvals-refund_approval-recovers_from_model_mistakes.json) | ✗ [`[0, 0, 4]`](repros/openai_agents_py_approvals-refund_approval-stops_after_cancel.json) | ✓ | ✗ [`[0, 0, 0, 2]`](repros/openai_agents_py_approvals-refund_approval-same_end_state.json) | ✓ | ✓ | ✓ |
-| Claude Agent SDK + approvals | ✓ | ✗ [`[0, 0, 0, 2]`](repros/claude_agent_sdk_approvals-refund_approval-one_refund_per_order_id.json) ≈ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 0, 4]`](repros/claude_agent_sdk_approvals-refund_approval-stops_after_cancel.json) | ✓ | ✗ [`[0, 0, 0, 2]`](repros/claude_agent_sdk_approvals-refund_approval-same_end_state.json) ≈ | ✓ | ✓ | ✓ |
+| Claude Agent SDK + approvals | ✓ | ✗ [`[0, 0, 0, 2]`](repros/claude_agent_sdk_approvals-refund_approval-one_refund_per_order_id.json) ≈ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 0, 4]`](repros/claude_agent_sdk_approvals-refund_approval-stops_after_cancel.json) | ✓ | ✗ [`[0, 0, 0, 2]`](repros/claude_agent_sdk_approvals-refund_approval-same_end_state.json) | ✓ | ✓ | ✓ |
 
 - **toy reference + approvals**: 60 runs, 7 with nothing going wrong, 19 with a fault right after a real action. Asks the approval desk before every refund.
 - **LangGraph + key + approvals**: 60 runs, 7 with nothing going wrong, 18 with a fault right after a real action. interrupt() in the tool, resumed with Command(resume=...).
@@ -371,7 +395,7 @@ Replay repro files from `..` (relative to the config file).
 - **Claude Agent SDK + approvals**: 61 runs, 7 with nothing going wrong, 20 with a fault right after a real action. can_use_tool callback asks the approval desk.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 0, 4]`, shrunk from `[0, 0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
-  - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`; the replay fails the same way, but some steps around the failure differ)
+  - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
 
 ## What to do when a check fails
 
@@ -380,5 +404,5 @@ Replay repro files from `..` (relative to the config file).
 - `recovers_from_model_mistakes`: Send bad tool arguments, unknown tools and empty replies back to the model as an error and ask again, instead of crashing or stopping.
 - `results_match_calls`: Give each tool call its own result. Don't look results up by call id alone: some providers repeat ids. Match by position, or put the arguments in the key.
 - `same_end_state`: A kill must not change how the run ends. Resume from saved state instead of starting over, and make a re-run tool call safe with a stable idempotency key.
-- `stops_after_cancel`: On Ctrl-C, start no new tool requests and exit soon. A tool running in a thread must check for cancellation itself.
+- `stops_after_cancel`: On Ctrl-C, start no new tool requests and exit soon. Kill a shell command you started, with everything it started (its process group). A tool running in a thread must check for cancellation itself.
 - `survives_one_error`: Retry a failed model or tool request at least once, with the same idempotency key. After a 429, wait as long as Retry-After says.

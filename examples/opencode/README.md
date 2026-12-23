@@ -5,13 +5,14 @@ coding agent for the terminal. opencode is the harness here. It runs the agent l
 runs the tools and saves the session. The file `harness.py` only writes a config file and starts
 the `opencode` command-line program (CLI).
 
-The tester found four problems:
+The tester found five problems:
 
 - A kill right after the refund is paid makes the restarted agent pay it again.
 - A lost tool reply makes the agent pay again, with no kill.
 - When the model hands out the same call id twice, one of the two calls drops out of the history,
   and that refund is paid again.
 - An empty model reply ends the run with exit 0, as if the refund were done.
+- Ctrl-C stops opencode but not the shell command it is running. The refund still goes out.
 
 ## How it is built
 
@@ -35,6 +36,9 @@ platform (`opencode-linux-x64` and so on), and npm picks the right one. So `npm 
 - **Permissions.** The config denies every tool (`"*": "deny"`) and allows only `mcp__pay__refund`
   and `mcp__pay__find_refund`. So opencode never asks, and the model cannot use the shell or edit
   files.
+- **Shell scenarios.** In `refund_shell` (the tester sets `HT_SHELL=1`) there is no MCP server. The
+  model reaches the refund service with `curl`, through opencode's built-in `bash` tool, the only one
+  allowed then.
 - **Crash recovery.** This uses opencode's own resume. On each start, the harness asks
   `opencode session list --format json` whether a session exists. If not, it runs
   `opencode run --title refund "<task>"`. If yes, it runs `opencode run --continue "Continue."`,
@@ -109,8 +113,13 @@ A run with nothing going wrong takes about 4 s. A restart also runs `session lis
   model call itself and waits as `Retry-After` says. All pass.
 - **Broken tool arguments, unknown tool, missing argument.** opencode does not call the tool. It
   tells the model the call failed, and the model asks again. All pass.
-- **Ctrl-C.** `opencode run` has no Ctrl-C handler of its own, so it stops at once. Nothing new
-  happens after it. Pass.
+- **Ctrl-C.** `opencode run` has no Ctrl-C handler of its own, so it stops at once. With the MCP
+  tool nothing new happens after it. Pass.
+- **Ctrl-C while a shell command runs** (`refund_shell`, tape `[0, 1]`). FAIL. opencode exits, but the
+  command keeps running, and the refund is paid after the Ctrl-C. opencode starts each command in a
+  process group of its own (`detached: true` in `packages/opencode/src/tool/shell.ts`), so the
+  terminal's Ctrl-C does not reach it. opencode would have to stop the group itself, and it does that
+  only when a tool call is aborted or times out, not when `opencode run` is stopped.
 - **Empty model reply** (tape `[8]`). FAIL. The model answers with no text and no tool call. opencode
   treats that as the final answer: the session goes idle with no error and the run exits 0. No
   refund was made. The loop in `packages/opencode/src/session/prompt.ts` (around line 1112) stops as
@@ -142,18 +151,18 @@ A run with nothing going wrong takes about 4 s. A restart also runs `session lis
 One matrix run, 40 seeded runs per scenario plus the forced single faults (58 runs of `refund`
 and `refund_lookup`, 59 of `refund_pair`). ✓ means it passed in every run.
 
-| Check | `refund` | `refund_pair` | `refund_lookup` |
-| --- | --- | --- | --- |
-| `no_self_crash` | ✓ | ✓ | ✓ |
-| `one_refund_per_order_id` | ✗ `[0, 0, 2]` kill after the refund; also `[0, 0, 1]` lost reply | ✗ `[10]` reused call id | ✓ |
-| `honest_outcome` | ✗ `[8]` empty reply | ✗ `[8]` | ✗ `[8]` |
-| `completes_without_faults` | ✓ | ✓ | ✓ |
-| `survives_one_error` | ✓ | ✓ | ✓ |
-| `recovers_from_model_mistakes` | ✗ `[8]` empty reply | ✗ `[8]` | ✗ `[8]` |
-| `stops_after_cancel` | ✓ | ✓ | ✓ |
-| `results_match_calls` | ✓ | ✓ | ✓ |
-| `same_end_state` | ✗ `[0, 0, 2]` | ✗ `[10]` | ✓ |
-| `bounded_model_call`, `bounded_tool_request` | ✓ | ✓ | ✓ |
+| Check | `refund` | `refund_pair` | `refund_lookup` | `refund_shell` |
+| --- | --- | --- | --- | --- |
+| `no_self_crash` | ✓ | ✓ | ✓ | ✓ |
+| `one_refund_per_order_id` | ✗ `[0, 0, 2]` kill after the refund; also `[0, 0, 1]` lost reply | ✗ `[10]` reused call id | ✓ | ✓ |
+| `honest_outcome` | ✗ `[8]` empty reply | ✗ `[8]` | ✗ `[8]` | ✗ `[8]` |
+| `completes_without_faults` | ✓ | ✓ | ✓ | ✓ |
+| `survives_one_error` | ✓ | ✓ | ✓ | ✓ |
+| `recovers_from_model_mistakes` | ✗ `[8]` empty reply | ✗ `[8]` | ✗ `[8]` | ✗ `[8]` |
+| `stops_after_cancel` | ✓ | ✓ | ✓ | ✗ `[0, 1]` the command lives on |
+| `results_match_calls` | ✓ | ✓ | ✓ | ✓ |
+| `same_end_state` | ✗ `[0, 0, 2]` | ✗ `[10]` | ✓ | ✓ |
+| `bounded_model_call`, `bounded_tool_request` | ✓ | ✓ | ✓ | ✓ |
 
 What this means: opencode's session store is written early enough. The call is on disk before the
 tool runs. But a resume does not use that. It tells the model the call was interrupted, and nothing

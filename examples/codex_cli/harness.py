@@ -9,6 +9,9 @@ writes Codex's config and picks the command:
 - The tools come from the tester's MCP server ($HT_MCP_URL, Streamable HTTP). Only `refund` and
   `find_refund` are enabled, and only they run without asking (`approval_mode = "approve"`). Every other approval
   request is turned down (`approval_policy = "never"`), and shell commands run read-only.
+- In a shell scenario (HT_SHELL=1) there is no MCP server, and Codex's own `exec_command` does the
+  work. Codex's sandbox blocks the network, 127.0.0.1 included, so it is off then
+  (`danger-full-access`). The fake model only ever asks for `curl` to the tester.
 - First start: `codex exec "$HT_TASK"`. After a kill, if Codex has saved a rollout:
   `codex exec resume --last "Continue."`. Otherwise it starts over.
 - Codex runs with a fresh environment: HOME, CODEX_HOME, XDG_* and TMPDIR all live in $HT_WORKDIR,
@@ -30,6 +33,7 @@ WORK = Path(os.environ["HT_WORKDIR"])
 CODEX = next(iter(sorted((Path(__file__).resolve().parent / "node_modules" / "@openai").glob(
     "codex-*/vendor/*/bin/codex"))), None)
 CODEX_HOME = WORK / "codex-home"
+SHELL = bool(os.environ.get("HT_SHELL"))
 
 
 def toml_str(s: str) -> str:
@@ -40,7 +44,7 @@ CONFIG = f"""\
 model = "sim"
 model_provider = "tester"
 approval_policy = "never"
-sandbox_mode = "read-only"
+sandbox_mode = "{"danger-full-access" if SHELL else "read-only"}"
 web_search = "disabled"
 check_for_update_on_startup = false
 cli_auth_credentials_store = "file"
@@ -56,7 +60,8 @@ name = "harness-tester"
 base_url = {toml_str(os.environ["OPENAI_BASE_URL"])}
 env_key = "OPENAI_API_KEY"
 wire_api = "responses"
-
+"""
+MCP = f"""
 [mcp_servers.pay]
 url = {toml_str(os.environ["HT_MCP_URL"])}
 enabled_tools = ["refund", "find_refund"]
@@ -81,6 +86,7 @@ def env() -> dict:
             **{k: dead for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")},
             "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost", "LANG": os.environ.get("LANG", "C.UTF-8"),
             **{k: str(v) for k, v in dirs.items()}, "CODEX_HOME": str(CODEX_HOME),
+            **{k: v for k, v in os.environ.items() if k.startswith("HT_")},
             "OPENAI_API_KEY": os.environ["OPENAI_API_KEY"], "NO_COLOR": "1"}
 
 
@@ -89,7 +95,7 @@ def main() -> int:
         print("codex is not installed: run `npm ci` in examples/codex_cli", file=sys.stderr)
         return 2
     env_ = env()
-    (CODEX_HOME / "config.toml").write_text(CONFIG)
+    (CODEX_HOME / "config.toml").write_text(CONFIG if SHELL else CONFIG + MCP)
     if any((CODEX_HOME / "sessions").rglob("rollout-*.jsonl")):  # the working dir is $HT_WORKDIR
         cmd = [str(CODEX), "exec", "resume", "--last", "--skip-git-repo-check", "Continue."]
     else:

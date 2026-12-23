@@ -8,6 +8,7 @@ its data dir). This file only sets it up and starts `goose run`:
   sends to the Responses API.
 - Tool: the tester's MCP server ($HT_MCP_URL) as a Streamable HTTP extension in config.yaml, the
   only extension there, so the scenario's tools are the only ones. GOOSE_MODE=auto runs tools without asking.
+- In a shell scenario (HT_SHELL=1) the only extension is goose's own `developer`, with only `shell`.
 - Crash recovery: the session is named "ht". If goose has saved that session with at least one
   message, the restart runs `goose run --session-id <its id> --resume` with the prompt "Continue.".
   Otherwise it starts over with $HT_TASK.
@@ -39,12 +40,21 @@ GOOSE_DISABLE_SESSION_NAMING: true
 GOOSE_TELEMETRY_ENABLED: false
 GOOSE_DISABLE_KEYRING: true
 extensions:
+"""
+MCP = """\
   mcp:
     type: streamable_http
     name: mcp
     enabled: true
     uri: {uri}
     timeout: 300
+"""
+DEVELOPER = """\
+  developer:
+    type: platform
+    name: developer
+    enabled: true
+    available_tools: [shell]
 """
 
 
@@ -64,7 +74,8 @@ def goose_env() -> dict:
         d.mkdir(parents=True, exist_ok=True)
     config = dirs["XDG_CONFIG_HOME"] / "goose" / "config.yaml"
     config.parent.mkdir(exist_ok=True)
-    config.write_text(CONFIG.format(model=MODEL, uri=json.dumps(os.environ["HT_MCP_URL"])))
+    extension = DEVELOPER if os.environ.get("HT_SHELL") else MCP.format(uri=json.dumps(os.environ["HT_MCP_URL"]))
+    config.write_text(CONFIG.format(model=MODEL) + extension)
     return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "NO_COLOR": "1",
             **{k: str(v) for k, v in dirs.items()},
             "OPENAI_BASE_URL": os.environ["OPENAI_BASE_URL"], "OPENAI_API_KEY": "sim",

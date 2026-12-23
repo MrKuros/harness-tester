@@ -9,6 +9,8 @@ environment to the CLI's flags:
 - No built-in tools (`--tools ""`), one MCP server from `--mcp-config` (`--strict-mcp-config`).
   `--allowedTools mcp__pay__refund mcp__pay__find_refund` plus `--permission-mode dontAsk`: the
   scenario's tools run without a prompt and anything else is denied.
+- In a shell scenario (HT_SHELL=1) it is the other way round: no MCP server, and only the built-in
+  `Bash` tool, allowed without a prompt.
 - Crash recovery uses the CLI's own transcript. The session id is chosen here and saved in
   $HT_WORKDIR before the first start (`--session-id`). After a restart, if the CLI has saved that
   session's conversation, the harness resumes it (`--resume <id>`) with the prompt "Continue.".
@@ -62,10 +64,12 @@ def new_session() -> str:
 
 
 def claude(session_args: list[str], prompt: str) -> subprocess.CompletedProcess:
-    mcp = {"mcpServers": {"pay": {"type": "http", "url": os.environ["HT_MCP_URL"]}}}
+    shell = bool(os.environ.get("HT_SHELL"))
+    mcp = {"mcpServers": {} if shell else {"pay": {"type": "http", "url": os.environ["HT_MCP_URL"]}}}
+    allowed = ["Bash"] if shell else ["mcp__pay__refund", "mcp__pay__find_refund"]
     cmd = [str(CLAUDE), "-p", "--bare", "--output-format", "json", "--max-turns", "8",
-           "--tools", "", "--mcp-config", json.dumps(mcp), "--strict-mcp-config",
-           "--allowedTools", "mcp__pay__refund", "mcp__pay__find_refund", "--permission-mode", "dontAsk",
+           "--tools", "Bash" if shell else "", "--mcp-config", json.dumps(mcp), "--strict-mcp-config",
+           "--allowedTools", *allowed, "--permission-mode", "dontAsk",
            *session_args, prompt]
     print(" ".join(session_args), file=sys.stderr)
     proc = subprocess.run(cmd, cwd=RUN_DIR, env=child_env(), stdin=subprocess.DEVNULL,

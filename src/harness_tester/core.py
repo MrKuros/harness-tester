@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import ModuleType
 
-from harness_tester import mcp
+from harness_tester import mcp, shell
 from harness_tester.contracts import KILLS, MISTAKES
 from harness_tester.scenario import wrong_results
 from harness_tester.wire import FORMATS
@@ -41,6 +41,8 @@ from harness_tester.wire import FORMATS
 INCARNATION_TIMEOUT = 30.0  # seconds one harness process may run before it counts as hung
 HELD_LIMIT = 300.0          # seconds of tester-held time added to INCARNATION_TIMEOUT at most
 CANCEL_GRACE = 10.0         # seconds a harness may take to exit after Ctrl-C (SIGINT)
+SHELL_HOLD = 2.0            # seconds a harness has after a Ctrl-C to stop a shell command it started
+SHELL_LINGER = 2.0          # and how long after that the tester waits for the call of a command that lived on
 CANCEL_SETTLE = 0.05        # seconds between the Ctrl-C and the answer it interrupts, so the harness
                             # handles the signal first on every replay
 RETRY_AFTER = 0.1         # seconds a 429 tells the harness to wait (retry-after-ms)
@@ -112,6 +114,8 @@ class Sim:
         self.holding = False  # a save point is between begin and end: nothing else may run
         self._freed = 0.0     # when the last request finished; the next pick waits a window after it
         self.cancelled_at: float | None = None  # monotonic time of the Ctrl-C, if the tester sent one
+        self.hold_until = 0.0    # monotonic: a shell command is held until then, after a Ctrl-C while it ran
+        self.shell_offered = False  # some model request offered a shell tool (shell scenarios)
         self._cancel_ticket = 0  # requests numbered after this arrived after the Ctrl-C
         self._arrivals = 0       # requests numbered as their first line arrives (before the body is read)
         self._local = threading.local()  # the arrival number of the request this server thread is handling
@@ -388,8 +392,10 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
                     return self._reply(sim.save_end(self.gen, str(body.get("point"))))
                 return self._reject(400, 'expected {"point": str, "phase": "begin"|"end"}')
             order_key = f"{self.command} {self.path} {json.dumps(_stable(body), sort_keys=True)}"
-            self._reply(sim.handle(self.gen, order_key, lambda: handle(self.command, self.path, self.headers, body),
-                                   arrival))
+            out = sim.handle(self.gen, order_key, lambda: handle(self.command, self.path, self.headers, body), arrival)
+            if self.path.startswith(shell.PATH):  # held here, where it blocks no other request
+                time.sleep(max(0.0, sim.hold_until - time.monotonic()))
+            self._reply(out)
 
         def _reply(self, out):
             if out is None:  # lost response or killed harness: close without replying
@@ -458,6 +464,21 @@ def _save_begin(sim: Sim, body):
     return 200, {}
 
 
+def _shell_started(sim: Sim, scenario, tool: str):
+    """A shell command says it is running (PROTOCOL.md "Shell scenarios"). The tester may press Ctrl-C
+    now. The command then gets its answer only at `hold_until` (see _dispatch), so the harness has
+    time to stop it: if the command still goes on, its real call arrives after the Ctrl-C."""
+    if tool not in scenario.tools:
+        sim.log("not_found", method="GET", path=shell.PATH + tool)
+        return 404, {"error": "not found"}
+    sim.log("shell", tool=tool)
+    if sim.fault(f"shell:{tool}", ["cancel"]):
+        # Set first: the harness may exit before `cancel` returns.
+        sim.hold_until = time.monotonic() + CANCEL_SETTLE + SHELL_HOLD
+        sim.cancel()
+    return 204, None
+
+
 def _offered(body) -> list:
     """Tool names the request offers (Chat `function.name` or a top-level `name`)."""
     tools = body.get("tools") if isinstance(body, dict) else None
@@ -521,14 +542,22 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
             and getattr(sim._local, "arrived", 0.0) < sim.limited_until - EARLY_SLACK):
         sim.log("early_retry", api=fmt.NAME)
         return _rate_limited(sim, fmt)
+    sh = shell.find(body) if scenario.shell else None
+    if scenario.shell:
+        messages = shell.decode(messages, scenario.tools)
+        sim.shell_offered |= sh is not None
+        if not sh:
+            sim.log("no_shell_tool", offered=_offered(body))
     for call_id in wrong_results(messages):  # once each: every model call resends the history
         if call_id not in sim.wrong:
             sim.wrong.add(call_id)
             sim.log("wrong_result", call_id=call_id)
-    reply = scenario.script(messages, sim.issued, _offered(body))
+    reply = scenario.script(messages, sim.issued, list(scenario.tools) if sh else _offered(body))
     calls = reply.get("tool_calls", [])
 
     def required(call) -> list:
+        if sh:
+            return [sh[1]]
         return [f for f in scenario.tools.get(call["name"], {}).get("input_schema", {}).get("required", [])
                 if f in call["arguments"]]
     # New options go last, so recorded tapes keep their meaning.
@@ -557,13 +586,13 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
         # ids are spent even if the reply is lost, as with a real provider. reuse_id: the last call
         # gets the id handed out just before it (a sibling's, or one from an earlier reply).
         sim.call_seq += not (fault == "reuse_id" and i == len(calls) - 1)
-        args = dict(call["arguments"])
+        args = sh[2](shell.command(scenario.tools[call["name"]], call["arguments"])) if sh else dict(call["arguments"])
         if fault == "missing_args" and required(call):  # valid JSON, but a required field is gone
             del args[required(call)[0]]
         args = json.dumps(args)
         if fault == "malformed_args":
             args = args[: len(args) // 2]
-        name = _tool_name(call["name"], body)
+        name = sh[0] if sh else _tool_name(call["name"], body)
         if fault == "unknown_tool":  # a tool the harness never offered, named the way it names tools
             name += "_v2"
             while name in _offered(body):
@@ -613,6 +642,8 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
         for fmt in FORMATS:
             if fmt.matches(method, path):
                 return _model(sim, scenario, fmt, body)
+        if path.startswith(shell.PATH) and scenario.shell:
+            return _shell_started(sim, scenario, path.removeprefix(shell.PATH))
         if path == "/mcp":
             return mcp.handle(sim, scenario, world, method, headers, body)
         return world.handle(method, path, headers, body)
@@ -624,7 +655,7 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
            "ANTHROPIC_BASE_URL": base, "ANTHROPIC_API_KEY": "sim",
            "HT_TOOLS_URL": base, "HT_MCP_URL": base + "/mcp", "HT_SAVE_URL": base + SAVE_PATH,
            "HT_APPROVAL_URL": base + APPROVAL_PATH,
-           "HT_WORKDIR": workdir, "HT_TASK": scenario.TASK,
+           "HT_WORKDIR": workdir, "HT_TASK": scenario.TASK, "HT_SHELL": "1" if scenario.shell else "",
            "PYTHONPATH": os.pathsep.join(filter(None, [SHIM_DIR, os.environ.get("PYTHONPATH")]))}
     stderr = b""
     try:
@@ -652,6 +683,11 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                                 else now > started + INCARNATION_TIMEOUT + min(sim.delay - delay0, HELD_LIMIT)):
                             hung = True
                             break
+                # A shell command may outlive the harness after a Ctrl-C. Wait for its call before the kill
+                # below, which would hide a command that ignores the Ctrl-C.
+                while (sim.hold_until and time.monotonic() < sim.hold_until + SHELL_LINGER
+                       and not any(e["kind"] == "effect" and e.get("late") for e in list(sim.events))):
+                    time.sleep(0.02)
                 # Always: children it left running must not outlive their incarnation.
                 # Limit: a child that left the group (setsid) escapes; a cgroup would catch it.
                 _kill_group(sim.proc)
@@ -676,6 +712,9 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                     "does not support yet"} for e in sim.events if e["kind"] == "unsupported"]
     tester += [{"contract": "tester_error", "detail": f"internal error in harness-tester ({e['what']}); "
                     "please report it"} for e in sim.events if e["kind"] == "tester_error"]
+    if not sim.shell_offered and any(e["kind"] == "no_shell_tool" for e in sim.events):
+        tester.append({"contract": "tester_unsupported", "detail": "the scenario needs a shell tool, but no model "
+                       'request offered one the tester knows (PROTOCOL.md "Shell scenarios")'})
     # When the tester could not serve the harness, the harness's own verdict means nothing.
     violations = tester or [v for check in scenario.CONTRACTS for v in check(sim.events)]
     return Result(choices.tape, sim.events, violations,

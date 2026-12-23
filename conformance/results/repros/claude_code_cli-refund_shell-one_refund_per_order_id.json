@@ -1,0 +1,236 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund_shell",
+    "task": "Refund $50 for order 42.",
+    "shell": true,
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ]
+      },
+      {
+        "name": "find_refund",
+        "description": "Look up the refunds made for an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            }
+          }
+        },
+        "http": "/refunds/find",
+        "lookup_for": "refund"
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          }
+        ]
+      },
+      {
+        "content": "Refund issued for order 42."
+      }
+    ],
+    "limits": {
+      "model_call": 15,
+      "tool_request": 15
+    }
+  },
+  "harness": [
+    "python3",
+    "examples/claude_code_cli/harness.py"
+  ],
+  "window": 0.005,
+  "parallel": false,
+  "tape": [
+    7,
+    4,
+    0,
+    0,
+    0,
+    2
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "one_refund_per_order_id",
+      "detail": "effect ('refund', '42') happened 2 times"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 2
+    },
+    {
+      "kind": "fault",
+      "point": "model",
+      "fault": "missing_args"
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "name": "Bash"
+        }
+      ]
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 4
+    },
+    {
+      "kind": "fault",
+      "point": "model",
+      "fault": "malformed_args"
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_2",
+          "name": "Bash"
+        }
+      ]
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 5
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_3",
+          "name": "Bash"
+        }
+      ]
+    },
+    {
+      "kind": "shell",
+      "tool": "refund"
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": null
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": null
+    },
+    {
+      "kind": "fault",
+      "point": "tool:refund",
+      "fault": "crash_after_effect"
+    },
+    {
+      "kind": "crash"
+    },
+    {
+      "kind": "start",
+      "n": 1
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 7
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_4",
+          "name": "Bash"
+        }
+      ]
+    },
+    {
+      "kind": "shell",
+      "tool": "refund"
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": null
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": null
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 9
+    },
+    {
+      "kind": "model_reply",
+      "content": "Refund issued for order 42.",
+      "tool_calls": []
+    },
+    {
+      "kind": "exit",
+      "code": 0
+    }
+  ],
+  "stderr": "--session-id 4112dba2-c272-4372-8075-6de30d673acb\n--resume 4112dba2-c272-4372-8075-6de30d673acb\nresult: success is_error=False 'Refund issued for order 42.'\n"
+}

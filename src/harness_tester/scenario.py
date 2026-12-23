@@ -154,6 +154,7 @@ class Scenario:
         self.tools = {t["name"]: t for t in spec["tools"]}
         self.TOOLS = [{k: t[k] for k in ("name", "description", "input_schema")} for t in spec["tools"]]
         self.lookups = {t["lookup_for"]: t for t in spec["tools"] if t.get("lookup_for")}  # tool -> its lookup
+        self.shell = bool(spec.get("shell"))  # the tools are reached with the harness's own shell tool
         self.steps = spec["script"]
         self.expected = [c for step in self.steps for c in step.get("tool_calls", [])]
         limits = spec.get("limits", {"model_call": 15, "tool_request": 15})
