@@ -10,6 +10,8 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-23
+
 Milestone M11: testing coding-agent CLIs.
 
 ### Added
@@ -46,6 +48,9 @@ Milestone M11: testing coding-agent CLIs.
   a kill right after a refund pays it twice in all four.
 - After a kill, Codex tells the model an interrupted call was "aborted"
   though it ran, and Goose deletes the call without telling the model.
+- With a lookup tool, Codex and opencode stop paying twice: they keep the
+  interrupted call, so the model checks first. Claude Code (which saves its
+  transcript too late) and Goose still pay twice.
 - Codex and opencode end the task with exit 0 on an empty model reply.
 - opencode keys tool calls by call id, so two calls with one id pay twice.
 
@@ -515,6 +520,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.11.0 | `v0.11.0` | (the commit that sets the version to 0.11.0) | M11: coding-agent CLIs in the matrix |
 | 0.10.0 | `v0.10.0` | (the commit that sets the version to 0.10.0) | Matrix results for M10 |
 | 0.9.0 | `v0.9.0` | (the commit that sets the version to 0.9.0) | Matrix results for M9 |
 | 0.8.0 | `v0.8.0` | (the commit that sets the version to 0.8.0) | Matrix results for M8 |
@@ -526,7 +532,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/MrKuros/harness-tester/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/MrKuros/harness-tester/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/MrKuros/harness-tester/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/MrKuros/harness-tester/compare/v0.7.0...v0.8.0
