@@ -21,6 +21,11 @@ markdown table of contract results, a web page (report.html) and a shrunk repro 
 `npm` installs a package directory once. A setup counts only once it has completed. `setup` is a
 command run before the runs (it should do nothing when its work is already done).
 Repro files record commands relative to the root, so replay them from there.
+
+`inputs` lists the files and folders a harness's behaviour depends on. With `--reuse`, a harness that
+has it keeps its last result for a scenario while the inputs, its config entry, the scenario, the tester
+the installed packages, the environment variables and the Python and Node versions are the same. Results
+are kept in `.harness-tester/results`. Other programs the harness starts are not checked.
 """
 
 from __future__ import annotations
@@ -28,10 +33,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import pickle
+import platform
 import re
 import shutil
 import subprocess
 import sys
+import threading
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -65,12 +74,17 @@ def _venv(requirements: Path) -> str:
     return str(python)  # relative to the root, as recorded in repro files
 
 
+def _npm_digest(directory: Path) -> str:
+    return _digest([f for f in (directory / "package.json", directory / "package-lock.json") if f.exists()])
+
+
 def _npm(directory: Path) -> None:
-    if not (directory / "node_modules" / DONE).exists():
+    done, digest = directory / "node_modules" / DONE, _npm_digest(directory)
+    if not done.exists() or done.read_text() != digest:  # not installed, or for other package versions
         print(f"npm install in {directory}", file=sys.stderr)
         lock = (directory / "package-lock.json").exists()
         subprocess.run(["npm", "ci" if lock else "install", "--silent"], cwd=directory, check=True)
-        (directory / "node_modules" / DONE).touch()
+        done.write_text(digest)
 
 
 def _setup(h: dict) -> list[str]:
@@ -80,6 +94,64 @@ def _setup(h: dict) -> list[str]:
     if h.get("setup"):  # a command that must succeed before the runs, e.g. a pinned binary download
         subprocess.run([python if a == "{python}" else a for a in h["setup"]], check=True)
     return [python if a == "{python}" else a for a in h["cmd"]]
+
+
+INSTALLED = {"node_modules", "__pycache__", ".venv"}  # inside an input folder; their versions count separately
+SESSION = {"_", "PWD", "OLDPWD", "SHLVL", "COLUMNS", "LINES"}  # set by the shell, different every time
+
+
+def _files(path: Path, seen: set[Path]) -> Iterator[Path]:
+    """Every file under `path`, through links to folders too (each folder once, so loops end)."""
+    if not path.is_dir():
+        yield path
+    elif path.resolve() not in seen:
+        seen.add(path.resolve())
+        for child in sorted(path.iterdir()):
+            if child.name not in INSTALLED:
+                yield from _files(child, seen)
+
+
+def _digest(paths: list) -> str:
+    """The contents of files and folders."""
+    digest = hashlib.sha256()
+    for path in paths:
+        for f in _files(Path(path), set()):
+            content = f.read_bytes() if f.is_file() else b"not a file"  # a broken link, a socket
+            digest.update(f"{f}\0{f.is_file()}".encode() + hashlib.sha256(content).digest())
+    return digest.hexdigest()
+
+
+def _surroundings() -> list:
+    """What every harness can see besides its own files."""
+    versions = [subprocess.run([tool, "--version"], capture_output=True, text=True).stdout if shutil.which(tool) else ""
+                for tool in ("python3", "node")]
+    return [platform.platform(), sys.version, versions, sorted((k, v) for k, v in os.environ.items() if k not in SESSION)]
+
+
+def _saved(h: dict, spec: dict, settings: list, surroundings: list) -> Path | None:
+    """Where this harness's result for a scenario is kept; the name covers all it depends on."""
+    if not h.get("inputs"):
+        return None
+    package = Path(__file__).parent
+    tester = [f for f in sorted(package.rglob("*")) if f.is_file() and "__pycache__" not in f.parts
+              and f.name not in ("cli.py", "matrix.py", "report.py")]  # these only show results
+    installed = []
+    if h.get("python"):  # the names carry the versions, also of packages the requirements don't pin
+        venv = Path(_venv(Path(h["python"]))).parent.parent
+        installed += sorted(p.name for p in venv.glob("lib/python*/site-packages/*.dist-info"))
+    if h.get("npm"):
+        installed.append(_npm_digest(Path(h["npm"])))
+    entry = {k: v for k, v in h.items() if k not in ("name", "note", "scenarios", "runs")}
+    key = json.dumps([entry, _digest(h["inputs"]), installed, _digest(tester), spec, settings, surroundings], sort_keys=True)
+    return Path(".harness-tester/results") / f"{hashlib.sha256(key.encode()).hexdigest()}.pickle"
+
+
+def _load(saved: Path | None) -> Survey | None:
+    try:
+        s = pickle.loads(saved.read_bytes()) if saved else None  # written by this tool, in the user's own folder
+    except Exception:  # not there, or damaged: test again
+        return None
+    return s if isinstance(s, Survey) else None
 
 
 def _slug(*parts: str) -> str:
@@ -227,7 +299,7 @@ def _page(tables: list[tuple[str, object, list]], repros: str) -> str:
 
 
 def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | None = None, jobs: int = 4,
-               budget: int = 100) -> int:
+               budget: int = 100, reuse: bool = False) -> int:
     config_path, out_dir = Path(config_path).absolute(), Path(out).absolute()
     config = json.loads(config_path.read_text())
     if not isinstance(config, dict) or not isinstance(config.get("scenarios"), list) or not all(
@@ -253,14 +325,34 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
         cmds = {h["name"]: _setup(h) for h in harnesses}  # sequential: installs must not race
         scenarios = {name: load(name) for name in config["scenarios"]}
 
+        for h in harnesses if reuse else []:  # before the runs, not after
+            for path in h.get("inputs", []):
+                if not os.path.exists(path):
+                    raise ConfigError(f"{h['name']}: \"inputs\": {path} does not exist")
+        surroundings = _surroundings() if reuse else []
+
         def one(job):
             h, name = job
+            n = forced or h.get("runs", runs)  # a race behind several decisions needs more seeds
+
+            def where():
+                return _saved(h, scenarios[name].spec, [n, config.get("p", 0.3), budget], surroundings) if reuse else None
+            saved = where()
+            if s := _load(saved):
+                print(f"reusing {h['name']} on {name}", file=sys.stderr)
+                return job, s
             print(f"running {h['name']} on {name}", file=sys.stderr)
             try:
-                n = forced or h.get("runs", runs)  # a race behind several decisions needs more seeds
-                return job, survey(scenarios[name], cmds[h["name"]], runs=n, p=config.get("p", 0.3), budget=budget)
+                s = survey(scenarios[name], cmds[h["name"]], runs=n, p=config.get("p", 0.3), budget=budget)
             except Exception as e:  # one broken cell must not lose the others
                 return job, e
+            # Not a race (it deserves a new look every time), and not if a file changed during the runs.
+            if saved and all(f.reproduced for f in s.findings.values()) and where() == saved:
+                saved.parent.mkdir(parents=True, exist_ok=True)
+                part = saved.with_suffix(f".{os.getpid()}-{threading.get_ident()}")
+                part.write_bytes(pickle.dumps(s))
+                part.replace(saved)  # never a half-written file
+            return job, s
 
         with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
             # A harness may list the scenarios it runs. Without a list it runs every scenario whose

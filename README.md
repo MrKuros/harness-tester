@@ -46,6 +46,8 @@ Add `--html report.html` to `explore`, `run` or `replay` to get the result as a 
 
 ![A run in the report: the harness is killed right after a refund, starts again, and the refund happens a second time](docs/report.png)
 
+`explore` does several runs at once, up to half your cores and at most 4. If your harness uses a fixed port, or a file outside `HT_WORKDIR`, pass `--jobs 1`. `matrix --reuse` skips a harness when nothing it depends on has changed since the last time: its files (list them under `"inputs"` in the config), its packages, its settings, your environment variables and the tester. A failure that happens only sometimes can be missed, and then the lucky pass is kept, so test without `--reuse` now and then.
+
 Everything after `--` starts your harness. Exit 0: passed. 1: a check failed. 2: bad command.
 
 ## Save points

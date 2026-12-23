@@ -50,6 +50,8 @@ def env() -> dict:
         OPENCODE_PURE="1", OPENCODE_DISABLE_DEFAULT_PLUGINS="1", OPENCODE_DISABLE_LSP_DOWNLOAD="1",
         OPENCODE_DISABLE_EXTERNAL_SKILLS="1", OPENCODE_DISABLE_CLAUDE_CODE="1",
         OPENCODE_DISABLE_PROJECT_CONFIG="1", OPENCODE_DISABLE_AUTOCOMPACT="1",
+        # An empty model list (write_config): converting the built-in one costs 2-3 s of CPU on every start.
+        OPENCODE_MODELS_PATH=str(WORK / "config" / "models.json"),
         npm_config_registry=DEAD,  # opencode installs @opencode-ai/plugin into config dirs in the background
         **{k: DEAD for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")},
         NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost",
@@ -78,6 +80,7 @@ def write_config():
     d = WORK / "config" / "opencode"
     d.mkdir(parents=True, exist_ok=True)
     (d / "opencode.json").write_text(json.dumps(cfg, indent=2))
+    (WORK / "config" / "models.json").write_text("{}")  # only `sim`, defined above, is used
     if APPROVALS:
         (d / "plugin").mkdir(exist_ok=True)
         shutil.copy(HERE / "approval_plugin.js", d / "plugin")

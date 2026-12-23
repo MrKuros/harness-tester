@@ -189,5 +189,5 @@
       "code": 0
     }
   ],
-  "stderr": "--session-id d9cef689-be1f-4cbb-b48f-2ac3dca7224a\n--resume d9cef689-be1f-4cbb-b48f-2ac3dca7224a\nresult: success is_error=False 'Refund issued for order 42.'\n"
+  "stderr": "--session-id 95cdc464-cd35-4898-a092-3b200ed34e76\n--resume 95cdc464-cd35-4898-a092-3b200ed34e76\nresult: success is_error=False 'Refund issued for order 42.'\n"
 }

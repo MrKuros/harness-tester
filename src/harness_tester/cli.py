@@ -16,6 +16,8 @@ from harness_tester.scenario import builtin_names, load
 
 
 DEFAULT_WINDOW = core.ARRIVAL_WINDOW
+# Half the cores: a full machine delays requests, and parallel ones must arrive close together.
+DEFAULT_JOBS = min(4, max(1, (os.cpu_count() or 1) // 2))
 
 
 def _print_violations(violations: list[dict]) -> None:
@@ -78,7 +80,14 @@ def _set_window(seconds: float) -> None:
 def _explore(args) -> int:
     scenario = load(args.scenario)
     _set_window(args.window)
-    report = explore(scenario, args.harness, runs=args.runs, seed=args.seed, p=args.p)
+    report = explore(scenario, args.harness, runs=args.runs, seed=args.seed, p=args.p, jobs=args.jobs)
+    if report.unconfirmed:
+        print("NOTE: with several runs at once, this failed, but not again when replayed on its own:")
+        for v in report.unconfirmed.violations:
+            print(f"  ? {v['contract']}: {v['detail']}")
+        print(f"  decision list: {html.decisions(trim(report.unconfirmed.tape), trim(report.unconfirmed.order)) or '0'}\n"
+              "So all runs were redone one by one; the result below is from those. Either the runs got in each other's\n"
+              "way (a fixed port, or a file outside HT_WORKDIR: pass --jobs 1), or the harness fails only sometimes.")
     print(f"runs: {report.runs}   faults injected:")
     for name, count in sorted(report.coverage.items()):
         print(f"  {name:<32} {count}")
@@ -184,6 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--seed", type=int, default=0)
     e.add_argument("--p", type=float, default=0.3, help="fault probability per decision")
     e.add_argument("--out", default="repro.json")
+    e.add_argument("--jobs", type=_count, default=DEFAULT_JOBS,
+                   help="runs at once (default here: %(default)s); 1 if your harness uses a fixed port or file")
     e.add_argument("--window", type=_seconds, default=core.ARRIVAL_WINDOW,
                    help="seconds to wait for concurrent requests to arrive together (raise on slow machines "
                         "if parallel requests don't replay identically)")
@@ -194,6 +205,8 @@ def main(argv: list[str] | None = None) -> int:
     m.add_argument("--runs", type=_count, help="seeds per cell (default: the config's runs)")
     m.add_argument("--only", help="only harnesses whose name contains this")
     m.add_argument("--jobs", type=lambda v: max(1, int(v)), default=4, help="cells run in parallel")
+    m.add_argument("--reuse", action="store_true",
+                   help="keep the last result of a harness that lists its \"inputs\" when nothing it depends on changed")
     m.add_argument("--shrink-budget", type=int, default=100)
     t = sub.add_parser("run", help="run once with a hand-written tape (comma-separated decisions)")
     t.add_argument("--scenario", default="refund")
@@ -225,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
             return _run(args)
         if args.command == "matrix":
             from harness_tester.matrix import run_matrix  # noqa: PLC0415
-            return run_matrix(args.config, args.out, args.runs, args.only, args.jobs, args.shrink_budget)
+            return run_matrix(args.config, args.out, args.runs, args.only, args.jobs, args.shrink_budget, args.reuse)
         return _replay(args)
     except (OSError, json.JSONDecodeError, ConfigError) as e:  # missing or non-executable binary, repro, config
         print(f"harness-tester: {e}", file=sys.stderr)

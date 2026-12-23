@@ -157,8 +157,8 @@ In `refund_shell`, a kill right after the refund is a race. The CLI saves its tr
 background while the command runs. If the call was saved in time, the resumed model sees it, looks
 the refund up and stops. If not, it pays again. In repeated runs the customer was paid twice in 1 of
 24 with tape `[0, 0, 0, 2]`, and in 7 of 16 with `[7, 4, 0, 0, 0, 2]`, where two model mistakes come
-first. So the matrix may mark this repro ⚠, and the tape it shows can change from one matrix run to
-the next: replaying it does not always fail.
+first. So the matrix may mark this repro ⚠ or show another tape, and now and then it misses the failure
+and shows ✓. That ✓ is luck: the race is still there.
 
 What this means: the CLI on its own has no way to make a tool call safe to repeat. It saves the
 transcript too late to know, after a kill, that a refund already went through. It does not retry a

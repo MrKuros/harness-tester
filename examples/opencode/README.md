@@ -79,7 +79,8 @@ Isolation means keeping opencode away from your real account, settings and netwo
   `enabled_providers: ["sim"]` also turns off every built-in provider, so no real one can switch on.
 - No other network traffic:
   - `OPENCODE_DISABLE_MODELS_FETCH=1`: no model list download from models.dev
-    (`packages/core/src/models-dev.ts`). opencode uses the copy built into it. `OPENCODE_MODELS_URL`
+    (`packages/core/src/models-dev.ts`). `OPENCODE_MODELS_PATH` points at an empty list, because converting the
+    built-in one on every start costs 2 to 3 s of CPU, and only the `sim` model is used. `OPENCODE_MODELS_URL`
     points at a dead local port as a second guard.
   - `OPENCODE_DISABLE_AUTOUPDATE=1` and `"autoupdate": false`: no update check.
   - `"share": "disabled"`: no share links.
@@ -113,7 +114,7 @@ uv run harness-tester explore --runs 40 -- python3 examples/opencode/harness.py
 uv run harness-tester explore --scenario refund_pair --runs 40 -- python3 examples/opencode/harness.py
 ```
 
-A run with nothing going wrong takes about 4 s. A restart also runs `session list`, which starts opencode once more.
+A run with nothing going wrong takes about 3 s. A restart also runs `session list`, which starts opencode once more.
 
 ## What opencode does when things go wrong
 

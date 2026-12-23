@@ -28,7 +28,10 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections import Counter
+from collections import Counter, deque
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import ModuleType
@@ -625,8 +628,14 @@ class Result:
     offered: list[str] = field(default_factory=list)  # faults the run could have injected
 
 
-def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool = False) -> Result:
+class Stopped(Exception):
+    """The run was called off: its result is not needed any more."""
+
+
+def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool = False,
+        stop: threading.Event | None = None) -> Result:
     """Run the harness once under `choices` and check the scenario's contracts.
+    `stop`: when set, kill the harness, clean up and raise Stopped.
     `parallel`: the harness is known to send concurrent requests; use the wide arrival window."""
     sim = Sim(choices, scenario.MAX_FAULTS, parallel)
     world = scenario.World(sim)
@@ -661,6 +670,8 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
     try:
         # Every kill spends one fault, so MAX_FAULTS + 1 incarnations always suffice.
         for n in range(scenario.MAX_FAULTS + 1):
+            if stop and stop.is_set():
+                raise Stopped
             # stderr goes to a file, not a pipe: children the harness leaves behind keep a pipe
             # open, and waiting for its EOF would hang the run.
             with tempfile.TemporaryFile() as err:
@@ -676,6 +687,8 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                         sim.proc.wait(timeout=0.05)
                         break
                     except subprocess.TimeoutExpired:
+                        if stop and stop.is_set():
+                            raise Stopped from None
                         now = time.monotonic()
                         if (now > sim.cancelled_at + CANCEL_GRACE if sim.cancelled_at is not None
                                 # Time the tester held the harness doesn't count, up to HELD_LIMIT: a harness
@@ -745,10 +758,32 @@ def _smaller(seq: list[int]) -> list[list[int]]:
     return [seq[:i] + [0] + seq[i + 1:] for i, v in enumerate(seq) if v] + [seq[:i] + seq[i + 1:] for i in range(len(seq))]
 
 
+def _ahead(fn: Callable, items: Iterable, jobs: int) -> Iterator:
+    """fn(item, stop) for each item, in order, with up to `jobs` running at once. When the caller
+    stops early (or on Ctrl-C) the runs already started are told to stop, and are gone before
+    anything else runs."""
+    stop = threading.Event()
+    if jobs <= 1:
+        yield from (fn(item, stop) for item in items)
+        return
+    items = iter(items)
+    with ThreadPoolExecutor(jobs) as pool:
+        waiting = deque(pool.submit(fn, item, stop) for item in itertools.islice(items, jobs))
+        try:
+            while waiting:
+                yield waiting.popleft().result()
+                waiting.extend(pool.submit(fn, item, stop) for item in itertools.islice(items, 1))
+        finally:
+            stop.set()
+            for f in waiting:
+                f.cancel()
+
+
 def shrink(scenario: ModuleType, cmd: list[str], failing: Result, budget: int = 200,
-           contract: str | None = None) -> Result:
+           contract: str | None = None, jobs: int = 1) -> Result:
     """Greedy shrink: zero out or delete single decisions (faults and orders) while the same
-    failure still happens. `contract` picks which violation to keep (default: the first)."""
+    failure still happens. `contract` picks which violation to keep (default: the first).
+    `jobs`: candidates tried at once; the first that works, in order, is taken either way."""
     target = _failure(next(v for v in failing.violations if contract in (None, v["contract"])))
     best = failing
     improved = True
@@ -756,14 +791,13 @@ def shrink(scenario: ModuleType, cmd: list[str], failing: Result, budget: int = 
         improved = False
         candidates = [(t, trim(best.order)) for t in _smaller(best.tape)]
         candidates += [(trim(best.tape), o) for o in _smaller(best.order)]
-        for tape, order in candidates:
-            if budget <= 0:
-                break
-            budget -= 1
-            r = run(scenario, cmd, Choices(tape=tape, order=order), failing.parallel)
-            if target in map(_failure, r.violations) and _size(r) < _size(best):
-                best, improved = r, True
-                break
+        with closing(_ahead(lambda c, stop: run(scenario, cmd, Choices(tape=c[0], order=c[1]), failing.parallel, stop),
+                            candidates[:budget], jobs)) as results:
+            for r in results:
+                budget -= 1
+                if target in map(_failure, r.violations) and _size(r) < _size(best):
+                    best, improved = r, True
+                    break
     return best
 
 
@@ -810,8 +844,9 @@ class Survey:
 
 
 def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3,
-           budget: int = 200, stop: bool = False) -> Survey:
+           budget: int = 200, stop: bool = False, jobs: int = 1) -> Survey:
     """Run seeds and shrink the first failure of each contract. `stop`: stop at the first failure.
+    `jobs`: runs at once. Results count in seed order, so the outcome is the same as one by one.
     Once a run shows concurrent requests, all later runs (and shrinking) use the wide window."""
     out = Survey(runs=0, contracts=[c.__name__ for c in scenario.CONTRACTS])
     first: dict[str, Result] = {}
@@ -821,35 +856,43 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     # of fault the harness can reach is tried at least once, however the seeds fall.
     clean = run(scenario, cmd, Choices(tape=[]), out.overlap)
     out.clean_run = clean
-    plan = [Choices(tape=[], force=kind) for kind in clean.offered]
+    plan = [{"tape": [], "force": kind} for kind in clean.offered]
     # A second, different answer: the desk said yes, the harness was killed right after the effect,
     # and the desk says no when asked again. A harness should keep the first answer, not ask twice.
     # Limit: pairs a tool's kill with a "no" for the same tool; a scenario with two approved calls of
     # one tool could spend the "no" on the other call. Force by call id if such a scenario is added.
-    plan += [Choices(tape=[], force=[kind, f"approval:{kind.split(':')[1]}:deny"]) for kind in clean.offered
+    plan += [{"tape": [], "force": [kind, f"approval:{kind.split(':')[1]}:deny"]} for kind in clean.offered
              if kind.startswith("tool:") and kind.endswith(":crash_after_effect")
              and f"approval:{kind.split(':')[1]}:deny" in clean.offered]
-    plan += [Choices(seed=s, p=p) for s in range(seed, seed + runs)]
-    for r in itertools.chain([clean], (run(scenario, cmd, choices, out.overlap) for choices in plan)):
-        out.runs += 1
-        out.overlap |= r.overlap
-        faults = [f"{e['point']}:{e['fault']}" for e in r.events if e["kind"] == "fault"]
-        out.coverage.update(faults)
-        out.clean += not faults
-        if faults and all(f.split(":")[-1] in MISTAKES for f in faults):
-            out.only_mistakes.update({f.split(":")[-1] for f in faults})
-        if faults and all(f.split(":")[-1] in KILLS for f in faults):
-            out.only_kills.update(set(faults))
-        out.offered.update(r.offered)
-        if len(faults) == 1:
-            out.alone[faults[0]] += 1
-        for v in r.violations:
-            first.setdefault(v["contract"], r)
-        if stop and first:
-            first = dict([next(iter(first.items()))])
-            break
+    plan += [{"seed": s, "p": p} for s in range(seed, seed + runs)]
+
+    def one(kwargs: dict, stop: threading.Event | None = None) -> tuple[dict, Result]:
+        return kwargs, run(scenario, cmd, Choices(**kwargs), out.overlap, stop)
+
+    out.overlap = clean.overlap
+    with closing(_ahead(one, plan, jobs)) as results:
+        for kwargs, r in itertools.chain([({}, clean)], results):
+            if kwargs and r.parallel != out.overlap:  # started before an earlier run showed concurrent requests
+                r = one(kwargs)[1]
+            out.runs += 1
+            out.overlap |= r.overlap
+            faults = [f"{e['point']}:{e['fault']}" for e in r.events if e["kind"] == "fault"]
+            out.coverage.update(faults)
+            out.clean += not faults
+            if faults and all(f.split(":")[-1] in MISTAKES for f in faults):
+                out.only_mistakes.update({f.split(":")[-1] for f in faults})
+            if faults and all(f.split(":")[-1] in KILLS for f in faults):
+                out.only_kills.update(set(faults))
+            out.offered.update(r.offered)
+            if len(faults) == 1:
+                out.alone[faults[0]] += 1
+            for v in r.violations:
+                first.setdefault(v["contract"], r)
+            if stop and first:
+                first = dict([next(iter(first.items()))])
+                break
     for name, r in first.items():
-        shrunk = shrink(scenario, cmd, r, budget, contract=name)
+        shrunk = shrink(scenario, cmd, r, budget, contract=name, jobs=jobs)
         again = replay(scenario, cmd, shrunk)
         target = _failure(next(v for v in shrunk.violations if v["contract"] == name))
         out.findings[name] = Finding(r, shrunk, signature(again) == signature(shrunk),
@@ -867,14 +910,23 @@ class Report:
     overlap: bool = False
     reproduced: bool | None = None
     clean: Result | None = None  # the run with no fault injected
+    # A failure seen while runs shared the machine that did not come back in a replay on its own.
+    # All runs were then redone one by one, and the fields above are about those.
+    unconfirmed: Result | None = None
 
 
-def explore(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3) -> Report:
-    """Run seeds until a contract fails; shrink that failure and check it replays identically."""
-    s = survey(scenario, cmd, runs, seed, p, stop=True)
+def explore(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3,
+            jobs: int = 1) -> Report:
+    """Run seeds until a contract fails; shrink that failure and check it replays identically.
+    `jobs`: runs at once. A failure that does not come back on its own may come from the runs getting
+    in each other's way (a fixed port or file, a busy machine), so then all of it is redone one by one."""
+    s = survey(scenario, cmd, runs, seed, p, stop=True, jobs=jobs)
+    unconfirmed = next((f.first for f in s.findings.values() if jobs > 1 and not f.reproduced), None)
+    if unconfirmed:
+        s = survey(scenario, cmd, runs, seed, p, stop=True)
     f = next(iter(s.findings.values()), None)
     return Report(s.runs, s.coverage, f and f.first, f and f.shrunk, f and f.deterministic, s.overlap,
-                  f and f.reproduced, s.clean_run)
+                  f and f.reproduced, s.clean_run, unconfirmed)
 
 
 REPRO_VERSION = 2  # 2: delivery order has its own decision stream (`order`)

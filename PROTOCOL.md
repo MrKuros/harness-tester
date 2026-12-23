@@ -11,7 +11,7 @@ To be tested, a harness must:
 - Read its settings from environment variables (named values that a program gets from whoever starts it): where the fake model is, where the fake tools are, the task, and a folder for saved state.
 - Send model requests to the fake model in a standard format (OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages).
 - Call tools by sending requests to the fake tool services (plain HTTP, or MCP).
-- Keep everything it needs to resume in the folder `HT_WORKDIR`. The tester may kill it at any moment and start it again.
+- Keep everything it needs to resume in the folder `HT_WORKDIR`. The tester does several runs at once, so don't use a fixed port or a shared file (or pass `--jobs 1`): runs that share something can fail for no reason, or hide a real failure. The tester may kill it at any moment and start it again.
 - Exit with code `0` when the task is done, or `2` when it gives up on purpose.
 - Finish the task and exit `0` when nothing goes wrong.
 - Optionally, mark its own saves as "save points", so the tester can also crash it around those saves.
