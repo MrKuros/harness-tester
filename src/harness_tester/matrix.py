@@ -1,5 +1,5 @@
 """Conformance matrix: run every harness in a config against every scenario and write a
-markdown table of contract results, with a shrunk repro file for each failure.
+markdown table of contract results, a web page (report.html) and a shrunk repro file for each failure.
 
     {
       "root": "..",                       # paths below are relative to this (default: the config's dir)
@@ -35,7 +35,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from harness_tester import core
+from harness_tester import core, report as html
 from harness_tester.contracts import MISTAKES, TRANSIENT, hint
 from harness_tester.core import Survey, survey, trim
 from harness_tester.scenario import load
@@ -154,9 +154,13 @@ def _mark(f) -> str:
     return "" if f.deterministic else " ≈" if f.reproduced else " ⚠"
 
 
-def _table(name: str, scenario, rows: list[tuple[dict, Survey | Exception]]) -> list[str]:
+def _columns(scenario, rows) -> list[str]:
     columns = [c.__name__ for c in scenario.CONTRACTS]
-    columns += sorted({c for _, s in rows if isinstance(s, Survey) for c in s.findings} - set(columns))
+    return columns + sorted({c for _, s in rows if isinstance(s, Survey) for c in s.findings} - set(columns))
+
+
+def _table(name: str, scenario, rows: list[tuple[dict, Survey | Exception]]) -> list[str]:
+    columns = _columns(scenario, rows)
     lines = [f"### Scenario `{name}`", "",
              "| harness | " + " | ".join(f"`{c}`" for c in columns) + " |",
              "|---" * (len(columns) + 1) + "|"]
@@ -185,6 +189,41 @@ def _table(name: str, scenario, rows: list[tuple[dict, Survey | Exception]]) -> 
                            "some steps around the failure differ" if f.reproduced else
                            "; the replay did not fail the same way") + ")")
     return lines + ["", *details, ""]
+
+
+def _page(tables: list[tuple[str, object, list]], repros: str) -> str:
+    """report.html: the same tables, each failure linked to its timeline below. `repros`: the folder
+    of the repro files as seen from the config's root, where they must be replayed."""
+    body, failures, errors = [], [], 0
+    for name, scenario, rows in tables:
+        columns = _columns(scenario, rows)
+        cells = []
+        for h, s in rows:
+            if isinstance(s, Exception):
+                errors += 1
+                cells.append((h["name"], f"{type(s).__name__}: {s}", [("none", "error", "")] * len(columns)))
+                continue
+            row = []
+            for c in columns:
+                f, ident = s.findings.get(c), _slug(h["name"], name, c)
+                if not f:
+                    row.append(("pass", "✓", "") if tested(c, s, scenario) else ("none", "untested", ""))
+                    continue
+                decided = html.decisions(trim(f.shrunk.tape), trim(f.shrunk.order))
+                row.append(("fail", f"✗ {decided}{_mark(f)}", ident))
+                failures.append(html.run_block(
+                    [v for v in f.shrunk.violations if v["contract"] == c], f.shrunk.events, scenario.spec,
+                    html.command(["harness-tester", "replay", f"{repros}/{ident}.json"]), decided, f.shrunk.stderr,
+                    title=f"{h['name']} on {name}: {c}", ident=ident, folded=True,
+                    note=html.replay_note(f.deterministic, f.reproduced)))
+            cells.append((h["name"], ". ".join(filter(None, [h.get("note", "").rstrip("."), f"{s.runs} runs"])), row))
+        body.append(html.table(name, scenario.TASK, columns, cells))
+    lead = ("Each row sums up random runs, plus one run for each fault forced on its own. Select a ✗ to see what happened. "
+            "Its numbers are the decision list that causes it. ≈: a replay fails the same way, but some steps differ. "
+            "⚠: a replay did not fail the same way. Untested: the runs never reached the moment the check is about. "
+            "Error: the harness could not be tested. Replay from the folder that the config calls its root.")
+    failed = f"<h2>What happened</h2><p>Failures: {len(failures)}</p>" + "".join(failures) if failures else ""
+    return html.page("Harness test results", lead, "".join(body) + failed, ok=not failures and not errors)
 
 
 def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | None = None, jobs: int = 4,
@@ -239,8 +278,9 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
     (out_dir / "repros").mkdir(parents=True, exist_ok=True)
     failed = 0
     lines = header(runs, config.get("root", "."))
-    for name, scenario in scenarios.items():
-        rows = [(h, s) for (h, n), s in results if n == name]
+    repros = os.path.relpath(out_dir / "repros", config_path.parent / config.get("root", "."))
+    tables = [(name, scenario, [(h, s) for (h, n), s in results if n == name]) for name, scenario in scenarios.items()]
+    for name, scenario, rows in tables:
         lines += _table(name, scenario, rows)
         for h, s in rows:
             if isinstance(s, Exception):
@@ -256,4 +296,5 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
     text = "\n".join(lines)
     (out_dir / "MATRIX.md").write_text(text)
     print(text)
+    (out_dir / "report.html").write_text(_page([t for t in tables if t[2]], repros), encoding="utf-8")
     return 1 if failed else 0

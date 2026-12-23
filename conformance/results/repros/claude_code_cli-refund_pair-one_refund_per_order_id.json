@@ -194,5 +194,5 @@
       "code": 0
     }
   ],
-  "stderr": "--session-id 84f1cf92-85a5-4c5a-ac29-c7beb92882a0\n--resume 84f1cf92-85a5-4c5a-ac29-c7beb92882a0\nNo conversation found with session ID: 84f1cf92-85a5-4c5a-ac29-c7beb92882a0\n--session-id ddf59dba-58b1-411c-b6b5-72ad3a334f7c\nresult: success is_error=False 'Both refunds issued.'\n"
+  "stderr": "--session-id 1000fb44-56a8-43eb-b68e-b750e78a7d88\n--resume 1000fb44-56a8-43eb-b68e-b750e78a7d88\nNo conversation found with session ID: 1000fb44-56a8-43eb-b68e-b750e78a7d88\n--session-id 2cc0c0f9-1290-4ae7-8828-22defe667a2e\nresult: success is_error=False 'Both refunds issued.'\n"
 }

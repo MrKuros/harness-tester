@@ -42,6 +42,10 @@ uv run harness-tester run --tape 0,0,2 -- env TOY_BUGS=save_late python examples
 uv run harness-tester matrix conformance/matrix.json --out conformance-results
 ```
 
+Add `--html report.html` to `explore`, `run` or `replay` to get the result as a web page: one file, no internet needed. `matrix` always writes `report.html`, with a link from each ✗ to what happened.
+
+![A run in the report: the harness is killed right after a refund, starts again, and the refund happens a second time](docs/report.png)
+
 Everything after `--` starts your harness. Exit 0: passed. 1: a check failed. 2: bad command.
 
 ## Save points
@@ -124,7 +128,7 @@ More: [PROTOCOL.md](PROTOCOL.md) for harness authors, [DESIGN.md](DESIGN.md) for
 
 ## Status
 
-Early. Milestones M0 to M10 done. Changes: [CHANGELOG.md](CHANGELOG.md).
+Early. Milestones M0 to M14 done. Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

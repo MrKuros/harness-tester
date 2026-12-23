@@ -6,3 +6,4 @@ node_modules/
 .harness-tester/
 conformance-results/
 examples/goose/bin/
+conformance/results/report.html

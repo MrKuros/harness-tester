@@ -182,5 +182,5 @@
       "code": 0
     }
   ],
-  "stderr": "--session-id bdca56b6-45e3-4c2e-9527-cd23e0b70e68\n--resume bdca56b6-45e3-4c2e-9527-cd23e0b70e68\nNo conversation found with session ID: bdca56b6-45e3-4c2e-9527-cd23e0b70e68\n--session-id 6e0b4722-bfef-4415-b72a-19267fc0f387\nresult: success is_error=False 'Refund issued for order 42.'\n"
+  "stderr": "--session-id 3af0fdda-7d21-4af0-a303-56376df3cc2f\n--resume 3af0fdda-7d21-4af0-a303-56376df3cc2f\nNo conversation found with session ID: 3af0fdda-7d21-4af0-a303-56376df3cc2f\n--session-id 998a4682-5458-4226-b1f6-aa4faa46f774\nresult: success is_error=False 'Refund issued for order 42.'\n"
 }

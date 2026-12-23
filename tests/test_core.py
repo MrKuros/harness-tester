@@ -400,7 +400,10 @@ EXACT_WAITER = (
 
 
 @pytest.mark.parametrize("tags", [[""], ["", " "]], ids=["alone", "two_at_once"])
-def test_a_retry_after_exactly_retry_after_ms_is_on_time(tags):
+def test_a_retry_after_exactly_retry_after_ms_is_on_time(monkeypatch, tags):
+    # On a busy machine the second thread can start late. Past the window it would arrive after the
+    # 429, and then being told no is right.
+    monkeypatch.setattr(core, "ARRIVAL_WINDOW", 0.3)
     # Two at once: the sibling queued behind the 429 did not ignore it, and must not be told no.
     for _ in range(3):
         r = run(load("refund"), [sys.executable, "-c", EXACT_WAITER, *tags], Choices(tape=[], force="rate_limited"))

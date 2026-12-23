@@ -5,13 +5,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 
-from harness_tester import core
+from harness_tester import core, report as html
 from harness_tester.contracts import hint
 from harness_tester.core import Choices, explore, run, trim
 from harness_tester.matrix import ConfigError
 from harness_tester.scenario import builtin_names, load
+
+
+DEFAULT_WINDOW = core.ARRIVAL_WINDOW
 
 
 def _print_violations(violations: list[dict]) -> None:
@@ -26,6 +30,31 @@ def _print_events(events: list[dict]) -> None:
     for e in events:
         fields = " ".join(f"{k}={json.dumps(v)}" for k, v in e.items() if k != "kind")
         print(f"  {e['kind']:<12} {fields}")
+
+
+def _write_html(path: str | None, r: core.Result, spec: dict, title: str, lead: str, command: list[str],
+                note: str = "") -> None:
+    if not path:
+        return
+    block = html.run_block(r.violations, r.events, spec, html.command(command), html.decisions(trim(r.tape), trim(r.order)),
+                           r.stderr, title="Decision list", note=note)
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(html.page(title, lead, block, ok=not r.violations))
+    except OSError as e:  # the verdict still counts
+        print(f"harness-tester: no report written: {e}", file=sys.stderr)
+        return
+    print(f"report written to {path}")
+
+
+def _run_command(args, r: core.Result) -> list[str]:
+    """The `run` command that repeats `r`."""
+    parts = ["harness-tester", "run", "--scenario", args.scenario, "--tape", ",".join(map(str, trim(r.tape))) or "0"]
+    if trim(r.order):
+        parts += ["--order", ",".join(map(str, trim(r.order)))]
+    if args.window != DEFAULT_WINDOW:
+        parts += ["--window", str(args.window)]
+    return [*parts, "--", *args.harness]
 
 
 def _count(text: str) -> int:
@@ -58,6 +87,9 @@ def _explore(args) -> int:
               "within --window of each other; the replay check below shows whether that held.")
     if report.failure is None:
         print("PASS: no contract violations")
+        if report.clean:
+            _write_html(args.html, report.clean, scenario.spec, f"{scenario.NAME}: passed", f"{report.runs} runs, no check failed. "
+                        "Below: a run where nothing goes wrong.", _run_command(args, report.clean))
         return 0
     shrunk = report.shrunk
     repro = core.repro(scenario, args.harness, shrunk)
@@ -75,6 +107,9 @@ def _explore(args) -> int:
     print(f"repro written to {args.out}; rerun with: harness-tester replay {args.out}\n"
           "(it records the command, not your environment: set variables the harness needs with "
           "`env VAR=value` after --)")
+    _write_html(args.html, shrunk, scenario.spec, f"{scenario.NAME}: failed", f"Found after {report.runs} runs and cut down to the "
+                "shortest decision list that still fails.", ["harness-tester", "replay", args.out],
+                html.replay_note(report.deterministic, report.reproduced))
     return 1
 
 
@@ -99,12 +134,15 @@ def _replay(args) -> int:
               "parallel requests into the fault tape; for a harness that sends parallel requests it may not "
               "replay as recorded.", file=sys.stderr)
     _set_window(max(0.0, float(repro.get("window", core.ARRIVAL_WINDOW))))
-    harness = [os.path.expanduser(a) if a.startswith("~/") else a for a in repro["harness"]]  # repros hide home
+    home = os.path.expanduser("~")  # repros hide it: "~/x", and "VAR=~/x" after env
+    harness = [re.sub(r"(^|[=:])~(?=/)", lambda m: m[1] + home, a) for a in repro["harness"]]
     r = run(load(repro["scenario"]), harness, Choices(tape=repro["tape"], order=repro.get("order", [])),
             repro.get("parallel", False))
     _print_events(r.events)
     if r.stderr.strip():
         print("harness stderr (tail):\n" + r.stderr.strip()[-1500:])
+    _write_html(args.html, r, repro["scenario"], f"{repro['scenario']['name']}: " + ("failed" if r.violations else "passed"),
+                "A replay of a recorded failure.", ["harness-tester", "replay", args.repro])
     expected = {(v["contract"], v["detail"]) for v in repro["violations"]}
     got = {(v["contract"], v["detail"]) for v in r.violations}
     if expected <= got:
@@ -126,6 +164,8 @@ def _run(args) -> int:
     _print_events(r.events)
     if r.stderr.strip():
         print("harness stderr (tail):\n" + r.stderr.strip()[-1500:])
+    _write_html(args.html, r, scenario.spec, f"{scenario.NAME}: " + ("failed" if r.violations else "passed"), "One run.",
+                _run_command(args, r))
     if r.violations:
         print("FAIL")
         _print_violations(r.violations)
@@ -148,7 +188,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="seconds to wait for concurrent requests to arrive together (raise on slow machines "
                         "if parallel requests don't replay identically)")
     e.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
-    m = sub.add_parser("matrix", help="run every harness in a config against every scenario; write a markdown table")
+    m = sub.add_parser("matrix", help="run every harness in a config against every scenario; write a table (MATRIX.md) and a web page (report.html)")
     m.add_argument("config")
     m.add_argument("--out", default="conformance-results")
     m.add_argument("--runs", type=_count, help="seeds per cell (default: the config's runs)")
@@ -164,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
     r = sub.add_parser("replay", help="replay a repro file exactly")
     r.add_argument("repro")
+    for command in (e, t, r):
+        command.add_argument("--html", metavar="FILE", help="also write the result as a web page (one file)")
     args = parser.parse_args(argv)
     if args.command in ("explore", "run"):
         if args.harness[:1] == ["--"]:
@@ -172,6 +214,10 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("give the harness command after --, e.g. -- python my_harness.py")
     if args.command == "explore" and not os.path.isdir(os.path.dirname(os.path.abspath(args.out))):
         parser.error(f"--out {args.out}: directory does not exist")  # before the runs, not after
+    if getattr(args, "html", None) and not os.path.isdir(os.path.dirname(os.path.abspath(args.html))):
+        parser.error(f"--html {args.html}: directory does not exist")
+    if getattr(args, "html", None) and os.path.isdir(args.html):
+        parser.error(f"--html {args.html}: is a directory, give a file name")
     try:
         if args.command == "explore":
             return _explore(args)

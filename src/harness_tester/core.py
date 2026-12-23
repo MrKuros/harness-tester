@@ -805,6 +805,7 @@ class Survey:
     only_mistakes: Counter = field(default_factory=Counter)  # mistake kind -> runs where mistakes were the only faults
     only_kills: Counter = field(default_factory=Counter)  # "point:kill" -> runs where kills were the only faults
     offered: set = field(default_factory=set)  # every fault some run could have injected
+    clean_run: Result | None = None  # the first run, with no fault injected
     alone: Counter = field(default_factory=Counter)  # "point:fault" -> runs where it was the only fault
 
 
@@ -819,6 +820,7 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     # per fault that run could have injected, forced at its first chance and alone. So every kind
     # of fault the harness can reach is tried at least once, however the seeds fall.
     clean = run(scenario, cmd, Choices(tape=[]), out.overlap)
+    out.clean_run = clean
     plan = [Choices(tape=[], force=kind) for kind in clean.offered]
     # A second, different answer: the desk said yes, the harness was killed right after the effect,
     # and the desk says no when asked again. A harness should keep the first answer, not ask twice.
@@ -864,6 +866,7 @@ class Report:
     deterministic: bool | None = None
     overlap: bool = False
     reproduced: bool | None = None
+    clean: Result | None = None  # the run with no fault injected
 
 
 def explore(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0, p: float = 0.3) -> Report:
@@ -871,7 +874,7 @@ def explore(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0
     s = survey(scenario, cmd, runs, seed, p, stop=True)
     f = next(iter(s.findings.values()), None)
     return Report(s.runs, s.coverage, f and f.first, f and f.shrunk, f and f.deterministic, s.overlap,
-                  f and f.reproduced)
+                  f and f.reproduced, s.clean_run)
 
 
 REPRO_VERSION = 2  # 2: delivery order has its own decision stream (`order`)
@@ -885,12 +888,12 @@ def repro(scenario: ModuleType, cmd: list[str], r: Result) -> dict:
             "stderr": _private(r.stderr)}
 
 
-def _private(value):
+def _private(value, home: str = "~"):
     """Repros get shared: the user's home and working folder become `~` and `.`. Whole folder
     names only, the longer path first (the working folder is usually inside home)."""
     if isinstance(value, list):
-        return [_private(v) for v in value]
-    for path, short in sorted(((os.getcwd(), "."), (os.path.expanduser("~"), "~")), key=lambda p: -len(p[0])):
+        return [_private(v, home) for v in value]
+    for path, short in sorted(((os.getcwd(), "."), (os.path.expanduser("~"), home)), key=lambda p: -len(p[0])):
         if path.rstrip("/"):  # never "/"
             value = re.sub(re.escape(path.rstrip("/")) + r"(?=/|\b|$)", short, value)
     return value
