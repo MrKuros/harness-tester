@@ -10,6 +10,8 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-23
+
 Milestones M15 and M16: the GitHub Action and the showdown page.
 
 ### Added
@@ -623,6 +625,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.16.0 | `v0.16.0` | (the commit that sets the version to 0.16.0) | M15 and M16: the GitHub Action, the showdown page |
 | 0.15.0 | `v0.15.0` | (the commit that sets the version to 0.15.0) | Parallel runs in `explore`, `matrix --reuse` |
 | 0.14.0 | `v0.14.0` | (the commit that sets the version to 0.14.0) | M14: the HTML report |
 | 0.13.0 | `v0.13.0` | (the commit that sets the version to 0.13.0) | M13: approvals in the coding-agent CLIs |
@@ -639,7 +642,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/MrKuros/harness-tester/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/MrKuros/harness-tester/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/MrKuros/harness-tester/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/MrKuros/harness-tester/compare/v0.12.0...v0.13.0
