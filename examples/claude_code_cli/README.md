@@ -22,7 +22,7 @@ The CLI owns everything important:
 `harness.py` is a thin wrapper. It uses only the Python standard library. It turns the tester's
 settings into CLI flags:
 
-- **Bare mode.** `--bare` is the mode the CLI's docs recommend for scripts. It skips hooks,
+- **Bare mode.** (Not with approvals, see below.) `--bare` is the mode the CLI's docs recommend for scripts. It skips hooks,
   plugins, `CLAUDE.md` files and other things the CLI would find on its own. It never reads saved
   logins or the system keychain. The API key comes only from `ANTHROPIC_API_KEY`.
 - **The refund tools.** They come from the tester's MCP server. MCP (Model Context Protocol) is a
@@ -38,6 +38,14 @@ settings into CLI flags:
 - **Shell scenarios.** In `refund_shell` (the tester sets `HT_SHELL=1`) there is no MCP server. The
   model reaches the refund service with `curl`, through the CLI's built-in `Bash` tool
   (`--tools Bash --allowedTools Bash`).
+- **Approvals.** With `CLI_APPROVALS=1`, a `PreToolUse` hook ([approval_hook.py](../approval_hook.py))
+  asks the tester's approval desk, which plays the human, before each refund. A hook is a command the
+  CLI runs before a tool call; exit code 2 blocks the call. `--bare` skips hooks, so the wrapper
+  passes `--settings` with the hook instead. The config folder is empty either way, and
+  `--setting-sources ""` keeps other settings files out. This is a different mode: the CLI adds more
+  text to its system prompt, and it no longer promises to skip the keychain (`--bare` does). By
+  default the CLI runs the tool anyway when a hook breaks or times out: only exit code 2 blocks. So
+  the wrapper turns every hook failure into a 2.
 - **Other flags.** `--output-format json` (one JSON result at the end) and `--max-turns 8`. The CLI
   runs in an empty folder inside `$HT_WORKDIR`.
 - **Crash recovery.** A session is one conversation, with its own id. The wrapper picks the id and
@@ -141,14 +149,16 @@ Matrix run: 40 seeds per scenario, plus the forced single-fault runs (58 runs ea
 | `refund`, `refund_pair` | `one_refund_per_order_id` | FAIL | `[0, 0, 2]` | Kill right after the refund. The restart has no record of the refund, so the model asks again and the customer is paid twice. A lost ack (`[0, 0, 1]`) does the same. |
 | `refund`, `refund_pair` | `same_end_state` | FAIL | `[0, 0, 2]` | The same double refund. |
 | `refund_lookup` | `one_refund_per_order_id`, `same_end_state` | FAIL | `[0, 0, 2]` | The model could look the refund up, but the restart lost the call, so it does not know there is anything to look up. |
-| `refund_shell` | `one_refund_per_order_id` | FAIL, not every time | `[7, 4, 0, 0, 0, 2]` | A race, see below. |
-| all four | all other checks | PASS | | Retries, model mistakes, Ctrl-C and honest exit codes all work. |
+| `refund_shell` | `one_refund_per_order_id`, `same_end_state` | FAIL, not every time | `[0, 0, 0, 2]` | A race, see below. |
+| `refund_approval` | `one_refund_per_order_id`, `same_end_state` | FAIL | `[0, 0, 0, 2]` | The same double refund. The second one is asked for and approved on its own. |
+| all five | all other checks | PASS | | Retries, model mistakes, Ctrl-C and honest exit codes all work. |
 
 In `refund_shell`, a kill right after the refund is a race. The CLI saves its transcript in the
 background while the command runs. If the call was saved in time, the resumed model sees it, looks
 the refund up and stops. If not, it pays again. In repeated runs the customer was paid twice in 1 of
 24 with tape `[0, 0, 0, 2]`, and in 7 of 16 with `[7, 4, 0, 0, 0, 2]`, where two model mistakes come
-first. So the matrix marks this repro ⚠: replaying it does not always fail.
+first. So the matrix may mark this repro ⚠, and the tape it shows can change from one matrix run to
+the next: replaying it does not always fail.
 
 What this means: the CLI on its own has no way to make a tool call safe to repeat. It saves the
 transcript too late to know, after a kill, that a refund already went through. It does not retry a

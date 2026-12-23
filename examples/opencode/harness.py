@@ -10,8 +10,9 @@ $XDG_DATA_HOME/opencode). This file only writes its config and starts the CLI.
   the MCP name the fake model knows. Permission: every tool is denied except the scenario's
   (`refund`, and `find_refund` for the lookup scenario).
 - In a shell scenario (HT_SHELL=1) there is no MCP server and only the built-in `bash` tool is allowed.
+- CLI_APPROVALS=1 adds a plugin (approval_plugin.js) that asks the approval desk before a refund.
 - Isolation: a fresh environment (PATH, locale, the tester's variables, its base URL and dummy key);
-  HOME, XDG_* and TMPDIR live in $HT_WORKDIR; models.dev, autoupdate, sharing, plugins, LSP
+  HOME, XDG_* and TMPDIR live in $HT_WORKDIR; models.dev, autoupdate, sharing, plugins (except the one for CLI_APPROVALS=1), LSP
   downloads and the npm registry are switched off or pointed at a dead port, and so is any request
   that leaves 127.0.0.1 (a proxy that does not exist).
 - Crash recovery: opencode's own resume. If `opencode session list` shows a session, the restart
@@ -21,6 +22,7 @@ Exit 0 = opencode exited 0 (the session went idle with no error), 2 = anything e
 """
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -29,6 +31,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OPENCODE = HERE / "node_modules" / "opencode-ai" / "bin" / "opencode.exe"
 WORK = Path(os.environ["HT_WORKDIR"]).resolve()
+APPROVALS = os.environ.get("CLI_APPROVALS") == "1"
 DEAD = "http://127.0.0.1:9"  # discard port: nothing listens, so a request fails at once
 
 
@@ -52,6 +55,8 @@ def env() -> dict:
         NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost",
         PWD=str(WORK),  # `opencode run` takes its project directory from $PWD (run.ts), not the real cwd
     )
+    if APPROVALS:
+        del e["OPENCODE_PURE"]  # it turns off all plugins, also the one write_config adds
     return e
 
 
@@ -73,6 +78,14 @@ def write_config():
     d = WORK / "config" / "opencode"
     d.mkdir(parents=True, exist_ok=True)
     (d / "opencode.json").write_text(json.dumps(cfg, indent=2))
+    if APPROVALS:
+        (d / "plugin").mkdir(exist_ok=True)
+        shutil.copy(HERE / "approval_plugin.js", d / "plugin")
+        # With a plugin, opencode first waits for npm to install @opencode-ai/plugin (types only, not
+        # used here), and npm cannot reach the network. A lock file that lists it means "done".
+        (d / "node_modules").mkdir(exist_ok=True)
+        (d / "package-lock.json").write_text(json.dumps(
+            {"lockfileVersion": 3, "packages": {"": {"dependencies": {"@opencode-ai/plugin": "*"}}}}))
 
 
 def has_session(e: dict) -> bool:
@@ -94,6 +107,8 @@ def main() -> int:
     args = ["--continue", "Continue."] if resume else ["--title", "refund", os.environ["HT_TASK"]]
     cmd = [str(OPENCODE), "run", "--model", "sim/sim", *args]
     print(f"run: resume={resume}", file=sys.stderr)
+    loaded = WORK / "approval-plugin-loaded"
+    loaded.unlink(missing_ok=True)
     p = subprocess.Popen(cmd, cwd=WORK, env=e)
     try:
         code = p.wait()
@@ -106,6 +121,9 @@ def main() -> int:
         print(f"interrupted: opencode exit {code}", file=sys.stderr)
         return 130
     print(f"opencode exit {code}", file=sys.stderr)
+    if APPROVALS and code == 0 and not loaded.exists():
+        print("setup problem, not opencode's fault: the approval plugin did not load", file=sys.stderr)
+        return 2
     return 0 if code == 0 else 2
 
 

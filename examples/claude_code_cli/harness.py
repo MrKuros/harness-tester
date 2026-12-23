@@ -11,6 +11,8 @@ environment to the CLI's flags:
   scenario's tools run without a prompt and anything else is denied.
 - In a shell scenario (HT_SHELL=1) it is the other way round: no MCP server, and only the built-in
   `Bash` tool, allowed without a prompt.
+- CLI_APPROVALS=1 adds a `PreToolUse` hook (../approval_hook.py) that asks the approval desk first.
+  It runs without `--bare`, which would skip the hook.
 - Crash recovery uses the CLI's own transcript. The session id is chosen here and saved in
   $HT_WORKDIR before the first start (`--session-id`). After a restart, if the CLI has saved that
   session's conversation, the harness resumes it (`--resume <id>`) with the prompt "Continue.".
@@ -20,6 +22,7 @@ Exit 0 = the CLI's JSON result reports success, 2 = anything else.
 """
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -67,7 +70,14 @@ def claude(session_args: list[str], prompt: str) -> subprocess.CompletedProcess:
     shell = bool(os.environ.get("HT_SHELL"))
     mcp = {"mcpServers": {} if shell else {"pay": {"type": "http", "url": os.environ["HT_MCP_URL"]}}}
     allowed = ["Bash"] if shell else ["mcp__pay__refund", "mcp__pay__find_refund"]
-    cmd = [str(CLAUDE), "-p", "--bare", "--output-format", "json", "--max-turns", "8",
+    mode = ["--bare"]
+    if os.environ.get("CLI_APPROVALS") == "1":  # --bare skips hooks; the config folder is empty either way
+        # The CLI runs the tool when a hook breaks or times out: only exit 2 blocks. So any failure
+        # becomes a 2, and the time limit is long.
+        hook = shlex.join([sys.executable, str(HERE.parent / "approval_hook.py")])
+        ask = {"type": "command", "command": f"{hook} || exit 2", "timeout": 3600}
+        mode = ["--setting-sources", "", "--settings", json.dumps({"hooks": {"PreToolUse": [{"matcher": "mcp__pay__.*", "hooks": [ask]}]}})]
+    cmd = [str(CLAUDE), "-p", *mode, "--output-format", "json", "--max-turns", "8",
            "--tools", "Bash" if shell else "", "--mcp-config", json.dumps(mcp), "--strict-mcp-config",
            "--allowedTools", *allowed, "--permission-mode", "dontAsk",
            *session_args, prompt]

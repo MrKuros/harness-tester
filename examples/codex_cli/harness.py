@@ -12,6 +12,7 @@ writes Codex's config and picks the command:
 - In a shell scenario (HT_SHELL=1) there is no MCP server, and Codex's own `exec_command` does the
   work. Codex's sandbox blocks the network, 127.0.0.1 included, so it is off then
   (`danger-full-access`). The fake model only ever asks for `curl` to the tester.
+- CLI_APPROVALS=1 adds a `PreToolUse` hook (../approval_hook.py) that asks the approval desk first.
 - First start: `codex exec "$HT_TASK"`. After a kill, if Codex has saved a rollout:
   `codex exec resume --last "Continue."`. Otherwise it starts over.
 - Codex runs with a fresh environment: HOME, CODEX_HOME, XDG_* and TMPDIR all live in $HT_WORKDIR,
@@ -22,6 +23,7 @@ Exit 0 = `codex exec` exited 0 (the turn completed), 2 = anything else.
 """
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -73,6 +75,17 @@ approval_mode = "approve"
 approval_mode = "approve"
 """
 
+APPROVALS = f"""
+[[hooks.PreToolUse]]
+matcher = "mcp__pay__.*"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = {toml_str(shlex.join([sys.executable, str(Path(__file__).resolve().parent.parent / "approval_hook.py")]))}
+onFailure = "block"  # the default runs the tool when the hook breaks
+timeout = 3600
+""" if os.environ.get("CLI_APPROVALS") == "1" else ""
+
 
 def env() -> dict:
     """A fresh environment: nothing from the user's shell reaches Codex except PATH and locale."""
@@ -95,11 +108,13 @@ def main() -> int:
         print("codex is not installed: run `npm ci` in examples/codex_cli", file=sys.stderr)
         return 2
     env_ = env()
-    (CODEX_HOME / "config.toml").write_text(CONFIG if SHELL else CONFIG + MCP)
+    (CODEX_HOME / "config.toml").write_text((CONFIG if SHELL else CONFIG + MCP) + APPROVALS)
+    # Codex runs a hook only after a person trusted it once, which a script cannot do.
+    trust = ["--dangerously-bypass-hook-trust"] if APPROVALS else []
     if any((CODEX_HOME / "sessions").rglob("rollout-*.jsonl")):  # the working dir is $HT_WORKDIR
-        cmd = [str(CODEX), "exec", "resume", "--last", "--skip-git-repo-check", "Continue."]
+        cmd = [str(CODEX), "exec", *trust, "resume", "--last", "--skip-git-repo-check", "Continue."]
     else:
-        cmd = [str(CODEX), "exec", "--skip-git-repo-check", os.environ["HT_TASK"]]
+        cmd = [str(CODEX), "exec", *trust, "--skip-git-repo-check", os.environ["HT_TASK"]]
     print(f"run: {' '.join(cmd[1:-1])}", file=sys.stderr)
     # Ctrl-C reaches the whole process group; Codex handles it. Wait for it instead of dying first.
     signal.signal(signal.SIGINT, lambda *_: None)

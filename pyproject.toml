@@ -38,7 +38,10 @@ Changelog = "https://github.com/MrKuros/harness-tester/blob/main/CHANGELOG.md"
 harness-tester = "harness_tester.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pytest>=8",
+    "pytest-xdist>=3.9.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.8,<0.12"]

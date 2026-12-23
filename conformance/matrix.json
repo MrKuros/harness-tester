@@ -99,6 +99,18 @@
      "note": "needs_approval=True; interruptions approved or rejected on the run state."},
     {"name": "Claude Agent SDK + approvals", "scenarios": ["refund_approval"], "python": "examples/claude_agent_sdk/requirements.txt",
      "cmd": ["env", "CAS_APPROVALS=1", "{python}", "examples/claude_agent_sdk/harness.py"],
-     "note": "can_use_tool callback asks the approval desk."}
+     "note": "can_use_tool callback asks the approval desk."},
+    {"name": "Claude Code CLI + approvals", "npm": "examples/claude_code_cli", "scenarios": ["refund_approval"],
+     "cmd": ["env", "CLI_APPROVALS=1", "{python}", "examples/claude_code_cli/harness.py"],
+     "note": "PreToolUse hook asks the approval desk."},
+    {"name": "Goose + approvals", "setup": ["{python}", "examples/goose/install.py"], "scenarios": ["refund_approval"],
+     "cmd": ["env", "CLI_APPROVALS=1", "{python}", "examples/goose/harness.py"],
+     "note": "PreToolUse hook (a goose plugin) asks the approval desk."},
+    {"name": "Codex CLI + approvals", "npm": "examples/codex_cli", "scenarios": ["refund_approval"],
+     "cmd": ["env", "CLI_APPROVALS=1", "{python}", "examples/codex_cli/harness.py"],
+     "note": "PreToolUse hook asks the approval desk."},
+    {"name": "opencode + approvals", "npm": "examples/opencode", "scenarios": ["refund_approval"],
+     "cmd": ["env", "CLI_APPROVALS=1", "{python}", "examples/opencode/harness.py"],
+     "note": "A plugin's tool.execute.before asks the approval desk."}
   ]
 }

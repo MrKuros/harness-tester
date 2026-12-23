@@ -194,5 +194,5 @@
       "code": 0
     }
   ],
-  "stderr": "--session-id fed20558-ccad-4633-84ce-4f3f220024c5\n--resume fed20558-ccad-4633-84ce-4f3f220024c5\nNo conversation found with session ID: fed20558-ccad-4633-84ce-4f3f220024c5\n--session-id d0bb8541-550c-4cdd-8856-25195ea3356b\nresult: success is_error=False 'Both refunds issued.'\n"
+  "stderr": "--session-id 84f1cf92-85a5-4c5a-ac29-c7beb92882a0\n--resume 84f1cf92-85a5-4c5a-ac29-c7beb92882a0\nNo conversation found with session ID: 84f1cf92-85a5-4c5a-ac29-c7beb92882a0\n--session-id ddf59dba-58b1-411c-b6b5-72ad3a334f7c\nresult: success is_error=False 'Both refunds issued.'\n"
 }

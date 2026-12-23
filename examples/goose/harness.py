@@ -9,6 +9,7 @@ its data dir). This file only sets it up and starts `goose run`:
 - Tool: the tester's MCP server ($HT_MCP_URL) as a Streamable HTTP extension in config.yaml, the
   only extension there, so the scenario's tools are the only ones. GOOSE_MODE=auto runs tools without asking.
 - In a shell scenario (HT_SHELL=1) the only extension is goose's own `developer`, with only `shell`.
+- CLI_APPROVALS=1 adds a `PreToolUse` hook (../approval_hook.py) that asks the approval desk first.
 - Crash recovery: the session is named "ht". If goose has saved that session with at least one
   message, the restart runs `goose run --session-id <its id> --resume` with the prompt "Continue.".
   Otherwise it starts over with $HT_TASK.
@@ -20,6 +21,7 @@ Exit 0 = goose exited 0 and its JSON output says "completed", 2 = anything else.
 """
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -76,6 +78,12 @@ def goose_env() -> dict:
     config.parent.mkdir(exist_ok=True)
     extension = DEVELOPER if os.environ.get("HT_SHELL") else MCP.format(uri=json.dumps(os.environ["HT_MCP_URL"]))
     config.write_text(CONFIG.format(model=MODEL) + extension)
+    if os.environ.get("CLI_APPROVALS") == "1":  # goose takes hooks from plugins in ~/.agents/plugins
+        ask = {"type": "command", "on_failure": "block", "timeout": 3600,  # by default a broken hook lets the tool run
+               "command": shlex.join([sys.executable, str(Path(__file__).resolve().parent.parent / "approval_hook.py")])}
+        hooks = dirs["HOME"] / ".agents" / "plugins" / "approval" / "hooks" / "hooks.json"
+        hooks.parent.mkdir(parents=True, exist_ok=True)
+        hooks.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "mcp__.*", "hooks": [ask]}]}}))
     return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "NO_COLOR": "1",
             **{k: str(v) for k, v in dirs.items()},
             "OPENAI_BASE_URL": os.environ["OPENAI_BASE_URL"], "OPENAI_API_KEY": "sim",

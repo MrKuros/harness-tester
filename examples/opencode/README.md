@@ -39,6 +39,14 @@ platform (`opencode-linux-x64` and so on), and npm picks the right one. So `npm 
 - **Shell scenarios.** In `refund_shell` (the tester sets `HT_SHELL=1`) there is no MCP server. The
   model reaches the refund service with `curl`, through opencode's built-in `bash` tool, the only one
   allowed then.
+- **Approvals.** With `CLI_APPROVALS=1`, a small plugin ([approval_plugin.js](approval_plugin.js))
+  asks the tester's approval desk, which plays the human, before each refund. opencode calls the
+  plugin's `tool.execute.before` before each tool call; an error thrown there blocks the call. When
+  a plugin is present, opencode first waits for npm to install `@opencode-ai/plugin`. There is no
+  network here, so it would wait over a minute, longer than the tester allows. The harness writes a lock file that lists the package, so
+  opencode skips the install. opencode also carries on without a plugin that fails to load, so tools
+  would then run without approval. The plugin leaves a file when it loads, and the harness exits 2
+  if that file is missing.
 - **Crash recovery.** This uses opencode's own resume. On each start, the harness asks
   `opencode session list --format json` whether a session exists. If not, it runs
   `opencode run --title refund "<task>"`. If yes, it runs `opencode run --continue "Continue."`,
@@ -163,6 +171,9 @@ and `refund_lookup`, 59 of `refund_pair`). ✓ means it passed in every run.
 | `results_match_calls` | ✓ | ✓ | ✓ | ✓ |
 | `same_end_state` | ✗ `[0, 0, 2]` | ✗ `[10]` | ✓ | ✓ |
 | `bounded_model_call`, `bounded_tool_request` | ✓ | ✓ | ✓ | ✓ |
+
+`refund_approval` gives the same results as `refund` (tape `[0, 0, 0, 2]` for the double refund). A
+"no" is always respected.
 
 What this means: opencode's session store is written early enough. The call is on disk before the
 tool runs. But a resume does not use that. It tells the model the call was interrupted, and nothing

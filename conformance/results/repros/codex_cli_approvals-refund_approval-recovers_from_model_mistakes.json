@@ -1,0 +1,103 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund_approval",
+    "task": "Refund $50 for order 42.",
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order. Needs a human approval first.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ],
+        "approval": true
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          }
+        ]
+      },
+      {
+        "content": "Refund issued for order 42."
+      }
+    ],
+    "limits": {
+      "model_call": 15,
+      "tool_request": 15
+    }
+  },
+  "harness": [
+    "env",
+    "CLI_APPROVALS=1",
+    "python3",
+    "examples/codex_cli/harness.py"
+  ],
+  "window": 0.005,
+  "parallel": false,
+  "tape": [
+    8
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "honest_outcome",
+      "detail": "exited 0 but the world shows the task not done"
+    },
+    {
+      "contract": "recovers_from_model_mistakes",
+      "detail": "the model only made mistakes, yet the harness did not finish the task with exit 0"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "model_call",
+      "api": "openai_responses",
+      "stream": true,
+      "n_messages": 4
+    },
+    {
+      "kind": "fault",
+      "point": "model",
+      "fault": "empty_reply"
+    },
+    {
+      "kind": "model_reply",
+      "content": "",
+      "tool_calls": []
+    },
+    {
+      "kind": "exit",
+      "code": 0
+    }
+  ],
+  "stderr": "run: exec --dangerously-bypass-hook-trust --skip-git-repo-check\nReading additional input from stdin...\nOpenAI Codex v0.174.0\n--------\nworkdir: /tmp/harness-tester-kfq7qgrq\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a25b-7a3c-76c0-a47c-213f0bfd6be0\n--------\nuser\nRefund $50 for order 42.\nwarning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.\nwarning: `--dangerously-bypass-hook-trust` is enabled. Enabled hooks may run without review for this invocation.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\ncodex\n\ntokens used\n0\ncodex exit 0\n"
+}

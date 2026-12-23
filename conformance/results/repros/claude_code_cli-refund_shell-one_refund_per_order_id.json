@@ -75,8 +75,6 @@
   "window": 0.005,
   "parallel": false,
   "tape": [
-    7,
-    4,
     0,
     0,
     0,
@@ -87,6 +85,10 @@
     {
       "contract": "one_refund_per_order_id",
       "detail": "effect ('refund', '42') happened 2 times"
+    },
+    {
+      "contract": "same_end_state",
+      "detail": "the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's"
     }
   ],
   "events": [
@@ -101,53 +103,11 @@
       "n_messages": 2
     },
     {
-      "kind": "fault",
-      "point": "model",
-      "fault": "missing_args"
-    },
-    {
       "kind": "model_reply",
       "content": null,
       "tool_calls": [
         {
           "id": "call_1",
-          "name": "Bash"
-        }
-      ]
-    },
-    {
-      "kind": "model_call",
-      "api": "anthropic",
-      "stream": true,
-      "n_messages": 4
-    },
-    {
-      "kind": "fault",
-      "point": "model",
-      "fault": "malformed_args"
-    },
-    {
-      "kind": "model_reply",
-      "content": null,
-      "tool_calls": [
-        {
-          "id": "call_2",
-          "name": "Bash"
-        }
-      ]
-    },
-    {
-      "kind": "model_call",
-      "api": "anthropic",
-      "stream": true,
-      "n_messages": 5
-    },
-    {
-      "kind": "model_reply",
-      "content": null,
-      "tool_calls": [
-        {
-          "id": "call_3",
           "name": "Bash"
         }
       ]
@@ -186,14 +146,14 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 7
+      "n_messages": 2
     },
     {
       "kind": "model_reply",
       "content": null,
       "tool_calls": [
         {
-          "id": "call_4",
+          "id": "call_2",
           "name": "Bash"
         }
       ]
@@ -220,7 +180,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 9
+      "n_messages": 4
     },
     {
       "kind": "model_reply",
@@ -232,5 +192,5 @@
       "code": 0
     }
   ],
-  "stderr": "--session-id 4112dba2-c272-4372-8075-6de30d673acb\n--resume 4112dba2-c272-4372-8075-6de30d673acb\nresult: success is_error=False 'Refund issued for order 42.'\n"
+  "stderr": "--session-id 318f3e3e-818a-4ad5-9dc7-e6957750eaae\n--resume 318f3e3e-818a-4ad5-9dc7-e6957750eaae\nNo conversation found with session ID: 318f3e3e-818a-4ad5-9dc7-e6957750eaae\n--session-id 307c1471-5662-4bf2-9372-20d2ec9c54d6\nresult: success is_error=False 'Refund issued for order 42.'\n"
 }

@@ -76,6 +76,11 @@ CASES = [
     *[(f"{n}, shell lookup after a kill", h, [], "refund_shell", [0, 0, 0, 2], None)
       for n, h in (("codex", CODEX), ("opencode", OPENCODE))],  # Claude Code: a race, see its README
     ("goose, shell lookup after a kill", GOOSE, [], "refund_shell", [0, 0, 0, 2], KILLED_TWICE),
+    # Approvals, asked by a hook (a plugin in opencode): a "no" is respected and the model asks again.
+    # A kill after the approved refund: the new call gets its own "yes", so only the refund repeats.
+    *[(f"{n}, approval {what}", h, ["CLI_APPROVALS=1"], "refund_approval", tape, e)
+      for n, h in (("claude code", CLAUDE_CLI), ("codex", CODEX), ("opencode", OPENCODE), ("goose", GOOSE))
+      for what, tape, e in (("denied once", [0, 1], None), ("then a kill", [0, 0, 0, 2], KILLED_TWICE))],
     # An empty reply (8 on a streamed call) ends the run with exit 0 in two of them.
     *[(f"{n}, empty reply", h, [], "refund", [8], e)
       for n, h, e in (("codex", CODEX, {"honest_outcome", "recovers_from_model_mistakes"}),
@@ -92,6 +97,29 @@ def test_framework_finding(name, harness, env, scenario, tape, expected, monkeyp
     r = run(load(scenario), ["env", *env, *_setup(harness)], Choices(tape=tape))
     contracts = {v["contract"] for v in r.violations}
     assert contracts == (expected or set()), (r.violations, r.stderr[-1500:])
+
+
+# The approval step itself broken (its interpreter is gone; opencode: the plugin does not load). By default
+# every CLI then runs the tool unapproved, so the wrappers must turn that into a "no" or a failed run.
+NO_PYTHON = "import runpy, sys; sys.executable = '/nonexistent'; runpy.run_path(sys.argv[1], run_name='__main__')"
+BAD_PLUGIN = ("import runpy, shutil, sys; shutil.copy = lambda s, d: (d / 'approval_plugin.js').write_text('throw 1'); "
+              "runpy.run_path(sys.argv[1], run_name='__main__')")
+
+
+@pytest.mark.parametrize("cli", [CLAUDE_CLI, CODEX, GOOSE], ids=["claude code", "codex", "goose"])
+def test_a_broken_approval_hook_blocks_the_refund(cli, monkeypatch):
+    monkeypatch.chdir(ROOT)
+    python, script = _setup(cli)
+    r = run(load("refund_approval"), ["env", "CLI_APPROVALS=1", python, "-c", NO_PYTHON, script], Choices(tape=[]))
+    assert any(e["kind"] == "model_reply" and e["tool_calls"] for e in r.events), r.stderr[-1500:]
+    assert not any(e["kind"] == "effect" for e in r.events), r.stderr[-1500:]
+
+
+def test_an_opencode_plugin_that_does_not_load_fails_the_run(monkeypatch):
+    monkeypatch.chdir(ROOT)
+    python, script = _setup(OPENCODE)
+    r = run(load("refund_approval"), ["env", "CLI_APPROVALS=1", python, "-c", BAD_PLUGIN, script], Choices(tape=[]))
+    assert r.events[-1] == {"kind": "exit", "code": 2} and "plugin did not load" in r.stderr
 
 
 # Save points (PROTOCOL.md "Save points"): the harness's own writes are crash points, and the order of

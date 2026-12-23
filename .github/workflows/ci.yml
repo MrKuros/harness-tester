@@ -38,4 +38,4 @@ jobs:
         run: uvx ruff check --select F,E9 src tests examples --exclude node_modules
 
       - name: Test
-        run: uv run pytest -q
+        run: uv run pytest -q -n 4

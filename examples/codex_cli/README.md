@@ -46,6 +46,11 @@ command-line program. Codex owns everything important:
   sandbox blocks all network access from commands, 127.0.0.1 included, so the harness turns it off
   there (`sandbox_mode = "danger-full-access"`). The fake model asks for nothing but `curl` to the
   tester.
+- **Approvals.** With `CLI_APPROVALS=1`, a `PreToolUse` hook ([approval_hook.py](../approval_hook.py))
+  asks the tester's approval desk, which plays the human, before each refund. A hook is a command
+  Codex runs before a tool call; exit code 2 blocks the call. By default Codex runs the tool anyway
+  when a hook breaks, so the config sets `onFailure = "block"`. Codex also wants a person to trust a
+  new hook once, which a script cannot do, so the harness passes `--dangerously-bypass-hook-trust`.
 - **Crash recovery.** The first start runs `codex exec "$HT_TASK"`. After a kill, if Codex has
   saved a rollout, the harness runs `codex exec resume --last "Continue."`. This is Codex's own way
   to continue the latest session. If there is no rollout yet, it starts over with the task.
@@ -152,7 +157,8 @@ wrong. 0 means nothing goes wrong.
 | `recovers_from_model_mistakes` | FAIL `[8]` | FAIL `[8]` | FAIL `[8]` | The same empty reply. |
 | all other checks | pass | pass | pass | |
 
-`refund_shell` gives the same results as `refund_lookup`.
+`refund_shell` gives the same results as `refund_lookup`, and `refund_approval` the same as `refund`
+(tape `[0, 0, 0, 2]` for the double refund). A "no" is always respected.
 
 What this means: Codex saves the tool call before it runs it, which is better than saving it late.
 But it never runs an interrupted call again with the same id, and it does not send a key the
