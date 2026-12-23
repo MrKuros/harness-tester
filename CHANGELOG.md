@@ -10,6 +10,30 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-23
+
+Milestone M12: effects through the harness's own shell tool.
+
+### Added
+
+- Shell scenarios (`"shell": true`, built in: `refund_shell`). The scripted
+  model asks the harness's own shell tool to run `curl` against the fake
+  service, the way a coding agent really works. The tester sets `HT_SHELL=1`.
+- A Ctrl-C while a shell command is running. If the command outlives it,
+  `stops_after_cancel` fails, even when the harness itself has exited.
+- The toy harness gets a shell tool and two bug switches, `orphan_shell` and
+  `rerun_shell`.
+- `refund_shell` in the matrix for the toy, Claude Code, Codex, opencode and
+  Goose.
+
+### Findings
+
+- Ctrl-C stops `opencode run` but not the shell command it is running: the
+  refund is paid after the Ctrl-C. Claude Code, Codex and Goose stop it.
+- After a kill right after a shell refund, Claude Code sometimes pays twice (1
+  of 24 runs, 7 of 16 with two model mistakes first): it saves its transcript
+  in the background. Goose always does. Codex and opencode check first.
+
 ## [0.11.0] - 2026-12-23
 
 Milestone M11: testing coding-agent CLIs.
@@ -520,6 +544,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.12.0 | `v0.12.0` | (the commit that sets the version to 0.12.0) | M12: shell scenarios |
 | 0.11.0 | `v0.11.0` | (the commit that sets the version to 0.11.0) | M11: coding-agent CLIs in the matrix |
 | 0.10.0 | `v0.10.0` | (the commit that sets the version to 0.10.0) | Matrix results for M10 |
 | 0.9.0 | `v0.9.0` | (the commit that sets the version to 0.9.0) | Matrix results for M9 |
@@ -532,7 +557,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/MrKuros/harness-tester/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/MrKuros/harness-tester/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/MrKuros/harness-tester/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/MrKuros/harness-tester/compare/v0.8.0...v0.9.0
