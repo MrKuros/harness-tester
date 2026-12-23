@@ -3,7 +3,7 @@ description: Crash-test an AI agent harness and upload a report of what failed
 branding: {icon: zap, color: yellow}
 inputs:
   command:
-    description: The command that starts your harness, for example "python my_harness.py"
+    description: The command that starts your harness, for example "python my_harness.py" or "env DEBUG=1 node agent.js". No secrets, it ends up in the report
     required: true
   scenario:
     description: A built-in scenario or the path of a scenario file
@@ -18,7 +18,7 @@ inputs:
     description: Where to run the command
     default: "."
   artifact-name:
-    description: Name of the uploaded report. Give each job its own name
+    description: Name of the uploaded report. Give each use its own name
     default: harness-tester-report
 runs:
   using: composite
@@ -32,7 +32,7 @@ runs:
     # Its own environment: `python` in the command stays the one the job set up.
     - name: Install harness-tester
       shell: bash
-      run: UV_TOOL_DIR="$RUNNER_TEMP/ht/tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/ht/bin" uv tool install --quiet --force "$GITHUB_ACTION_PATH"
+      run: UV_TOOL_DIR="$RUNNER_TEMP/ht/tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/ht/bin" uv tool install --quiet --force --python 3.12 "$GITHUB_ACTION_PATH"
     - name: Crash-test the harness
       shell: bash
       working-directory: ${{ inputs.working-directory }}

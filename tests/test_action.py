@@ -21,6 +21,7 @@ def test_the_action_reports_each_outcome(tmp_path, command, code, said):
     work, temp, summary = tmp_path / "work", tmp_path / "temp", tmp_path / "summary.md"
     work.mkdir(), (temp / "ht" / "bin").mkdir(parents=True), (temp / "ht" / "out").mkdir()
     (temp / "ht" / "out" / "report.html").write_text("from an earlier use")
+    (work / "harness-tester-repro.json").write_text("mine")
     tester = temp / "ht" / "bin" / "harness-tester"
     tester.write_text(f"#!/bin/sh\nexec {sys.executable} -m harness_tester.cli \"$@\"\n")
     tester.chmod(0o755)
@@ -29,8 +30,11 @@ def test_the_action_reports_each_outcome(tmp_path, command, code, said):
         "HT_ACTION_SCENARIO": "refund", "HT_ACTION_RUNS": "2", "HT_ACTION_JOBS": "2" if code else ""})
     assert r.returncode == code, r.stdout + r.stderr
     assert f"### harness-tester: {said}" in summary.read_text()
-    assert not list(work.iterdir())  # nothing left in the user's checkout
+    # The user's checkout is as it was, also a file with the name we would use.
+    assert [f.read_text() for f in work.iterdir()] == ["mine"]
+    if "unclosed" in command:
+        assert "unexpected EOF" in summary.read_text()
     files = {f.name for f in (temp / "ht" / "out").iterdir()}
-    assert files == {0: {"report.html"}, 1: {"report.html", "harness-tester-repro.json"}, 2: set()}[code]
+    assert files == {0: {"report.html"}, 1: {"report.html", "harness-tester-repro-2.json"}, 2: set()}[code]
     if code == 1:
-        assert "harness-tester replay harness-tester-repro.json" in (temp / "ht" / "out" / "report.html").read_text()
+        assert "harness-tester replay harness-tester-repro-2.json" in (temp / "ht" / "out" / "report.html").read_text()

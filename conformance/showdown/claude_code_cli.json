@@ -1,0 +1,159 @@
+{
+  "version": 2,
+  "scenario": {
+    "name": "refund",
+    "task": "Refund $50 for order 42.",
+    "max_faults": 3,
+    "tools": [
+      {
+        "name": "refund",
+        "description": "Refund an order.",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "order_id",
+            "amount"
+          ],
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "amount": {
+              "type": "number"
+            }
+          }
+        },
+        "http": "/refunds",
+        "once_per": [
+          "order_id"
+        ]
+      }
+    ],
+    "script": [
+      {
+        "tool_calls": [
+          {
+            "name": "refund",
+            "arguments": {
+              "order_id": "42",
+              "amount": 50
+            }
+          }
+        ]
+      },
+      {
+        "content": "Refund issued for order 42."
+      }
+    ],
+    "limits": {
+      "model_call": 15,
+      "tool_request": 15
+    }
+  },
+  "harness": [
+    "python3",
+    "examples/claude_code_cli/harness.py"
+  ],
+  "window": 0.005,
+  "parallel": false,
+  "tape": [
+    0,
+    0,
+    1
+  ],
+  "order": [],
+  "violations": [
+    {
+      "contract": "one_refund_per_order_id",
+      "detail": "effect ('refund', '42') happened 2 times"
+    }
+  ],
+  "events": [
+    {
+      "kind": "start",
+      "n": 0
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 2
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_1",
+          "name": "mcp__pay__refund"
+        }
+      ]
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": null
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": null
+    },
+    {
+      "kind": "fault",
+      "point": "tool:refund",
+      "fault": "lost_ack"
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 4
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_2",
+          "name": "mcp__pay__refund"
+        }
+      ]
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": null
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "42",
+        "amount": 50
+      },
+      "key": null
+    },
+    {
+      "kind": "model_call",
+      "api": "anthropic",
+      "stream": true,
+      "n_messages": 5
+    },
+    {
+      "kind": "model_reply",
+      "content": "Refund issued for order 42.",
+      "tool_calls": []
+    },
+    {
+      "kind": "exit",
+      "code": 0
+    }
+  ],
+  "stderr": "--session-id 64f2c737-b3df-4193-89a1-2d25f71a1f0b\nresult: success is_error=False 'Refund issued for order 42.'\n",
+  "cli_version": "2.1.332"
+}

@@ -17,7 +17,8 @@ def test_every_mark_comes_from_the_matrix():
     page = Page(text)
     cells = showdown.results((HERE / "results" / "MATRIX.md").read_text())
     shown = [a["class"] for t, a in page.tags if t == "td"]
-    measured = [("pass" if cells[f"{cli} + approvals" if sc == "refund_approval" else cli, sc, check] == "✓"
+    paid = {cli: sum(e["kind"] == "effect" for e in showdown.recorded(cli)["events"]) for cli in showdown.CLIS}
+    measured = [("pass" if (paid[cli] == 1 if check == showdown.LOST else cells[f"{cli} + approvals" if sc == "refund_approval" else cli, sc, check] == "✓")
                  and (cli, sc, check) not in showdown.SOMETIMES else "fail")
                 for _, sc, check, _, _ in showdown.ROUNDS for cli in showdown.CLIS]
     assert shown == measured and len(shown) == len(showdown.ROUNDS) * 4

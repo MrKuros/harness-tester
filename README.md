@@ -60,7 +60,7 @@ On GitHub, one step tests your harness on every pull request. It needs no keys, 
     command: python my_harness.py
 ```
 
-The step fails if a check fails. The job page shows what went wrong, and the report is attached as a file to download. Set up your harness's language and packages in the steps before it. Options: `scenario`, `runs`, `jobs`, `working-directory`, `artifact-name` (see [action.yml](action.yml)). It runs on Linux.
+The step fails if a check fails. The job page shows what went wrong, and the report is attached as a file to download. Set up your harness's language and packages in the steps before it. Set variables with `env NAME=value` at the start of the command, but pass secrets through the step's `env:`, never in the command: the command and what your harness prints to stderr end up in the uploaded report. Options: `scenario`, `runs`, `jobs`, `working-directory`, `artifact-name` (see [action.yml](action.yml)). It runs on Linux.
 
 ## Save points
 
@@ -84,7 +84,7 @@ The same refund agent on different stacks: [toy_harness](examples/toy_harness) (
 
 ## Showdown
 
-Claude Code, Codex, opencode and Goose do the same task with the same fake model while things go wrong: **[mrkuros.github.io/harness-tester](https://mrkuros.github.io/harness-tester/)**. In short: killed right after a refund, all four pay it again. If the model can look the refund up, Codex and opencode check first.
+Claude Code, Codex, opencode and Goose do the same task with the same fake model while things go wrong: **[mrkuros.github.io/harness-tester](https://mrkuros.github.io/harness-tester/)**. In short: killed right after a refund, or when its reply is lost, all four pay it again. After a kill, Codex and opencode still show the model the interrupted call, so our scripted model looks the refund up first. Claude Code and Goose lose that call and pay again.
 
 ## Findings
 
@@ -139,10 +139,10 @@ More: [PROTOCOL.md](PROTOCOL.md) for harness authors, [DESIGN.md](DESIGN.md) for
 
 ## Related work
 
-- [agent-crashtest](https://github.com/trailofblocks/agent-crashtest): an MCP proxy that injects faults, and a lab that kills agents. It has no shrinking, and it tests its own demo agents.
+- [agent-crashtest](https://github.com/trailofblocks/agent-crashtest): an MCP proxy that injects faults, and a lab that kills agents. Its proxy can sit in front of your own agent; its kills only work on its demo agents. It has no shrinking.
 - [mcpfault](https://github.com/susmitbanerjee/mcpfault): sits between your agent and its MCP servers, makes tool calls fail (also after they took effect) and checks what really happened on the server. It tests the agent together with its real model.
 - [faultline-agent](https://github.com/ankitgoelcmu/faultline-agent): adds lost replies, errors and stale reads to the τ²-bench benchmark, to measure how models cope with them.
-- [Resume Means Resume](https://arxiv.org/abs/2608.03836) (the REMIT paper): kills five workflow frameworks at every save and checks six properties. A study, not a tool you can run on your harness. `same_end_state` and the second-approval run come from its ideas.
+- [Resume Means Resume](https://arxiv.org/abs/2608.03836) (the REMIT paper): crashes five workflow frameworks and checks six properties. A study, not a tool you can run on your harness. `same_end_state` and the second-approval run come from its ideas.
 - [Permission to Retry](https://arxiv.org/abs/2610.31916) and [Idempotency Is Not Recovery](https://arxiv.org/abs/2611.23353): when a retry may reuse an approval, and why removing duplicates is not enough.
 
 More, with what each one lacks: [DESIGN.md](DESIGN.md#other-tools-and-studies).
