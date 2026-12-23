@@ -10,6 +10,24 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-23
+
+Milestone M14: the HTML report.
+
+### Added
+
+- `--html FILE` for `explore`, `run` and `replay` writes the result as a web
+  page: a timeline of the run with kills and repeated effects marked, what to
+  do about each failed check, and a replay command to copy. One file, no
+  outside links.
+- `matrix` also writes `report.html`: the tables, with each ✗ linked to its
+  timeline.
+
+### Fixed
+
+- `replay` finds a home folder written as `~` inside an argument such as
+  `env CONFIG=~/x`, not only at its start.
+
 ## [0.13.0] - 2026-12-23
 
 Milestone M13: approvals in the coding-agent CLIs.
@@ -566,6 +584,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.14.0 | `v0.14.0` | (the commit that sets the version to 0.14.0) | M14: the HTML report |
 | 0.13.0 | `v0.13.0` | (the commit that sets the version to 0.13.0) | M13: approvals in the coding-agent CLIs |
 | 0.12.0 | `v0.12.0` | (the commit that sets the version to 0.12.0) | M12: shell scenarios |
 | 0.11.0 | `v0.11.0` | (the commit that sets the version to 0.11.0) | M11: coding-agent CLIs in the matrix |
@@ -580,7 +599,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/MrKuros/harness-tester/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/MrKuros/harness-tester/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/MrKuros/harness-tester/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/MrKuros/harness-tester/compare/v0.10.0...v0.11.0
