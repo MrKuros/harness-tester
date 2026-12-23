@@ -50,6 +50,18 @@ Add `--html report.html` to `explore`, `run` or `replay` to get the result as a 
 
 Everything after `--` starts your harness. Exit 0: passed. 1: a check failed. 2: bad command.
 
+## In your CI
+
+On GitHub, one step tests your harness on every pull request. It needs no keys, because the model is fake.
+
+```yaml
+- uses: MrKuros/harness-tester@v0.16.0
+  with:
+    command: python my_harness.py
+```
+
+The step fails if a check fails. The job page shows what went wrong, and the report is attached as a file to download. Set up your harness's language and packages in the steps before it. Options: `scenario`, `runs`, `jobs`, `working-directory`, `artifact-name` (see [action.yml](action.yml)). It runs on Linux.
+
 ## Save points
 
 Wrap each save so the tester can kill the harness right before or after it. Python gets this helper on its import path; JavaScript can copy [`harness_tester_shim.mjs`](src/harness_tester/shim/harness_tester_shim.mjs). See [PROTOCOL.md](PROTOCOL.md#save-points).
@@ -130,7 +142,7 @@ More: [PROTOCOL.md](PROTOCOL.md) for harness authors, [DESIGN.md](DESIGN.md) for
 
 ## Status
 
-Early. Milestones M0 to M14 done. Changes: [CHANGELOG.md](CHANGELOG.md).
+Early. Milestones M0 to M15 done. Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

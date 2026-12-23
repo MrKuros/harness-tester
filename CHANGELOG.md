@@ -10,6 +10,13 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+Milestone M15: the GitHub Action.
+
+### Added
+
+- A GitHub Action, `MrKuros/harness-tester`: one step tests your harness on
+  every pull request, shows the result on the job page and uploads the report.
+
 ## [0.15.0] - 2026-12-23
 
 Faster: several runs at once, and results kept between matrix runs.

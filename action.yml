@@ -1,0 +1,51 @@
+name: harness-tester
+description: Crash-test an AI agent harness and upload a report of what failed
+branding: {icon: zap, color: yellow}
+inputs:
+  command:
+    description: The command that starts your harness, for example "python my_harness.py"
+    required: true
+  scenario:
+    description: A built-in scenario or the path of a scenario file
+    default: refund
+  runs:
+    description: Random runs
+    default: "100"
+  jobs:
+    description: Runs at once. Empty means half the cores, at most 4. Use 1 if your harness uses a fixed port or file
+    default: ""
+  working-directory:
+    description: Where to run the command
+    default: "."
+  artifact-name:
+    description: Name of the uploaded report. Give each job its own name
+    default: harness-tester-report
+runs:
+  using: composite
+  steps:
+    - id: found
+      shell: bash
+      run: if command -v uv > /dev/null; then echo "uv=true" >> "$GITHUB_OUTPUT"; fi
+    - if: ${{ steps.found.outputs.uv != 'true' }}  # keep the version the job already uses
+      uses: astral-sh/setup-uv@v10.4.2
+      with: {enable-cache: false}
+    # Its own environment: `python` in the command stays the one the job set up.
+    - name: Install harness-tester
+      shell: bash
+      run: UV_TOOL_DIR="$RUNNER_TEMP/ht/tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/ht/bin" uv tool install --quiet --force "$GITHUB_ACTION_PATH"
+    - name: Crash-test the harness
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:  # passed as variables, so the shell never reads an input as part of this script
+        HT_ACTION_COMMAND: ${{ inputs.command }}
+        HT_ACTION_SCENARIO: ${{ inputs.scenario }}
+        HT_ACTION_RUNS: ${{ inputs.runs }}
+        HT_ACTION_JOBS: ${{ inputs.jobs }}
+      run: bash "$GITHUB_ACTION_PATH/.github/action-run.sh"
+    - name: Upload the report
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ runner.temp }}/ht/out
+        if-no-files-found: ignore
