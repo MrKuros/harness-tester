@@ -10,6 +10,28 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-23
+
+Milestone M13: approvals in the coding-agent CLIs.
+
+### Added
+
+- Matrix rows with approvals for Claude Code, Codex, Goose and opencode
+  (`refund_approval`). Before each refund, a hook asks the tester's approval
+  desk: one shared `PreToolUse` script (`examples/approval_hook.py`), and a
+  plugin for opencode.
+
+### Findings
+
+- All four respect a "no" and never refund without a "yes". After a kill right
+  after an approved refund, the model's new call is approved again and the
+  refund is paid twice.
+- In all four, the tool runs without approval when the approval step itself
+  breaks. Codex and Goose have a setting to block instead (`onFailure`,
+  `on_failure`). Claude Code blocks only when the hook exits with 2, so a crash
+  or a timeout lets the tool run. opencode carries on without a plugin that
+  fails to load.
+
 ## [0.12.0] - 2026-12-23
 
 Milestone M12: effects through the harness's own shell tool.
@@ -544,6 +566,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.13.0 | `v0.13.0` | (the commit that sets the version to 0.13.0) | M13: approvals in the coding-agent CLIs |
 | 0.12.0 | `v0.12.0` | (the commit that sets the version to 0.12.0) | M12: shell scenarios |
 | 0.11.0 | `v0.11.0` | (the commit that sets the version to 0.11.0) | M11: coding-agent CLIs in the matrix |
 | 0.10.0 | `v0.10.0` | (the commit that sets the version to 0.10.0) | Matrix results for M10 |
@@ -557,7 +580,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/MrKuros/harness-tester/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/MrKuros/harness-tester/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/MrKuros/harness-tester/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/MrKuros/harness-tester/compare/v0.9.0...v0.10.0
