@@ -1,0 +1,40 @@
+"""The showdown page says what the matrix measured, and nothing else."""
+import importlib.util
+import shutil
+from pathlib import Path
+
+import pytest
+from test_report import Page
+
+HERE = Path(__file__).parent.parent / "conformance"
+spec = importlib.util.spec_from_file_location("showdown", HERE / "showdown.py")
+showdown = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(showdown)
+
+
+def test_every_mark_comes_from_the_matrix():
+    text = showdown.build(HERE / "results")
+    page = Page(text)
+    cells = showdown.results((HERE / "results" / "MATRIX.md").read_text())
+    shown = [a["class"] for t, a in page.tags if t == "td"]
+    measured = [("pass" if cells[f"{cli} + approvals" if sc == "refund_approval" else cli, sc, check] == "✓"
+                 and (cli, sc, check) not in showdown.SOMETIMES else "fail")
+                for _, sc, check, _, _ in showdown.ROUNDS for cli in showdown.CLIS]
+    assert shown == measured and len(shown) == len(showdown.ROUNDS) * 4
+    inside = {link[1:] for link in page.links if link.startswith("#")}
+    assert inside and inside == set(page.ids)
+    assert all(link.startswith(("#", showdown.REPO)) for link in page.links)
+
+
+def test_a_race_missed_this_time_is_still_shown_and_an_untested_cell_is_not(tmp_path):
+    shutil.copytree(HERE / "results", tmp_path / "r")
+    matrix = tmp_path / "r" / "MATRIX.md"
+    lines = matrix.read_text().splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("### Scenario `refund_shell`"))
+    row = next(i for i in range(start, len(lines)) if lines[i].startswith("| Claude Code CLI |"))
+    columns = lines[row].count(" | ")
+    matrix.write_text("\n".join([*lines[:row], "| Claude Code CLI | " + " | ".join(["✓"] * columns) + " |", *lines[row + 1:]]))
+    assert "✗ sometimes pays again" in showdown.build(tmp_path / "r")
+    matrix.write_text("\n".join([*lines[:row], "| Claude Code CLI | " + " | ".join(["untested"] * columns) + " |", *lines[row + 1:]]))
+    with pytest.raises(SystemExit, match="untested"):
+        showdown.build(tmp_path / "r")

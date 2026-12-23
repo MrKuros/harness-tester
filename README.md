@@ -82,6 +82,10 @@ uv run harness-tester explore -- env TOY_SAVE_POINTS=1 TOY_BUGS=save_async pytho
 
 The same refund agent on different stacks: [toy_harness](examples/toy_harness) (with switchable bugs), [openai_sdk](examples/openai_sdk), [openai_agents_js](examples/openai_agents_js), [anthropic_sdk](examples/anthropic_sdk), [mcp_harness](examples/mcp_harness), [langgraph](examples/langgraph), [vercel_ai](examples/vercel_ai), [claude_agent_sdk](examples/claude_agent_sdk). Coding-agent CLIs: [claude_code_cli](examples/claude_code_cli), [codex_cli](examples/codex_cli), [opencode](examples/opencode), [goose](examples/goose).
 
+## Showdown
+
+Claude Code, Codex, opencode and Goose do the same task with the same fake model while things go wrong: **[mrkuros.github.io/harness-tester](https://mrkuros.github.io/harness-tester/)**. In short: killed right after a refund, all four pay it again. If the model can look the refund up, Codex and opencode check first.
+
 ## Findings
 
 Full table: [conformance/results/MATRIX.md](conformance/results/MATRIX.md). Each has a replayable repro.
@@ -133,6 +137,16 @@ Custom scenario: `--scenario path/to/scenario.json`, see [PROTOCOL.md](PROTOCOL.
 
 More: [PROTOCOL.md](PROTOCOL.md) for harness authors, [DESIGN.md](DESIGN.md) for the why.
 
+## Related work
+
+- [agent-crashtest](https://github.com/trailofblocks/agent-crashtest): an MCP proxy that injects faults, and a lab that kills agents. It has no shrinking, and it tests its own demo agents.
+- [mcpfault](https://github.com/susmitbanerjee/mcpfault): sits between your agent and its MCP servers, makes tool calls fail (also after they took effect) and checks what really happened on the server. It tests the agent together with its real model.
+- [faultline-agent](https://github.com/ankitgoelcmu/faultline-agent): adds lost replies, errors and stale reads to the τ²-bench benchmark, to measure how models cope with them.
+- [Resume Means Resume](https://arxiv.org/abs/2608.03836) (the REMIT paper): kills five workflow frameworks at every save and checks six properties. A study, not a tool you can run on your harness. `same_end_state` and the second-approval run come from its ideas.
+- [Permission to Retry](https://arxiv.org/abs/2610.31916) and [Idempotency Is Not Recovery](https://arxiv.org/abs/2611.23353): when a retry may reuse an approval, and why removing duplicates is not enough.
+
+More, with what each one lacks: [DESIGN.md](DESIGN.md#other-tools-and-studies).
+
 ## Words
 
 - **Harness**: the program around the model.
@@ -142,7 +156,7 @@ More: [PROTOCOL.md](PROTOCOL.md) for harness authors, [DESIGN.md](DESIGN.md) for
 
 ## Status
 
-Early. Milestones M0 to M15 done. Changes: [CHANGELOG.md](CHANGELOG.md).
+Early. Milestones M0 to M16 done. Changes: [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

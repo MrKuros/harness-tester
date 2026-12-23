@@ -1,6 +1,6 @@
 # Harness tester: design
 
-Status: 2026-12-23. Milestones M0 to M15 are done. The rules a harness must follow to be tested (the "wire contract") are in `PROTOCOL.md`.
+Status: 2026-12-23. Milestones M0 to M16 are done. The rules a harness must follow to be tested (the "wire contract") are in `PROTOCOL.md`.
 
 ## In short
 
@@ -8,7 +8,7 @@ Status: 2026-12-23. Milestones M0 to M15 are done. The rules a harness must foll
 - **How.** The tester runs the harness as a separate program. It pretends to be the AI model and the outside services the tools talk to. It makes things go wrong on purpose: errors, lost replies, and killing the program and starting it again. Then it checks what really happened in the fake outside world.
 - **When a check fails**, the tester cuts the run down to the smallest set of choices that still breaks it. It saves that as a file you can replay exactly.
 - **Any language.** The harness only needs to talk HTTP, so it can be written in any language.
-- **Done (M0 to M15):**
+- **Done (M0 to M16):**
   - M0: the core engine, with a toy harness in Python and Node.
   - M1: more model APIs (OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, streaming) and a fake tool server.
   - M2: real frameworks (LangGraph, OpenAI Agents SDK, Vercel AI SDK, Claude Agent SDK) and a results table across them.
@@ -25,6 +25,7 @@ Status: 2026-12-23. Milestones M0 to M15 are done. The rules a harness must foll
   - M13: approvals in the coding-agent CLIs, asked through each CLI's own hooks.
   - M14: the HTML report, one file that draws each failure as a timeline.
   - M15: a GitHub Action.
+  - M16: the showdown page, which compares the coding-agent CLIs.
 - **Not built, kept as options:**
   - An in-process "deep mode" with a fake clock. It was the original plan for M3 and was replaced by save points (see "The older plan").
   - Hosted runs and dashboards, as a possible paid service.
@@ -317,6 +318,7 @@ Requirement (2026-12-02): the tool must work with a harness written in **any lan
 | M13 ✓ | Approvals in Claude Code, Codex and Goose (a `PreToolUse` hook, one shared script) and opencode (a plugin), against the approval desk | All four respect a "no", tell the model, and ask again for the new call. No refund happens without its own "yes". A kill after an approved refund still pays twice, because the model's new call is approved on its own. In all four, an approval step that breaks lets the tool run by default: Codex and Goose have a setting to block instead, Claude Code blocks only on exit code 2, and opencode carries on without a plugin that fails to load |
 | M14 ✓ | HTML report: `--html FILE` for `explore`, `run` and `replay`, and `report.html` next to every `MATRIX.md`. One file with no outside links. Each run is drawn in three lanes (model, harness, outside world); the harness line breaks at a kill, and a repeated or late effect is red. With the fix hint and a replay command to copy | — |
 | M15 ✓ | GitHub Action (`action.yml`): one step runs `explore` on each pull request, shows the result on the job page and uploads the report. The tester gets its own Python environment, so the harness keeps the one the job set up | — |
+| M16 ✓ | Showdown page on GitHub Pages: `conformance/showdown.py` builds it from `MATRIX.md` and the repro files, so every mark and timeline is one the matrix measured | — |
 | Later | Hosted exploration and dashboards, as a possible paid service | User decision |
 
 The bar for M1 and M2: find known, documented bugs automatically, then find at least one bug nobody had documented. Matching every feature of other tools is not the bar.

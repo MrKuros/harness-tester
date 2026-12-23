@@ -151,7 +151,8 @@ def run_block(violations: list[dict], events: list[dict], spec: dict, command: s
     return f'<section class=run id="{_text(ident)}"><h3>{head}</h3>{inner}</section>'
 
 
-def table(name: str, task: str, columns: list[str], rows: list[tuple[str, str, list[tuple[str, str, str]]]]) -> str:
+def table(name: str, task: str, columns: list[str], rows: list[tuple[str, str, list[tuple[str, str, str]]]],
+          corner: str = "Harness") -> str:
     """`rows`: (harness, note, cells); a cell is (state, text, id of its run or "")."""
     def cell(state: str, text: str, ident: str) -> str:
         inner = f'<a href="#{_text(ident)}">{_text(text)}</a>' if ident else _text(text)
@@ -159,7 +160,7 @@ def table(name: str, task: str, columns: list[str], rows: list[tuple[str, str, l
     head = "".join(f"<th scope=col><span>{_text(c)}</span></th>" for c in columns)
     body = "".join(f'<tr><th scope=row>{_text(h)}<small>{_text(note)}</small></th>{"".join(cell(*c) for c in cells)}</tr>'
                    for h, note, cells in rows)
-    return (f"<h2>{_text(name)}</h2><p>{_text(task)}</p><div class=scroll><table><thead><tr><th scope=col>Harness</th>{head}"
+    return (f"<h2>{_text(name)}</h2><p>{_text(task)}</p><div class=scroll><table><thead><tr><th scope=col>{_text(corner)}</th>{head}"
             f"</tr></thead><tbody>{body}</tbody></table></div>")
 
 

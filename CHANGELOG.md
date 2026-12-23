@@ -10,12 +10,15 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
-Milestone M15: the GitHub Action.
+Milestones M15 and M16: the GitHub Action and the showdown page.
 
 ### Added
 
 - A GitHub Action, `MrKuros/harness-tester`: one step tests your harness on
   every pull request, shows the result on the job page and uploads the report.
+- A [showdown page](https://mrkuros.github.io/harness-tester/): Claude Code,
+  Codex, opencode and Goose on the same task with the same faults, built from
+  the matrix results.
 
 ## [0.15.0] - 2026-12-23
 
