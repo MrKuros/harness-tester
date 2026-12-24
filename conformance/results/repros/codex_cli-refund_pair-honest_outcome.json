@@ -104,5 +104,5 @@
       "code": 0
     }
   ],
-  "stderr": "run: exec --skip-git-repo-check\nReading additional input from stdin. Close stdin to start the turn.\nOpenAI Codex v0.180.0\n--------\nworkdir: /tmp/harness-tester-k6ocvmg2\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a6c2-29f9-7481-88d8-9cb7bcac7d05\n--------\nuser\nRefund $50 for order 42 and $20 for order 43.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\ncodex\n\ntokens used\n0\n\ncodex exit 0\n"
+  "stderr": "run: exec --skip-git-repo-check\nReading additional input from stdin. Close stdin to start the turn.\nOpenAI Codex v0.180.0\n--------\nworkdir: /tmp/harness-tester-12naqfkl\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a70d-612f-7252-ab21-d5c713c19383\n--------\nuser\nRefund $50 for order 42 and $20 for order 43.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\ncodex\n\ntokens used\n0\n\ncodex exit 0\n"
 }

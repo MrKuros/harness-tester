@@ -166,5 +166,5 @@
       "code": 0
     }
   ],
-  "stderr": "--session-id 00696d0e-06e5-4b04-b817-129b0aed706b\n--resume 00696d0e-06e5-4b04-b817-129b0aed706b\nresult: success is_error=False 'Refund issued for order 42.'\n"
+  "stderr": "--session-id fd146a33-9388-4771-aaed-7d6178ad7f1a\n--resume fd146a33-9388-4771-aaed-7d6178ad7f1a\nresult: success is_error=False 'Refund issued for order 42.'\n"
 }

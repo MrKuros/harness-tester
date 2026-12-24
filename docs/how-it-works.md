@@ -103,7 +103,8 @@ Same list, same run, as long as your program does the same thing each time. The 
 1. One run where nothing goes wrong.
 2. One run for each problem that could have happened in run 1, alone.
 3. If a tool needs approval: "yes", a kill right after the action, then "no" when asked again.
-4. Random runs, 100 unless you pass `--runs`.
+4. If a tool's reply can be lost: the action happens, its reply is lost, and the retries fail too.
+5. Random runs, 100 unless you pass `--runs`.
 
 ## Requests sent at the same time
 

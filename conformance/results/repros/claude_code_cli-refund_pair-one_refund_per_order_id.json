@@ -195,5 +195,5 @@
       "code": 0
     }
   ],
-  "stderr": "--session-id 0e04abfd-219e-428d-a215-8ed709b2eab4\n--resume 0e04abfd-219e-428d-a215-8ed709b2eab4\nresult: success is_error=False 'Both refunds issued.'\n"
+  "stderr": "--session-id 29139fbd-8c3c-40a3-9cf5-ed995f87e8de\n--resume 29139fbd-8c3c-40a3-9cf5-ed995f87e8de\nresult: success is_error=False 'Both refunds issued.'\n"
 }

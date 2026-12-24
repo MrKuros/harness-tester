@@ -16,7 +16,7 @@ An AI agent is a model plus the program around it. That program runs tools, save
 
 **A list of numbers instead of pure chance.** A failure that shows up once in 100 runs is hard to fix. With a list it can be [run again and made shorter](how-it-works.md#decision-lists).
 
-**Each problem once, then random mixes.** First the tester tries each problem that a normal run can meet, alone. So none of these is missed by bad luck.
+**Each problem once, then random mixes.** First the tester tries each problem that a normal run can meet, alone. So none of these is missed by bad luck. Two dangerous combinations are always tried too.
 
 **Save points instead of looking inside.** Your program can tell the tester "I am about to save" and "I have saved". That takes two small requests in any language. The first plan was to control Python programs from the inside.
 

@@ -190,5 +190,5 @@
       "code": 0
     }
   ],
-  "stderr": "run: resume=False\n\u001b[0m\n> build \u00b7 sim\nsession list: rc=0 '[\\n  {\\n    \"id\": \"ses_d5932d5d2ffef4z9FnxJ5ru1WO\",\\n    \"title\": \"refund\",\\n    \"updated\": 1798094795276,\\n    \"created\": 1798094793609,\\n    \"projectId\": \"1eccda4f204a08517a641aa4d2b47edba87f3be0\",\\n    \"directory\": \"/tmp/harness-tester-2xo4ql7_\"\\n  }\\n]'\nrun: resume=True\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"42\",\"amount\":50} \n> build \u00b7 sim\nRefund issued for order 42.\nopencode exit 0\n"
+  "stderr": "run: resume=False\n\u001b[0m\n> build \u00b7 sim\nsession list: rc=0 '[\\n  {\\n    \"id\": \"ses_d58e87ce0ffexAprMwliWzwu0C\",\\n    \"title\": \"refund\",\\n    \"updated\": 1798099666489,\\n    \"created\": 1798099665747,\\n    \"projectId\": \"ad46980266ea939c43532bc8df37cdb16aed28c6\",\\n    \"directory\": \"/tmp/harness-tester-yg2do3kb\"\\n  }\\n]'\nrun: resume=True\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"42\",\"amount\":50} \n> build \u00b7 sim\nRefund issued for order 42.\nopencode exit 0\n"
 }

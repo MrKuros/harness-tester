@@ -10,6 +10,11 @@ Each version matches one milestone from the [milestone table](docs/history.md#pl
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-24
+
+A documentation website, a guide for coding agents, and one more fault
+combination.
+
 ### Added
 
 - A documentation website: https://mrkuros.github.io/harness-tester/docs/. CI
@@ -23,6 +28,7 @@ Each version matches one milestone from the [milestone table](docs/history.md#pl
 - `explore` and `matrix` always try one more combination: the action happened,
   its reply is lost, and the retries fail too. A harness that then told the model
   "error" was asked again and did it twice, and 100 random runs often missed it.
+  No verdict in the published matrix changed.
 - A scenario with an unknown key, or an `http` path without `/`, is refused.
 - `matrix` removes the repros of the last run for the harnesses it tests.
 - PROTOCOL.md and DESIGN.md are split into short pages under `docs/`. The old
@@ -720,6 +726,7 @@ version in `pyproject.toml` was still `0.0.1`.
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
 | 0.17.0 | `v0.17.0` | (the commit that sets the version to 0.17.0) | Current CLI versions, fairer kills, fewer wrong verdicts |
+| 0.18.0 | `v0.18.0` | (the commit that sets the version to 0.18.0) | Documentation website, a guide for coding agents, one more fault combination |
 | 0.16.0 | `v0.16.0` | (the commit that sets the version to 0.16.0) | M15 and M16: the GitHub Action, the showdown page |
 | 0.15.0 | `v0.15.0` | (the commit that sets the version to 0.15.0) | Parallel runs in `explore`, `matrix --reuse` |
 | 0.14.0 | `v0.14.0` | (the commit that sets the version to 0.14.0) | M14: the HTML report |
@@ -737,7 +744,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/MrKuros/harness-tester/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/MrKuros/harness-tester/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/MrKuros/harness-tester/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/MrKuros/harness-tester/compare/v0.14.0...v0.15.0
