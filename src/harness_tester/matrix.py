@@ -209,8 +209,8 @@ def header(runs: int, root: str) -> list[str]:
              "Each row is one harness. Each column is one check. Each cell sums up "
              f"{runs} random runs (a seed each, unless the row's notes list more), plus one run where nothing "
              "goes wrong and one run for each fault that run could have hit, forced once at its first chance (with an "
-             "approval desk, also a kill right after each effect followed by a \"no\" when asked again). One more run "
-             "loses the reply after the action and lets the retries fail too.", "",
+             "approval desk, also a kill right after each effect followed by a \"no\" when asked again). More runs "
+             "lose the reply after an action and let the retries fail too, or lose the reply on every try.", "",
              "How to read a cell:", "",
              "- ✓: the check passed in every run.",
              "- ✗: the check failed. The cell shows the shortest decision list that still fails it, and links "

@@ -29,15 +29,15 @@ harness-tester explore -- python3 agent.py
 After about 20 seconds (shortened):
 
 ```text
-runs: 118   faults injected:
+runs: 120   faults injected:
   model:cancel                     13
   model:crash                      9
   ...
-  tool:refund:lost_ack             9
+  tool:refund:lost_ack             11
 PASS: no contract violations
 ```
 
-The tester ran the program 118 times against a fake model and a fake refund service. It returned errors, lost replies, killed the program and pressed Ctrl-C. The numbers say how often.
+The tester ran the program 120 times against a fake model and a fake refund service. It returned errors, lost replies, killed the program and pressed Ctrl-C. The numbers say how often.
 
 ## 4. Break it
 

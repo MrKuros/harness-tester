@@ -10,6 +10,12 @@ Each version matches one milestone from the [milestone table](docs/history.md#pl
 
 ## [Unreleased]
 
+### Changed
+
+- `explore` and `matrix` always try one more combination: a reply is lost on
+  every try. A harness that crashed instead of giving up when the connection
+  dropped twice in a row usually passed the default 100 random runs.
+
 ## [0.18.1] - 2026-12-24
 
 ### Fixed

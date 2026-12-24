@@ -141,6 +141,15 @@ def test_requests_from_a_killed_process_take_no_ordering_decisions(monkeypatch):
     assert "order" not in kinds[crash:kinds.index("start", crash)]
 
 
+def test_a_crash_after_the_last_dropped_connection_is_found(tmp_path):
+    text = Path(PYTHON[-1]).read_text()
+    assert text.count("err = repr(e)") == 1
+    bad = tmp_path / "h.py"
+    bad.write_text(text.replace("err = repr(e)", "pass"))
+    report = explore(refund, [PYTHON[0], str(bad)], runs=0)
+    assert "no_self_crash" in {v["contract"] for v in report.failure.violations} and trim(report.shrunk.tape) == [2, 2]
+
+
 def test_a_lost_reply_with_failed_retries_is_always_tried(tmp_path):
     """The toy, but it tells the model about a failed request: the new call id makes a new key."""
     text = Path(PYTHON[-1]).read_text()

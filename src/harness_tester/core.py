@@ -967,6 +967,9 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     # Limit: a harness with more tries than MAX_FAULTS gets through.
     plan += [{"tape": [], "force": [kind] + [kind.replace("lost_ack", "fail_before_effect")] * (scenario.MAX_FAULTS - 1)}
              for kind in clean.offered if kind.startswith("tool:") and kind.endswith(":lost_ack") and scenario.MAX_FAULTS > 1]
+    # The connection drops on every try. Giving up is fine, crashing while giving up is not.
+    plan += [{"tape": [], "force": [kind] * scenario.MAX_FAULTS} for kind in clean.offered
+             if kind.endswith((":lost_ack", ":lost_reply")) and scenario.MAX_FAULTS > 1]
     plan += [{"seed": s, "p": p} for s in range(seed, seed + runs)]
 
     def one(kwargs: dict, stop: threading.Event | None = None) -> tuple[dict, Result]:
