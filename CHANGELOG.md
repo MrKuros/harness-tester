@@ -725,8 +725,8 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
-| 0.17.0 | `v0.17.0` | (the commit that sets the version to 0.17.0) | Current CLI versions, fairer kills, fewer wrong verdicts |
 | 0.18.0 | `v0.18.0` | (the commit that sets the version to 0.18.0) | Documentation website, a guide for coding agents, one more fault combination |
+| 0.17.0 | `v0.17.0` | (the commit that sets the version to 0.17.0) | Current CLI versions, fairer kills, fewer wrong verdicts |
 | 0.16.0 | `v0.16.0` | (the commit that sets the version to 0.16.0) | M15 and M16: the GitHub Action, the showdown page |
 | 0.15.0 | `v0.15.0` | (the commit that sets the version to 0.15.0) | Parallel runs in `explore`, `matrix --reuse` |
 | 0.14.0 | `v0.14.0` | (the commit that sets the version to 0.14.0) | M14: the HTML report |
