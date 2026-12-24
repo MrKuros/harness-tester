@@ -110,7 +110,7 @@ Each program:
 
 Installed Python packages and saved results go into a `.harness-tester` folder in `root`.
 
-`--reuse` also looks at the packages, your environment variables, the test and the tester. It does not look at other programs that yours starts. A lucky pass is kept too, so run without it now and then.
+Every run saves its results for the next one with `--reuse`. `--reuse` also looks at the packages, your environment variables, the test and the tester. It does not look at other programs that yours starts. A lucky pass is kept too, so run without it now and then.
 
 A config holds commands: read one from someone else before you run it.
 

@@ -131,6 +131,21 @@ def test_a_result_is_reused_only_while_nothing_changed(matrix):
     assert matrix("--reuse", inputs=["h"])[1] is False
 
 
+def test_a_run_without_reuse_is_kept_for_the_next_one_with_it(matrix, monkeypatch):
+    first = matrix(inputs=["h"])
+    assert first[1] is False and matrix("--reuse", inputs=["h"]) == (first[0], True, first[2])
+
+    def racy(*args, **kwargs):
+        s = survey(*args, **kwargs)
+        for f in s.findings.values():
+            f.reproduced = f.deterministic = False
+        return s
+    monkeypatch.setattr(matrix_module, "survey", racy)
+    matrix(inputs=["h"])
+    assert matrix("--reuse", inputs=["h"])[1] is False  # the older result is gone, not shown again
+    assert matrix(inputs=["nowhere"])[0] == 1  # without --reuse, a wrong input is no error
+
+
 def test_a_new_environment_or_a_damaged_file_means_testing_again(matrix, monkeypatch, tmp_path):
     entry = {"inputs": ["h"], "cmd": [sys.executable, "h/harness.py"]}
     assert matrix("--reuse", **entry)[:2] == (0, False)

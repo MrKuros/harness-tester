@@ -10,6 +10,12 @@ Each version matches one milestone from the [milestone table](docs/history.md#pl
 
 ## [Unreleased]
 
+### Fixed
+
+- `matrix` saves its results also without `--reuse`. Before, the first run with
+  `--reuse` after a plain one tested everything again, and could later show an
+  older pass although a plain run had found a failure.
+
 ## [0.18.0] - 2026-12-24
 
 A documentation website, a guide for coding agents, and one more fault

@@ -352,7 +352,7 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
                     raise ConfigError(f"{h['name']}: \"inputs\": {path} does not exist")
         for h in harnesses:  # a bad model_delay stops here
             load(config["scenarios"][0], h.get("model_delay"))
-        surroundings = _surroundings() if reuse else []
+        surroundings = _surroundings() if any(h.get("inputs") for h in harnesses) else []
 
         def one(job):
             h, name = job
@@ -361,9 +361,14 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
             n = forced or h.get("runs", runs)  # a race behind several decisions needs more seeds
 
             def where():
-                return _saved(h, scenario_for(h, name).spec, [n, config.get("p", 0.3), budget], surroundings) if reuse else None
+                try:
+                    return _saved(h, scenario_for(h, name).spec, [n, config.get("p", 0.3), budget], surroundings)
+                except OSError:  # an input that can't be read matters only to --reuse
+                    if reuse:
+                        raise
+                    return None
             saved = where()
-            if s := _load(saved):
+            if reuse and (s := _load(saved)):
                 print(f"reusing {h['name']} on {name}", file=sys.stderr)
                 return job, s
             print(f"running {h['name']} on {name}", file=sys.stderr)
@@ -377,6 +382,8 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
                 part = saved.with_suffix(f".{os.getpid()}-{threading.get_ident()}")
                 part.write_bytes(pickle.dumps(s))
                 part.replace(saved)  # never a half-written file
+            elif saved:  # an older pass must not outlive what this run saw
+                saved.unlink(missing_ok=True)
             return job, s
 
         with ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
