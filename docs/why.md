@@ -18,7 +18,7 @@ An AI agent is a model plus the program around it. That program runs tools, save
 
 **Each problem once, then random mixes.** First the tester tries each problem that a normal run can meet, alone. So none of these is missed by bad luck.
 
-**Save points instead of looking inside.** Your program can tell the tester "I am about to save" and "I have saved". That takes two small requests in any language. The first plan was to control Python programs from the inside. [Why that was dropped](history.md#why-m3-changed-2026-12-02).
+**Save points instead of looking inside.** Your program can tell the tester "I am about to save" and "I have saved". That takes two small requests in any language. The first plan was to control Python programs from the inside.
 
 **Tests are JSON files.** You can write one without knowing Python, and a saved failure carries its whole test with it.
 
