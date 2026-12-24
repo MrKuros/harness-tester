@@ -6,14 +6,16 @@ import argparse
 import json
 import os
 import re
+import shlex
+import signal
 import sys
+import threading
+import traceback
 
 from harness_tester import core, report as html
 from harness_tester.contracts import hint
 from harness_tester.core import Choices, explore, run, trim
-from harness_tester.matrix import ConfigError
-from harness_tester.scenario import builtin_names, load
-
+from harness_tester.scenario import ConfigError, builtin_names, load
 
 DEFAULT_WINDOW = core.ARRIVAL_WINDOW
 # Half the cores: a full machine delays requests, and parallel ones must arrive close together.
@@ -23,9 +25,22 @@ DEFAULT_JOBS = min(4, max(1, (os.cpu_count() or 1) // 2))
 def _print_violations(violations: list[dict]) -> None:
     for v in violations:
         print(f"  ✗ {v['contract']}: {v['detail']}")
-    for name in dict.fromkeys(v["contract"] for v in violations):
+    names = dict.fromkeys(v["contract"] for v in violations)  # a task that never works explains the rest
+    for name in sorted(names, key=lambda n: n != "completes_without_faults"):
         if hint(name):
             print(f"  what to do ({name}): {hint(name)}")
+
+
+def _print_output(r: core.Result) -> None:
+    if r.stderr.strip():
+        print("harness output (tail):\n" + r.stderr.strip()[-1500:])
+
+
+def _warn_repeats(scenario) -> None:
+    for t in scenario.spec["tools"]:
+        if not t.get("once_per") and not t.get("lookup_for"):
+            print(f"NOTE: the scenario's tool {t['name']!r} has no \"once_per\", so doing it twice after a lost "
+                  "reply is not reported.", file=sys.stderr)
 
 
 def _print_events(events: list[dict]) -> None:
@@ -56,6 +71,8 @@ def _run_command(args, r: core.Result) -> list[str]:
         parts += ["--order", ",".join(map(str, trim(r.order)))]
     if args.window != DEFAULT_WINDOW:
         parts += ["--window", str(args.window)]
+    if args.model_delay is not None:
+        parts += ["--model-delay", str(args.model_delay)]
     return [*parts, "--", *args.harness]
 
 
@@ -78,7 +95,8 @@ def _set_window(seconds: float) -> None:
 
 
 def _explore(args) -> int:
-    scenario = load(args.scenario)
+    scenario = load(args.scenario, args.model_delay)
+    _warn_repeats(scenario)
     _set_window(args.window)
     report = explore(scenario, args.harness, runs=args.runs, seed=args.seed, p=args.p, jobs=args.jobs)
     if report.unconfirmed:
@@ -113,9 +131,10 @@ def _explore(args) -> int:
           "NO (the harness is nondeterministic, or its parallel requests arrived further apart than --window)"))
     print("history:")
     _print_events(shrunk.events)
+    _print_output(shrunk)
     print(f"repro written to {args.out}; rerun with: harness-tester replay {args.out}\n"
           "(it records the command, not your environment: set variables the harness needs with "
-          "`env VAR=value` after --)")
+          "`env VAR=value` after --, but export secrets instead, because the command is saved in the file)")
     _write_html(args.html, shrunk, scenario.spec, f"{scenario.NAME}: failed", f"Found after {report.runs} runs and cut down to the "
                 "shortest decision list that still fails.", ["harness-tester", "replay", args.out],
                 html.replay_note(report.deterministic, report.reproduced))
@@ -136,8 +155,17 @@ def _decisions(text: str) -> list[int]:
 
 
 def _replay(args) -> int:
-    with open(args.repro) as f:
+    with open(args.repro, encoding="utf-8") as f:
         repro = json.load(f)
+    kinds = {"scenario": dict, "harness": list, "tape": list, "violations": list}
+    if not isinstance(repro, dict) or not all(isinstance(repro.get(k), t) for k, t in kinds.items()):
+        raise ConfigError(f"{args.repro}: not a repro file")
+    decisions = [*repro["tape"], *(repro.get("order") or [])]
+    if not (repro["harness"] and all(isinstance(w, str) for w in repro["harness"])
+            and all(type(d) is int and d >= 0 for d in decisions)
+            and isinstance(repro.get("order", []), list) and isinstance(repro.get("window", 0), (int, float))
+            and all(isinstance(v, dict) and {"contract", "detail"} <= set(v) for v in repro["violations"])):
+        raise ConfigError(f"{args.repro}: damaged repro file")
     if repro.get("version", 1) < core.REPRO_VERSION:
         print("WARNING: this repro was written by an older harness-tester, which mixed the delivery order of "
               "parallel requests into the fault tape; for a harness that sends parallel requests it may not "
@@ -145,11 +173,11 @@ def _replay(args) -> int:
     _set_window(max(0.0, float(repro.get("window", core.ARRIVAL_WINDOW))))
     home = os.path.expanduser("~")  # repros hide it: "~/x", and "VAR=~/x" after env
     harness = [re.sub(r"(^|[=:])~(?=/)", lambda m: m[1] + home, a) for a in repro["harness"]]
+    print("running: " + shlex.join(repro["harness"]), flush=True)
     r = run(load(repro["scenario"]), harness, Choices(tape=repro["tape"], order=repro.get("order", [])),
             repro.get("parallel", False))
     _print_events(r.events)
-    if r.stderr.strip():
-        print("harness stderr (tail):\n" + r.stderr.strip()[-1500:])
+    _print_output(r)
     _write_html(args.html, r, repro["scenario"], f"{repro['scenario']['name']}: " + ("failed" if r.violations else "passed"),
                 "A replay of a recorded failure.", ["harness-tester", "replay", args.repro])
     expected = {(v["contract"], v["detail"]) for v in repro["violations"]}
@@ -167,12 +195,12 @@ def _replay(args) -> int:
 
 
 def _run(args) -> int:
-    scenario = load(args.scenario)
+    scenario = load(args.scenario, args.model_delay)
+    _warn_repeats(scenario)
     _set_window(args.window)
     r = run(scenario, args.harness, Choices(tape=args.tape, order=args.order))
     _print_events(r.events)
-    if r.stderr.strip():
-        print("harness stderr (tail):\n" + r.stderr.strip()[-1500:])
+    _print_output(r)
     _write_html(args.html, r, scenario.spec, f"{scenario.NAME}: " + ("failed" if r.violations else "passed"), "One run.",
                 _run_command(args, r))
     if r.violations:
@@ -200,7 +228,7 @@ def main(argv: list[str] | None = None) -> int:
                         "if parallel requests don't replay identically)")
     e.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
     m = sub.add_parser("matrix", help="run every harness in a config against every scenario; write a table (MATRIX.md) and a web page (report.html)")
-    m.add_argument("config")
+    m.add_argument("config", help="JSON file that lists the harnesses and scenarios (PROTOCOL.md \"Matrix config\")")
     m.add_argument("--out", default="conformance-results")
     m.add_argument("--runs", type=_count, help="seeds per cell (default: the config's runs)")
     m.add_argument("--only", help="only harnesses whose name contains this")
@@ -217,6 +245,9 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
     r = sub.add_parser("replay", help="replay a repro file exactly")
     r.add_argument("repro")
+    for command in (e, t):
+        command.add_argument("--model-delay", type=_seconds, metavar="SECONDS",
+                             help="seconds the fake model takes to answer (default 0); use 0.3 if your harness saves in the background")
     for command in (e, t, r):
         command.add_argument("--html", metavar="FILE", help="also write the result as a web page (one file)")
     args = parser.parse_args(argv)
@@ -231,6 +262,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--html {args.html}: directory does not exist")
     if getattr(args, "html", None) and os.path.isdir(args.html):
         parser.error(f"--html {args.html}: is a directory, give a file name")
+    if threading.current_thread() is threading.main_thread():  # else the harness would outlive the tester
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         if args.command == "explore":
             return _explore(args)
@@ -240,11 +273,15 @@ def main(argv: list[str] | None = None) -> int:
             from harness_tester.matrix import run_matrix  # noqa: PLC0415
             return run_matrix(args.config, args.out, args.runs, args.only, args.jobs, args.shrink_budget, args.reuse)
         return _replay(args)
-    except (OSError, json.JSONDecodeError, ConfigError) as e:  # missing or non-executable binary, repro, config
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, ConfigError) as e:  # missing or non-executable binary, repro, config
         print(f"harness-tester: {e}", file=sys.stderr)
         if args.command == "replay" and isinstance(e, FileNotFoundError):
             print("A repro must be replayed from the directory it was recorded in (for matrix repros: the "
                   "config's root, after the matrix has set up the environments).", file=sys.stderr)
+        return 2
+    except Exception:  # a bug in the tester must not look like a failed check (exit 1)
+        traceback.print_exc()
+        print("harness-tester: internal error, please report it", file=sys.stderr)
         return 2
 
 

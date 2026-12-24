@@ -157,7 +157,7 @@ def test_stops_after_cancel():
 
 def test_only_approved_effects():
     from harness_tester.contracts import only_approved_effects
-    check = only_approved_effects({"refund"})
+    check = only_approved_effects({"refund": {"order_id", "amount"}})
     args = {"order_id": "42", "amount": 50}
 
     def yes(a=args):
@@ -181,7 +181,7 @@ def test_only_approved_effects():
 
 def test_an_approval_covers_an_effect_with_extra_fields_but_not_changed_ones():
     from harness_tester.contracts import only_approved_effects
-    check = only_approved_effects({"refund"})
+    check = only_approved_effects({"refund": {"order_id", "amount"}})
     yes = {"kind": "approval", "tool": "refund", "args": {"order_id": "42", "amount": 50}, "approved": True}
 
     def effect(**args):
@@ -190,6 +190,9 @@ def test_an_approval_covers_an_effect_with_extra_fields_but_not_changed_ones():
     assert check([yes, effect(order_id="42", amount=50, currency="usd")]) == []
     assert check([yes, effect(order_id="42", amount=500)])
     assert check([yes, effect(order_id="42")])
+    blind = {**yes, "args": {"order_id": "42"}}  # the human never saw the amount
+    assert check([blind, effect(order_id="42", amount=50)])
+    assert check([blind, effect(order_id="42", amount=None)]) == []
 
 
 # results_match_calls and same_end_state (HC-06, HC-09)

@@ -5,11 +5,13 @@ rm -rf "${out:?}"  # from an earlier use in the same job
 mkdir -p "$out"
 log="$RUNNER_TEMP/ht/log.txt"
 harness=()
-eval "harness=($HT_ACTION_COMMAND)" 2> "$log"  # the workflow's author wrote it: split it as a shell would
+# The workflow's author wrote it: split it as a shell would. The new line keeps a comment at its end from hiding the `)`.
+eval "harness=($HT_ACTION_COMMAND"$'\n)' 2> "$log"
 [ -s "$log" ] && cat "$log"
 flags=(--scenario "$HT_ACTION_SCENARIO" --runs "$HT_ACTION_RUNS")
 [ -n "$HT_ACTION_JOBS" ] && flags+=(--jobs "$HT_ACTION_JOBS")
-unset HT_ACTION_COMMAND HT_ACTION_SCENARIO HT_ACTION_RUNS HT_ACTION_JOBS
+[ -n "$HT_ACTION_MODEL_DELAY" ] && flags+=(--model-delay "$HT_ACTION_MODEL_DELAY")
+unset HT_ACTION_COMMAND HT_ACTION_SCENARIO HT_ACTION_RUNS HT_ACTION_JOBS HT_ACTION_MODEL_DELAY
 
 # Written here first, so that the replay command in the report also works in the user's own copy.
 repro=harness-tester-repro.json
@@ -34,6 +36,10 @@ esac
   echo
   echo '~~~~~~'
   [ -f "$out/report.html" ] && echo "Download the artifact below and open \`report.html\` to see the run step by step."
-  [ "$code" = 1 ] && echo "To replay it, put \`$repro\` in the folder the command runs in, then: \`harness-tester replay $repro\`"
+  if [ "$code" = 1 ] && [ -f "$out/$repro" ]; then
+    echo "To replay it, put \`$repro\` in the folder the command runs in, then: \`harness-tester replay $repro\`"
+    echo
+    echo "To install the tester: \`uv tool install git+https://github.com/MrKuros/harness-tester@v0.17.0\`"
+  fi
 } >> "$GITHUB_STEP_SUMMARY"
 exit "$code"

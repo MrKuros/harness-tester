@@ -39,7 +39,7 @@ def find(body):
     return None
 
 
-def _reply(content):
+def reply(content):
     """The service's JSON reply inside a tool result. Harnesses put it in all kinds of wrapping: a header,
     the command itself, a JSON object with an `output` field. The content unchanged if there is none."""
     def search(text):
@@ -74,4 +74,4 @@ def decode(messages: list[dict], tools: dict) -> list[dict]:
         except (KeyError, TypeError, ValueError, AttributeError, IndexError, StopIteration):
             return c  # not one of ours, or cut short
     return [{**m, "tool_calls": [call(c) for c in m["tool_calls"]]} if m.get("tool_calls")
-            else {**m, "content": _reply(m.get("content"))} if m.get("role") == "tool" else m for m in messages]
+            else {**m, "content": reply(m.get("content"))} if m.get("role") == "tool" else m for m in messages]

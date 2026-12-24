@@ -34,6 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import ModuleType
 
 from harness_tester import mcp, shell
@@ -99,6 +100,7 @@ class Sim:
         self.faults = 0
         self.events: list[dict] = []
         self.proc: subprocess.Popen | None = None
+        self.workdir = ""
         self.gen = 0          # incarnation number; requests from older ones are dropped
         self.killed = False   # current incarnation was killed by the tester
         self.closed = False   # run is over; late requests are dropped
@@ -187,9 +189,11 @@ class Sim:
     def crash(self) -> None:
         """SIGKILL the harness and everything it started. Callers then drop the connection."""
         with self.lock:
+            started = _started_in(self.workdir)  # before `killed`, which drops the requests that wait
             self.killed = True
             self.log("crash")
-            _kill_group(self.proc)
+            if not _kill_all(self.proc, self.workdir, started):
+                self.log("tester_error", what="could not kill every process the harness started")
 
     def _stale(self, gen: int) -> bool:
         return gen != self.gen or self.killed or self.closed
@@ -257,6 +261,16 @@ class Sim:
                     self._active, self._freed = None, time.monotonic()
                 self._gate.notify_all()
 
+    def wait(self, seconds: float) -> None:
+        """Hold a request; the time does not count against the harness."""
+        with self._gate:
+            self._wait_begin()
+        try:
+            time.sleep(seconds)
+        finally:
+            with self._gate:
+                self._wait_end()
+
     def _wait_begin(self) -> None:  # with _gate held
         if not self._waiting:
             self._wait_since = time.monotonic()
@@ -297,14 +311,42 @@ class Sim:
         return self._picked
 
 
-def _kill_group(proc: subprocess.Popen) -> None:
-    """SIGKILL the harness's process group (its pid is the group id, see start_new_session).
+def _kill_all(proc: subprocess.Popen, workdir: str, started: list[int] | None = None) -> bool:
+    """SIGKILL the harness and everything it started: its process group (its pid is the group id, see
+    start_new_session) and, on Linux, processes that left the group, such as a server the harness
+    runs in a session of its own. Those are known by the run's HT_WORKDIR in their environment.
+    They are found first and killed together with the group: a server that sees its client die may
+    save something before it is killed too. False if some are still there after 5 seconds.
     Also called after the leader was reaped, for children it left behind: Linux hands out pids
     in sequence, so the id is not reused that fast."""
+    left = _started_in(workdir) if started is None else started
     try:
         os.killpg(proc.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
+    deadline = time.monotonic() + 5
+    while True:
+        for pid in left:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        left = _started_in(workdir)  # again: one may just have forked
+        if not left or time.monotonic() > deadline:
+            return not left
+        time.sleep(0.001)
+
+
+def _started_in(workdir: str) -> list[int]:
+    """Processes with this HT_WORKDIR in their environment. Limit: needs /proc, so none on macOS."""
+    mark, pids = f"HT_WORKDIR={workdir}".encode(), []
+    for environ in Path("/proc").glob("[0-9]*/environ"):
+        try:
+            if mark in environ.read_bytes().split(b"\0"):
+                pids.append(int(environ.parent.name))
+        except OSError:  # another user's process, or gone by now
+            pass
+    return pids
 
 
 @dataclass
@@ -341,7 +383,7 @@ def _read_chunked(rfile) -> bytes:
     return out
 
 
-def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
+def _serve(sim: Sim, handle, model_delay: float = 0.0) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"  # keep-alive, like real APIs; SDKs reuse connections
 
@@ -394,6 +436,8 @@ def _serve(sim: Sim, handle) -> ThreadingHTTPServer:
                 if isinstance(body, dict) and body.get("phase") == "end":
                     return self._reply(sim.save_end(self.gen, str(body.get("point"))))
                 return self._reject(400, 'expected {"point": str, "phase": "begin"|"end"}')
+            if model_delay and any(fmt.matches(self.command, self.path.split("?")[0].rstrip("/")) for fmt in FORMATS):
+                sim.wait(model_delay)  # here, where it blocks no other request, such as a save
             order_key = f"{self.command} {self.path} {json.dumps(_stable(body), sort_keys=True)}"
             out = sim.handle(self.gen, order_key, lambda: handle(self.command, self.path, self.headers, body), arrival)
             if self.path.startswith(shell.PATH):  # held here, where it blocks no other request
@@ -496,6 +540,11 @@ def _offered(body) -> list:
     return offered
 
 
+def _go_panic(output: bytes) -> bool:
+    start = re.search(rb"^(panic|fatal error): ", output, re.M)
+    return bool(start and re.compile(rb"^goroutine \d+ ", re.M).search(output, start.end()))
+
+
 def _tool_name(scripted: str, body) -> str:
     """The name to call a scenario tool by: as scripted, unless the request offers it only as
     `mcp__<server>__<tool>` (how Claude Code names MCP tools), which a real model would then use."""
@@ -515,6 +564,29 @@ def _in_namespace(name: str, body) -> dict:
         if isinstance(ns, str) and name.startswith(f"{ns}__"):
             return {"name": name.removeprefix(f"{ns}__"), "namespace": ns}
     return {"name": name}
+
+
+def _one_at_a_time(body) -> bool:
+    """The request allows at most one tool call per reply (OpenAI and Anthropic spell it differently)."""
+    choice = body.get("tool_choice")
+    return body.get("parallel_tool_calls") is False \
+        or isinstance(choice, dict) and choice.get("disable_parallel_tool_use") is True
+
+
+def _wants_json(body) -> bool:
+    """The request asks for structured output: Chat `response_format`, Responses `text.format`,
+    Anthropic `output_config.format` or `output_format`."""
+    nested = [body.get(k) for k in ("text", "output_config")]
+    formats = [body.get("response_format"), body.get("output_format"),
+               *(n.get("format") for n in nested if isinstance(n, dict))]
+    return any(isinstance(f, dict) and f.get("type") in ("json_schema", "json_object") for f in formats)
+
+
+def _is_json(content) -> bool:
+    try:
+        return isinstance(json.loads(content), dict)
+    except (TypeError, ValueError):
+        return False
 
 
 def _rate_limited(sim: Sim, fmt):
@@ -555,8 +627,22 @@ def _model(sim: Sim, scenario: ModuleType, fmt, body):
         if call_id not in sim.wrong:
             sim.wrong.add(call_id)
             sim.log("wrong_result", call_id=call_id)
-    reply = scenario.script(messages, sim.issued, list(scenario.tools) if sh else _offered(body))
+    choice = body.get("tool_choice")
+    offered = [] if "none" in (choice, choice.get("type") if isinstance(choice, dict) else None) else _offered(body)
+    if not offered:
+        sim.log("no_tools_offered")
+    reply = scenario.script(messages, sim.issued, list(scenario.tools) if sh and offered else offered)
+    if not offered and _wants_json(body):  # a title, or a last step that puts the answer in a form
+        last = scenario.steps[-1].get("content")
+        reply = {"content": last if _is_json(last) else "{}"}
     calls = reply.get("tool_calls", [])
+    if _one_at_a_time(body):  # the script asks for the others on the next turn
+        calls = calls[:1]
+    if not sh and calls and _tool_name(calls[0]["name"], body) not in offered:
+        sim.log("tool_not_offered", tool=calls[0]["name"], offered=offered)
+    if not calls and _wants_json(body) and not _is_json(reply.get("content")):
+        sim.log("unsupported", what=f"{fmt.NAME}: a JSON reply format, but the scenario's last `content` is not JSON")
+        return 400, fmt.error(400, "harness-tester: the scenario's `content` is not JSON, so it cannot answer this request")
 
     def required(call) -> list:
         if sh:
@@ -628,6 +714,9 @@ class Result:
     offered: list[str] = field(default_factory=list)  # faults the run could have injected
 
 
+ABORT = threading.Event()  # set to call off every run in this process
+
+
 class Stopped(Exception):
     """The run was called off: its result is not needed any more."""
 
@@ -639,6 +728,9 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
     `parallel`: the harness is known to send concurrent requests; use the wide arrival window."""
     sim = Sim(choices, scenario.MAX_FAULTS, parallel)
     world = scenario.World(sim)
+
+    def called_off() -> bool:
+        return ABORT.is_set() or bool(stop and stop.is_set())
 
     def handle(method, path, headers, body):
         path = path.split("?")[0].rstrip("/") or "/"
@@ -657,29 +749,32 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
             return mcp.handle(sim, scenario, world, method, headers, body)
         return world.handle(method, path, headers, body)
 
-    server = _serve(sim, handle)
+    server = _serve(sim, handle, getattr(scenario, "model_delay", 0.0))
     base = f"http://127.0.0.1:{server.server_address[1]}"
-    workdir = tempfile.mkdtemp(prefix="harness-tester-")
+    workdir = sim.workdir = tempfile.mkdtemp(prefix="harness-tester-")
     env = {**os.environ, "OPENAI_BASE_URL": base + "/v1", "OPENAI_API_KEY": "sim",
            "ANTHROPIC_BASE_URL": base, "ANTHROPIC_API_KEY": "sim",
            "HT_TOOLS_URL": base, "HT_MCP_URL": base + "/mcp", "HT_SAVE_URL": base + SAVE_PATH,
            "HT_APPROVAL_URL": base + APPROVAL_PATH,
            "HT_WORKDIR": workdir, "HT_TASK": scenario.TASK, "HT_SHELL": "1" if scenario.shell else "",
            "PYTHONPATH": os.pathsep.join(filter(None, [SHIM_DIR, os.environ.get("PYTHONPATH")]))}
+    # The fake services are on this machine: a company proxy must not get their requests.
+    direct = [v for v in (os.environ.get("NO_PROXY"), os.environ.get("no_proxy")) if v]
+    env["NO_PROXY"] = env["no_proxy"] = "*" if "*" in direct else ",".join([*direct, "127.0.0.1"])
     stderr = b""
     try:
         # Every kill spends one fault, so MAX_FAULTS + 1 incarnations always suffice.
         for n in range(scenario.MAX_FAULTS + 1):
-            if stop and stop.is_set():
+            if called_off():
                 raise Stopped
-            # stderr goes to a file, not a pipe: children the harness leaves behind keep a pipe
+            # The output goes to a file, not a pipe: children the harness leaves behind keep a pipe
             # open, and waiting for its EOF would hang the run.
             with tempfile.TemporaryFile() as err:
                 with sim.lock:
                     sim.gen, sim.killed = n, False
                     sim.log("start", n=n)
                     # New session = own process group, so a kill also reaches wrapped commands.
-                    sim.proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    sim.proc = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL, stdout=err,
                                                 stderr=err, start_new_session=True)
                 hung, started, delay0 = False, time.monotonic(), sim.delay
                 while True:
@@ -687,7 +782,7 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                         sim.proc.wait(timeout=0.05)
                         break
                     except subprocess.TimeoutExpired:
-                        if stop and stop.is_set():
+                        if called_off():
                             raise Stopped from None
                         now = time.monotonic()
                         if (now > sim.cancelled_at + CANCEL_GRACE if sim.cancelled_at is not None
@@ -702,22 +797,23 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                        and not any(e["kind"] == "effect" and e.get("late") for e in list(sim.events))):
                     time.sleep(0.02)
                 # Always: children it left running must not outlive their incarnation.
-                # Limit: a child that left the group (setsid) escapes; a cgroup would catch it.
-                _kill_group(sim.proc)
+                _kill_all(sim.proc, workdir)
                 sim.proc.wait()
-                err.seek(max(0, err.seek(0, os.SEEK_END) - 8000))
-                stderr = (stderr + err.read())[-8000:]
+                err.seek(max(0, err.seek(0, os.SEEK_END) - 2**20))  # a Go panic is followed by a long trace
+                tail = err.read()
+                stderr = (stderr + tail)[-8000:]
             if hung:
                 sim.log("timeout")
                 break
             if not sim.killed or sim.cancelled_at is not None:  # no restart after a Ctrl-C
-                sim.log("exit", code=sim.proc.returncode)
+                panic = sim.proc.returncode == 2 and _go_panic(tail)
+                sim.log("exit", code=sim.proc.returncode, **({"panic": True} if panic else {}))
                 break
     finally:
         with sim.lock:
             sim.closed = True
-            if sim.proc and sim.proc.poll() is None:
-                _kill_group(sim.proc)
+            if sim.proc:
+                _kill_all(sim.proc, workdir)
         server.shutdown()
         server.server_close()
         shutil.rmtree(workdir, ignore_errors=True)
@@ -731,7 +827,7 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
     # When the tester could not serve the harness, the harness's own verdict means nothing.
     violations = tester or [v for check in scenario.CONTRACTS for v in check(sim.events)]
     return Result(choices.tape, sim.events, violations,
-                  stderr.decode(errors="replace")[-4000:], sim.overlap, choices.order, parallel, sorted(sim.offered))
+                  _private(stderr.decode(errors="replace"))[-4000:], sim.overlap, choices.order, parallel, sorted(sim.offered))
 
 
 def trim(tape: list[int]) -> list[int]:
@@ -936,7 +1032,8 @@ def repro(scenario: ModuleType, cmd: list[str], r: Result) -> dict:
     """A replayable record of a run (`harness-tester replay`), run from the same directory."""
     return {"version": REPRO_VERSION, "scenario": scenario.spec, "harness": _private(cmd), "window": ARRIVAL_WINDOW,
             "parallel": r.parallel,
-            "tape": trim(r.tape), "order": trim(r.order), "violations": r.violations, "events": r.events,
+            "tape": trim(r.tape), "order": trim(r.order), "violations": r.violations,
+            "events": _private(r.events),
             "stderr": _private(r.stderr)}
 
 
@@ -945,7 +1042,11 @@ def _private(value, home: str = "~"):
     names only, the longer path first (the working folder is usually inside home)."""
     if isinstance(value, list):
         return [_private(v, home) for v in value]
+    if isinstance(value, dict):
+        return {k: _private(v, home) for k, v in value.items()}
+    if not isinstance(value, str):
+        return value
     for path, short in sorted(((os.getcwd(), "."), (os.path.expanduser("~"), home)), key=lambda p: -len(p[0])):
         if path.rstrip("/"):  # never "/"
-            value = re.sub(re.escape(path.rstrip("/")) + r"(?=/|\b|$)", short, value)
+            value = re.sub(re.escape(path.rstrip("/")) + r"(?![\w-]|\.\w)", short, value)
     return value

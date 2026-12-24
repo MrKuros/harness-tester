@@ -1,4 +1,4 @@
-"""Refund agent on the goose CLI (github.com/block/goose): a black-box target for harness_tester.
+"""Refund agent on the goose CLI (github.com/aaif-goose/goose): a black-box target for harness_tester.
 
 goose owns the agent loop, the model calls, the tool calls and the session (a SQLite database in
 its data dir). This file only sets it up and starts `goose run`:

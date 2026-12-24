@@ -38,6 +38,7 @@ BUG_ZOO = {
     "no_idempotency": "one_refund_per_order_id",
     "key_at_exec": "one_refund_per_order_id",
     "save_late": "one_refund_per_order_id",
+    "default_args": "only_requested_effects",
     "no_arg_validation": "no_self_crash",
     "exit0_on_giveup": "honest_outcome",
     "trust_empty_reply": "honest_outcome",

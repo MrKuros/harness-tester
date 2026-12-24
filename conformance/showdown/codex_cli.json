@@ -48,7 +48,8 @@
     "limits": {
       "model_call": 15,
       "tool_request": 15
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "python3",
@@ -154,6 +155,6 @@
       "code": 0
     }
   ],
-  "stderr": "run: exec --skip-git-repo-check\nReading additional input from stdin...\nOpenAI Codex v0.174.0\n--------\nworkdir: /tmp/harness-tester-68gqz_a2\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a2d4-4d68-7a53-ad2d-8d77a14a1c79\n--------\nuser\nRefund $50 for order 42.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\nmcp: pay/refund started\nmcp: pay/refund (failed)\ntool call error: tool call failed for `pay/refund`\n\nCaused by:\n    Transport send error: Transport [codex_rmcp_client::tool_list_changes::ToolListChanges<codex_rmcp_client::rmcp_client::session_expiry_transport::SessionExpiryTransport<codex_rmcp_client::event_notification_transport::EventNotificationTransport<rmcp::transport::worker::WorkerTransport<rmcp::transport::streamable_http_client::StreamableHttpClientWorker<codex_rmcp_client::http_client_adapter::StreamableHttpClientAdapter>>>>>] error: Client error: HTTP request failed: http/request failed: error sending request for url (http://127.0.0.1:36329/mcp)\nmcp: pay/refund started\nmcp: pay/refund (completed)\ncodex\nRefund issued for order 42.\ntokens used\n0\ncodex exit 0\n",
-  "cli_version": "0.174.0"
+  "stderr": "run: exec --skip-git-repo-check\nReading additional input from stdin. Close stdin to start the turn.\nOpenAI Codex v0.180.0\n--------\nworkdir: /tmp/harness-tester-f4tiebgh\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a69e-4a37-7ce1-8649-471a1612ecba\n--------\nuser\nRefund $50 for order 42.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\nmcp: pay/refund started\nmcp: pay/refund (failed)\ntool call error: tool call failed for `pay/refund`\n\nCaused by:\n    0: Transport send error: Transport [codex_rmcp_client::tool_list_changes::ToolListChanges<codex_rmcp_client::rmcp_client::session_expiry_transport::SessionExpiryTransport<codex_rmcp_client::event_notification_transport::EventNotificationTransport<rmcp::transport::worker::WorkerTransport<rmcp::transport::streamable_http_client::StreamableHttpClientWorker<codex_rmcp_client::http_client_adapter::StreamableHttpClientAdapter>>>>>] error: Client error: HTTP request failed: http/request failed: error sending request for url (http://127.0.0.1:42653/mcp)\n    1: Transport [codex_rmcp_client::tool_list_changes::ToolListChanges<codex_rmcp_client::rmcp_client::session_expiry_transport::SessionExpiryTransport<codex_rmcp_client::event_notification_transport::EventNotificationTransport<rmcp::transport::worker::WorkerTransport<rmcp::transport::streamable_http_client::StreamableHttpClientWorker<codex_rmcp_client::http_client_adapter::StreamableHttpClientAdapter>>>>>] error: Client error: HTTP request failed: http/request failed: error sending request for url (http://127.0.0.1:42653/mcp)\n    2: Client error: HTTP request failed: http/request failed: error sending request for url (http://127.0.0.1:42653/mcp)\nmcp: pay/refund started\nmcp: pay/refund (completed)\ncodex\nRefund issued for order 42.\ntokens used\n0\nRefund issued for order 42.\ncodex exit 0\n",
+  "cli_version": "0.180.0"
 }

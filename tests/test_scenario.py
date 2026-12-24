@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from harness_tester import explore, load
+from harness_tester.cli import main
 from harness_tester.scenario import _check_args, builtin_names
 
 TOY = Path(__file__).resolve().parent.parent / "examples" / "toy_harness"
@@ -238,3 +239,91 @@ def test_the_careful_model_needs_an_attempt_and_an_offered_lookup():
     blind = LOOKUP.script(_after_failed_attempt(), {}, ["refund"])  # the harness does not offer the lookup
     assert blind["tool_calls"][0]["name"] == "refund"
     assert "find_refund" not in {c["name"] for c in LOOKUP.expected}  # a lookup is never part of the task
+
+
+def _changed(**change):
+    """The refund scenario with `a__0__b=value` set (None: removed)."""
+    spec = json.loads(json.dumps(load("refund").spec))
+    for path, value in change.items():
+        *keys, last = [int(k) if k.isdigit() else k for k in path.replace("once_per", "once-per").replace(
+            "tool_calls", "tool-calls").split("__")]
+        target = spec
+        for k in keys:
+            target = target[k.replace("-", "_") if isinstance(k, str) else k]
+        last = last.replace("-", "_")
+        if value is None:
+            del target[last]
+        else:
+            target[last] = value
+    return spec
+
+
+CALL = {"name": "refund", "arguments": {"order_id": "42", "amount": 50}}
+
+
+@pytest.mark.parametrize("spec, message", [
+    ([], "not a scenario"), ({}, "'name' is missing"), (_changed(script=None), "'script' is missing"),
+    (_changed(tools__0__description=None), "'description' is missing"), (_changed(max_faults="3"), "max_faults"),
+    (_changed(tools__0__once_per="order_id"), "once_per"), (_changed(tools__0__once_per=["orderid"]), "once_per"),
+    (_changed(script__0__tool_calls__0__name="refnd"), "no tool named 'refnd'"),
+    (_changed(script__0__tool_calls__0__arguments__amount="50"), "must be of type number"),
+    (_changed(limits={"model_calls": 15}), "limits"),
+    (_changed(script=[{"tool_calls": [CALL]}, {"tool_calls": [CALL]}]), "called twice"),
+    (_changed(script=[{"tool_calls": [CALL, {"name": "refund", "arguments": {"order_id": "42", "amount": 20}}]}]),
+     "same order_id"),
+    ({**_changed(tools__0__http=None), "shell": True}, "http"), (_changed(script=[]), "is empty"),
+    (_changed(script=[{"content": "Hi."}, {"tool_calls": [CALL]}]), "after a text step"),
+])
+def test_a_mistake_in_a_scenario_is_not_blamed_on_the_harness(tmp_path, capsys, spec, message):
+    (tmp_path / "s.json").write_text(json.dumps(spec))
+    assert main(["run", "--scenario", str(tmp_path / "s.json"), "--", "true"]) == 2
+    err = capsys.readouterr().err
+    assert message in err and "s.json" in err and "Traceback" not in err
+
+
+@pytest.mark.parametrize("content", [b"{}", b"[]", b"\xff", *(json.dumps(
+    {"scenario": load("refund").spec, "harness": ["true"], "tape": [], "violations": [], **bad}).encode() for bad in (
+        {"scenario": {}}, {"harness": []}, {"harness": [1]}, {"tape": ["1"]}, {"order": None}, {"window": None},
+        {"violations": [{}]}))])
+def test_a_bad_repro_file_is_not_a_failed_check(tmp_path, capsys, content):
+    (tmp_path / "r.json").write_bytes(content)
+    assert main(["replay", str(tmp_path / "r.json")]) == 2
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_long_scripts_get_higher_default_limits():
+    calls = [{"name": "refund", "arguments": {"order_id": str(i), "amount": 1}} for i in range(20)]
+    spec = _changed(limits=None, script=[*({"tool_calls": [c]} for c in calls), {"content": "Done."}])
+    many = [{"kind": "model_call"}] * 21
+    assert not [v for check in load(spec).CONTRACTS if check.__name__ == "bounded_model_call" for v in check(many)]
+    lookups = json.loads(json.dumps(load("refund_lookup").spec))
+    del lookups["limits"]
+    name = next(t["name"] for t in lookups["tools"] if t.get("lookup_for"))
+    lookups["script"][:0] = [{"tool_calls": [{"name": name, "arguments": {"order_id": str(i)}}]} for i in range(20)]
+    assert not [v for check in load(lookups).CONTRACTS if check.__name__ == "bounded_model_call" for v in check(many)]
+
+
+def test_a_lookup_in_the_script_is_not_an_effect():
+    spec = json.loads(json.dumps(load("refund_lookup").spec))
+    lookup = next(t for t in spec["tools"] if t.get("lookup_for"))
+    spec["script"].insert(0, {"tool_calls": [{"name": lookup["name"], "arguments": {"order_id": "42"}}]})
+    assert load(spec).done([{"kind": "effect", "tool": "refund", "args": CALL["arguments"]}])
+
+
+def test_a_request_without_tools_gets_text():
+    s = load("refund")
+    ask = [{"role": "user", "content": "x"}]
+    assert s.script(ask, {}, []) == {"content": "OK."}
+    assert "tool_calls" in s.script(ask, {}, ["refund"]) and "tool_calls" in s.script(ask)
+
+
+@pytest.mark.parametrize("wrap", [
+    lambda text: json.dumps([{"type": "text", "text": text}]),
+    lambda text: json.dumps({"content": [{"type": "text", "text": text}], "isError": False})])
+def test_a_whole_mcp_result_confirms(wrap):
+    good, bad = json.dumps({"ok": True, **CALL["arguments"]}), json.dumps({"error": "no"})
+
+    def next_step(text):
+        call = {"role": "assistant", "tool_calls": [{"id": "c1", "name": "refund", "arguments": json.dumps(CALL["arguments"])}]}
+        return load("refund").script([call, {"role": "tool", "tool_call_id": "c1", "content": wrap(text)}])
+    assert "content" in next_step(good) and "tool_calls" in next_step(bad)

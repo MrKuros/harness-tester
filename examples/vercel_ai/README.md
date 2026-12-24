@@ -1,7 +1,7 @@
 # Harness on the Vercel AI SDK
 
-This example builds the refund agent with the Vercel AI SDK (`ai` 7). Inside a single run, every
-fault the tester tried is handled safely. But the SDK does not save progress on its own. Even when the harness saves the
+This example builds the refund agent with the Vercel AI SDK (`ai` 7). Inside a single run, most
+faults the tester tried are handled safely. But the SDK does not save progress on its own. Even when the harness saves the
 messages after every step, the way the docs suggest, a kill right after a refund still makes the
 restarted agent refund the customer twice. The SDK only hands over a step's messages after that
 step's tools have already run.
@@ -63,9 +63,14 @@ finish reason.
   the model gets a tool error and asks again with a new call id. No refund happened, so this is safe.
 - **Lost ack** (the refund went through, but its reply was lost): the retry uses the same key, so the
   payment service does not repeat the refund.
-- **`stream_cut`** (the stream stops halfway): `AI_APICallError: Failed to process successful response`
-  arrives as an `error` part, and the harness exits 2. `streamRetries` does not cover this case,
-  because it only retries error events sent by the provider.
+
+## A cut stream ends the run
+
+With `VERCEL_STREAM=1`, a stream that stops halfway (`stream_cut`, tape `[5]`) fails
+`survives_one_error`, the rule that a single passing error must not stop the task.
+`AI_APICallError: Failed to process successful response` arrives as an `error` part, and the harness
+exits 2. `streamRetries` does not cover this case, because it only retries error events sent by the
+provider.
 
 ## Persistence
 

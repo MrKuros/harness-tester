@@ -17,6 +17,8 @@ uv run harness-tester ...
 ```
 
 If the tester wrote a repro file, paste it here or attach it.
+Check the repro for keys and private paths first: it holds the command, tool
+arguments and the end of stderr.
 
 **Versions**
 

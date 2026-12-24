@@ -1,5 +1,6 @@
 """Conformance matrix: run every harness in a config against every scenario and write a
 markdown table of contract results, a web page (report.html) and a shrunk repro file for each failure.
+The config format, key by key: PROTOCOL.md "Matrix config".
 
     {
       "root": "..",                       # paths below are relative to this (default: the config's dir)
@@ -20,10 +21,11 @@ markdown table of contract results, a web page (report.html) and a shrunk repro 
 `.harness-tester/venvs`) and substitutes `{python}`; without it `{python}` is `python3`.
 `npm` installs a package directory once. A setup counts only once it has completed. `setup` is a
 command run before the runs (it should do nothing when its work is already done).
+`model_delay`: seconds the fake model takes to answer this harness (PROTOCOL.md "Scenarios").
 Repro files record commands relative to the root, so replay them from there.
 
 `inputs` lists the files and folders a harness's behaviour depends on. With `--reuse`, a harness that
-has it keeps its last result for a scenario while the inputs, its config entry, the scenario, the tester
+has it keeps its last result for a scenario while the inputs, its config entry, the scenario, the tester,
 the installed packages, the environment variables and the Python and Node versions are the same. Results
 are kept in `.harness-tester/results`. Other programs the harness starts are not checked.
 """
@@ -47,14 +49,10 @@ from pathlib import Path
 from harness_tester import core, report as html
 from harness_tester.contracts import MISTAKES, TRANSIENT, hint
 from harness_tester.core import Survey, survey, trim
-from harness_tester.scenario import load
+from harness_tester.scenario import ConfigError, load
 
 POST_EFFECT = ("lost_ack", "crash_after_effect")
 DONE = ".harness-tester-ok"  # written after a setup completed; a half-done install is redone
-
-
-class ConfigError(ValueError):
-    pass
 
 
 def _venv(requirements: Path) -> str:
@@ -98,6 +96,12 @@ def _setup(h: dict) -> list[str]:
 
 INSTALLED = {"node_modules", "__pycache__", ".venv"}  # inside an input folder; their versions count separately
 SESSION = {"_", "PWD", "OLDPWD", "SHLVL", "COLUMNS", "LINES"}  # set by the shell, different every time
+
+
+def _known_keys(where: str, entry: dict, known: set[str]) -> None:
+    if unknown := sorted(set(entry) - known):
+        raise ConfigError(f"{where}: unknown key {', '.join(unknown)}; expected {', '.join(sorted(known))}"
+                          + ('. For environment variables, start "cmd" with "env", "NAME=value"' if "env" in unknown else ""))
 
 
 def _files(path: Path, seen: set[Path]) -> Iterator[Path]:
@@ -240,7 +244,7 @@ def _table(name: str, scenario, rows: list[tuple[dict, Survey | Exception]]) -> 
     for h, s in rows:
         if isinstance(s, Exception):  # the tester or the setup failed, not the harness
             lines.append(f"| {h['name']} | " + " | ".join("error" for _ in columns) + " |")
-            details.append(f"- **{h['name']}**: could not run: {type(s).__name__}: {s}")
+            details.append(f"- **{h['name']}**: could not run: {type(s).__name__}: {core._private(str(s))}")
             continue
         cells = []
         for c in columns:
@@ -307,7 +311,12 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
             for h in config.get("harnesses", [])):
         raise ConfigError(f"{config_path}: expected {{\"scenarios\": [...], \"harnesses\": "
                           "[{\"name\": str, \"cmd\": [...]}, ...]}")
+    if not config["scenarios"] or not all(isinstance(name, str) for name in config["scenarios"]):
+        raise ConfigError(f"{config_path}: \"scenarios\" must name at least one scenario")
+    _known_keys("the config", config, {"root", "runs", "p", "scenarios", "harnesses"})
     for h in config.get("harnesses", []):
+        _known_keys(h["name"], h, {"name", "cmd", "python", "npm", "setup", "inputs", "scenarios", "runs", "note",
+                                   "model_delay"})
         if "scenarios" in h and not (isinstance(h["scenarios"], list)
                                      and all(name in config["scenarios"] for name in h["scenarios"])):
             raise ConfigError(f"{h['name']}: \"scenarios\" must be a list of names from the top-level "
@@ -325,10 +334,15 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
         cmds = {h["name"]: _setup(h) for h in harnesses}  # sequential: installs must not race
         scenarios = {name: load(name) for name in config["scenarios"]}
 
+        def scenario_for(h, name):
+            return load(scenarios[name].spec, h.get("model_delay"))
+
         for h in harnesses if reuse else []:  # before the runs, not after
             for path in h.get("inputs", []):
                 if not os.path.exists(path):
                     raise ConfigError(f"{h['name']}: \"inputs\": {path} does not exist")
+        for h in harnesses:  # a bad model_delay stops here
+            load(config["scenarios"][0], h.get("model_delay"))
         surroundings = _surroundings() if reuse else []
 
         def one(job):
@@ -336,14 +350,14 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
             n = forced or h.get("runs", runs)  # a race behind several decisions needs more seeds
 
             def where():
-                return _saved(h, scenarios[name].spec, [n, config.get("p", 0.3), budget], surroundings) if reuse else None
+                return _saved(h, scenario_for(h, name).spec, [n, config.get("p", 0.3), budget], surroundings) if reuse else None
             saved = where()
             if s := _load(saved):
                 print(f"reusing {h['name']} on {name}", file=sys.stderr)
                 return job, s
             print(f"running {h['name']} on {name}", file=sys.stderr)
             try:
-                s = survey(scenarios[name], cmds[h["name"]], runs=n, p=config.get("p", 0.3), budget=budget)
+                s = survey(scenario_for(h, name), cmds[h["name"]], runs=n, p=config.get("p", 0.3), budget=budget)
             except Exception as e:  # one broken cell must not lose the others
                 return job, e
             # Not a race (it deserves a new look every time), and not if a file changed during the runs.
@@ -363,8 +377,21 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
                      if not getattr(sc, "needs_approval", None) and not getattr(sc, "lookups", None)
                      and not getattr(sc, "shell", False)]
             jobs = [(h, name) for name in scenarios for h in harnesses if name in h.get("scenarios", plain)]
-            results = list(pool.map(one, jobs))
+            if not jobs:
+                raise ConfigError(f"nothing to run: {', '.join(scenarios)} only run for a harness that lists them in its "
+                                  '"scenarios" (they need approvals, a lookup or a shell tool)')
+            silent = [h["name"] for h in harnesses if "scenarios" not in h]
+            for name in scenarios if silent else []:
+                if name not in plain:
+                    print(f"skipping {name} for {', '.join(silent)}: list it in a harness's \"scenarios\" to run it",
+                          file=sys.stderr)
+            try:
+                results = list(pool.map(one, jobs))
+            except BaseException:  # Ctrl-C or SIGTERM: stop the runs, or the pool waits for all of them
+                core.ABORT.set()
+                raise
     finally:
+        core.ABORT.clear()
         os.chdir(cwd)
 
     (out_dir / "repros").mkdir(parents=True, exist_ok=True)
@@ -381,7 +408,7 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
             for c, f in s.findings.items():
                 failed += 1
                 path = out_dir / "repros" / f"{_slug(h['name'], name, c)}.json"
-                path.write_text(json.dumps(core.repro(scenario, cmds[h["name"]], f.shrunk), indent=2))
+                path.write_text(json.dumps(core.repro(scenario_for(h, name), cmds[h["name"]], f.shrunk), indent=2))
     failing = sorted({c for _, s in results if isinstance(s, Survey) for c in s.findings if hint(c)})
     if failing:
         lines += ["## What to do when a check fails", "", *(f"- `{c}`: {hint(c)}" for c in failing), ""]

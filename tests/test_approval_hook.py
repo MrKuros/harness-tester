@@ -62,10 +62,11 @@ def test_no_answer_is_not_a_yes():
 def test_the_opencode_plugin_answers_like_the_hook(tmp_path, tool, answer, code, asks):
     shutil.copy(HOOK.parent / "opencode" / "approval_plugin.js", tmp_path / "plugin.mjs")
     (tmp_path / "main.mjs").write_text("""
-import { Approval } from "./plugin.mjs";
-const hooks = await Approval();
-const input = { tool: process.argv[2], callID: "call_1" };
-await hooks["tool.execute.before"](input, { args: { order_id: "42" } }).catch(() => process.exit(2));
+import plugin from "./plugin.mjs";
+const hooks = {};
+await plugin.setup({ tool: { hook: async (name, fn) => { hooks[name] = fn; } } });
+const call = { tool: process.argv[2], id: "call_1", input: { order_id: "42" } };
+await hooks["execute.before"](call).catch(() => process.exit(2));
 """)
     got, asked = ask({}, answer, (shutil.which("node"), "main.mjs", tool), tmp_path)
     assert (got, asked) == (code, [{"tool": tool, "arguments": {"order_id": "42"}, "call_id": "call_1"}] * asks)

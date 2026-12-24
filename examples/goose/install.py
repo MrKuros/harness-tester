@@ -12,21 +12,22 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
-VERSION = "1.61.1"
-SHA256 = {  # from the release page of v1.61.1
-    ("Linux", "x86_64"): ("x86_64-unknown-linux-gnu", "f578c76447adf07f561201f1984318accc8f907f53e8bc07c350fe31b9c4264b"),
-    ("Linux", "aarch64"): ("aarch64-unknown-linux-gnu", "f1ce19c3358df0b0270c844908bb08f5ca246f64692c5b95aeecbaa783dd925f"),
-    ("Darwin", "arm64"): ("aarch64-apple-darwin", "e9e697504fbf0df389ebff883fd12cc675da654239b1d2d9825addcfa373f6c8"),
-    ("Darwin", "x86_64"): ("x86_64-apple-darwin", "9e8b22ed662464357f7af6c1cf88863eb4543fe9c68ed1a61194aa48105427c2"),
+VERSION = "1.64.0"
+SHA256 = {  # from the release page of v1.64.0
+    ("Linux", "x86_64"): ("x86_64-unknown-linux-gnu", "a0a1f491f9adf74ed78ba81c0b75465aac3d7ff41dade4ff38c818336ad36b00"),
+    ("Linux", "aarch64"): ("aarch64-unknown-linux-gnu", "a07eded07570c758fa02942dadbdb86a2496c9361fad800a51eeae352fe657e3"),
+    ("Darwin", "arm64"): ("aarch64-apple-darwin", "ac65eeffd92a30e0efe35bcf49455ca62335d3e3b4c0e599ed985c4ee1889568"),
+    ("Darwin", "x86_64"): ("x86_64-apple-darwin", "431ab2fd814a02ea1d238618689edf884691c5e781766d627e5695f0f7bb8312"),
 }
 BIN = Path(__file__).resolve().parent / "bin" / "goose"
+INSTALLED = BIN.with_name("VERSION")  # which version bin/goose is
 
 
 def install() -> Path:
-    if BIN.exists():
+    if BIN.exists() and INSTALLED.exists() and INSTALLED.read_text() == VERSION:
         return BIN
     target, digest = SHA256[(platform.system(), platform.machine())]
-    url = f"https://github.com/block/goose/releases/download/v{VERSION}/goose-{target}.tar.gz"
+    url = f"https://github.com/aaif-goose/goose/releases/download/v{VERSION}/goose-{target}.tar.gz"
     print(f"downloading {url}", file=sys.stderr)
     with urllib.request.urlopen(url, timeout=120) as r:
         data = r.read()
@@ -39,6 +40,7 @@ def install() -> Path:
         tmp.write_bytes(member.read())
     tmp.chmod(0o755)
     os.replace(tmp, BIN)  # two installs at once: the last rename wins, both files are the same
+    INSTALLED.write_text(VERSION)
     return BIN
 
 

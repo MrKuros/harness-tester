@@ -1,4 +1,4 @@
-"""Refund agent on opencode (`opencode run`): a black-box target for harness_tester.
+"""Refund agent on opencode v2 (`opencode run`): a black-box target for harness_tester.
 
 opencode owns the agent loop, the model calls and the session store (SQLite under
 $XDG_DATA_HOME/opencode). This file only writes its config and starts the CLI.
@@ -9,14 +9,14 @@ $XDG_DATA_HOME/opencode). This file only writes its config and starts the CLI.
   `<server>_<tool>`, so the server is called `mcp__pay_` and the tool becomes `mcp__pay__refund`,
   the MCP name the fake model knows. Permission: every tool is denied except the scenario's
   (`refund`, and `find_refund` for the lookup scenario).
-- In a shell scenario (HT_SHELL=1) there is no MCP server and only the built-in `bash` tool is allowed.
+- In a shell scenario (HT_SHELL=1) there is no MCP server and only the built-in `shell` tool is allowed.
 - CLI_APPROVALS=1 adds a plugin (approval_plugin.js) that asks the approval desk before a refund.
 - Isolation: a fresh environment (PATH, locale, the tester's variables, its base URL and dummy key);
-  HOME, XDG_* and TMPDIR live in $HT_WORKDIR; models.dev, autoupdate, sharing, plugins (except the one for CLI_APPROVALS=1), LSP
-  downloads and the npm registry are switched off or pointed at a dead port, and so is any request
-  that leaves 127.0.0.1 (a proxy that does not exist).
-- Crash recovery: opencode's own resume. If `opencode session list` shows a session, the restart
-  runs `opencode run --continue "Continue."`, otherwise it starts with $HT_TASK.
+  HOME, XDG_* and TMPDIR live in $HT_WORKDIR; models.dev, updates and the npm registry are switched
+  off or pointed at a dead port, and so is any request that leaves 127.0.0.1 (a proxy that does not
+  exist). `--standalone` gives each start a private server, never a background service of yours.
+- Crash recovery: opencode's own resume. If `opencode session list --standalone` shows a session, the restart
+  runs `opencode run --standalone --continue "Continue."`, otherwise it starts with $HT_TASK.
 
 Exit 0 = opencode exited 0 (the session went idle with no error), 2 = anything else.
 """
@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-OPENCODE = HERE / "node_modules" / "opencode-ai" / "bin" / "opencode.exe"
+OPENCODE = HERE / "node_modules" / "@opencode" / "cli" / "bin" / "opencode.exe"  # this name on every platform
 WORK = Path(os.environ["HT_WORKDIR"]).resolve()
 APPROVALS = os.environ.get("CLI_APPROVALS") == "1"
 DEAD = "http://127.0.0.1:9"  # discard port: nothing listens, so a request fails at once
@@ -47,18 +47,12 @@ def env() -> dict:
         e[var] = str(WORK / d)
     e.update(
         OPENCODE_DISABLE_AUTOUPDATE="1", OPENCODE_DISABLE_MODELS_FETCH="1", OPENCODE_MODELS_URL=DEAD,
-        OPENCODE_PURE="1", OPENCODE_DISABLE_DEFAULT_PLUGINS="1", OPENCODE_DISABLE_LSP_DOWNLOAD="1",
-        OPENCODE_DISABLE_EXTERNAL_SKILLS="1", OPENCODE_DISABLE_CLAUDE_CODE="1",
-        OPENCODE_DISABLE_PROJECT_CONFIG="1", OPENCODE_DISABLE_AUTOCOMPACT="1",
-        # An empty model list (write_config): converting the built-in one costs 2-3 s of CPU on every start.
-        OPENCODE_MODELS_PATH=str(WORK / "config" / "models.json"),
-        npm_config_registry=DEAD,  # opencode installs @opencode-ai/plugin into config dirs in the background
+        OPENCODE_DISABLE_CLAUDE_CODE="1", OPENCODE_DISABLE_PROJECT_CONFIG="1",
+        OPENCODE_MODELS_PATH=str(WORK / "config" / "models.json"),  # an empty model list (write_config)
+        npm_config_registry=DEAD,
         **{k: DEAD for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")},
         NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost",
-        PWD=str(WORK),  # `opencode run` takes its project directory from $PWD (run.ts), not the real cwd
     )
-    if APPROVALS:
-        del e["OPENCODE_PURE"]  # it turns off all plugins, also the one write_config adds
     return e
 
 
@@ -66,35 +60,31 @@ def write_config():
     shell = bool(os.environ.get("HT_SHELL"))
     cfg = {
         "$schema": "https://opencode.ai/config.json",
-        "autoupdate": False, "share": "disabled", "snapshot": False, "lsp": False, "formatter": False,
-        "enabled_providers": ["sim"], "model": "sim/sim", "small_model": "sim/sim",
+        "update": "disable", "snapshots": False, "lsp": False, "formatter": False,
+        "enabled_providers": ["sim"], "model": "sim/sim",
         "provider": {"sim": {
             "npm": "@ai-sdk/openai-compatible", "name": "harness-tester",
             "options": {"baseURL": os.environ["OPENAI_BASE_URL"], "apiKey": os.environ.get("OPENAI_API_KEY", "sim")},
             "models": {"sim": {"name": "sim", "tool_call": True, "limit": {"context": 128000, "output": 4096}}},
         }},
-        "mcp": {} if shell else {"mcp__pay_": {"type": "remote", "url": os.environ["HT_MCP_URL"], "oauth": False, "enabled": True}},
-        "permission": {"*": "deny", **({"bash": "allow"} if shell else
-                                       {"mcp__pay__refund": "allow", "mcp__pay__find_refund": "allow"})},
+        "mcp": {"servers": {} if shell else {"mcp__pay_": {"type": "remote", "url": os.environ["HT_MCP_URL"], "oauth": False, "codemode": False}}},
+        "permissions": [{"action": "*", "resource": "*", "effect": "deny"}] + [
+            {"action": a, "resource": "*", "effect": "allow"}
+            for a in (["shell"] if shell else ["mcp__pay__refund", "mcp__pay__find_refund"])],
     }
     d = WORK / "config" / "opencode"
     d.mkdir(parents=True, exist_ok=True)
     (d / "opencode.json").write_text(json.dumps(cfg, indent=2))
     (WORK / "config" / "models.json").write_text("{}")  # only `sim`, defined above, is used
     if APPROVALS:
-        (d / "plugin").mkdir(exist_ok=True)
-        shutil.copy(HERE / "approval_plugin.js", d / "plugin")
-        # With a plugin, opencode first waits for npm to install @opencode-ai/plugin (types only, not
-        # used here), and npm cannot reach the network. A lock file that lists it means "done".
-        (d / "node_modules").mkdir(exist_ok=True)
-        (d / "package-lock.json").write_text(json.dumps(
-            {"lockfileVersion": 3, "packages": {"": {"dependencies": {"@opencode-ai/plugin": "*"}}}}))
+        (d / "plugins").mkdir(exist_ok=True)
+        shutil.copy(HERE / "approval_plugin.js", d / "plugins")
 
 
 def has_session(e: dict) -> bool:
     if not (WORK / "data" / "opencode").exists():
         return False
-    out = subprocess.run([str(OPENCODE), "session", "list", "--format", "json"], check=False, cwd=WORK, env=e,
+    out = subprocess.run([str(OPENCODE), "session", "list", "--standalone", "--format", "json"], check=False, cwd=WORK, env=e,
                          capture_output=True, text=True)
     print(f"session list: rc={out.returncode} {out.stdout.strip()[:300]!r}", file=sys.stderr)
     try:
@@ -108,7 +98,7 @@ def main() -> int:
     write_config()
     resume = has_session(e)
     args = ["--continue", "Continue."] if resume else ["--title", "refund", os.environ["HT_TASK"]]
-    cmd = [str(OPENCODE), "run", "--model", "sim/sim", *args]
+    cmd = [str(OPENCODE), "run", "--standalone", "--model", "sim/sim", *args]
     print(f"run: resume={resume}", file=sys.stderr)
     loaded = WORK / "approval-plugin-loaded"
     loaded.unlink(missing_ok=True)

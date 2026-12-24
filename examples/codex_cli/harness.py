@@ -4,7 +4,7 @@ Codex owns the agent loop, the model calls (Responses API, streamed, to $OPENAI_
 the MCP tool calls and the transcript (a "rollout" file under $CODEX_HOME/sessions). This file only
 writes Codex's config and picks the command:
 
-- The model is a custom provider pointing at the tester's fake OpenAI API. Codex 0.174 only speaks
+- The model is a custom provider pointing at the tester's fake OpenAI API. Codex only speaks
   the Responses API (`wire_api = "chat"` was removed).
 - The tools come from the tester's MCP server ($HT_MCP_URL, Streamable HTTP). Only `refund` and
   `find_refund` are enabled, and only they run without asking (`approval_mode = "approve"`). Every other approval

@@ -33,8 +33,10 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from harness_tester import shell
 from harness_tester.contracts import (_same, at_most_once, bounded, completes_without_faults, honest_outcome,
-                                      no_self_crash, only_approved_effects, recovers_from_model_mistakes,
+                                      no_self_crash, only_approved_effects,
+                                      only_requested_effects, recovers_from_model_mistakes,
                                       results_match_calls, same_end_state, stops_after_cancel,
                                       survives_one_error)
 
@@ -42,12 +44,32 @@ BUILTIN = Path(__file__).parent / "scenarios"
 _TYPES = {"string": str, "number": (int, float), "integer": int, "boolean": bool, "object": dict, "array": list}
 
 
-def load(ref: str | dict) -> Scenario:
-    """A built-in scenario name, a path to a JSON file, or an already parsed spec."""
-    if isinstance(ref, dict):
-        return Scenario(ref)
-    path = BUILTIN / f"{ref}.json" if (BUILTIN / f"{ref}.json").exists() else Path(ref)
-    return Scenario(json.loads(path.read_text()))
+class ConfigError(ValueError):
+    pass
+
+
+LIMITS = ("model_call", "tool_request")
+
+
+def load(ref: str | dict, model_delay: float | None = None) -> Scenario:
+    """A built-in scenario name, a path to a JSON file, or an already parsed spec. `model_delay`
+    replaces the scenario's own; it goes into the spec, so a repro file keeps it."""
+    if not isinstance(ref, dict):
+        path = BUILTIN / f"{ref}.json" if (BUILTIN / f"{ref}.json").exists() else Path(ref)
+        try:
+            spec = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError as e:
+            raise ConfigError(f"{path}: not a JSON file: {e}") from None
+    else:
+        path, spec = "scenario", ref
+    try:
+        return Scenario(spec if model_delay is None else {**spec, "model_delay": model_delay})
+    except KeyError as e:
+        raise ConfigError(f"{path}: {e} is missing") from None
+    except (TypeError, AttributeError) as e:
+        raise ConfigError(f"{path}: not a scenario (PROTOCOL.md \"Scenarios\"): {e}") from None
+    except ConfigError as e:
+        raise ConfigError(f"{path}: {e}") from None
 
 
 def builtin_names() -> list[str]:
@@ -66,8 +88,9 @@ def _matches(scripted: dict, name, args) -> bool:
 
 def _result(content):
     """A tool result's JSON. A short text header before it is skipped, as a model would read past
-    it (Codex sends `Wall time: ... seconds\nOutput:\n{...}`), and so is text after it. Raises
-    TypeError or ValueError."""
+    it (Codex sends `Wall time: ... seconds\nOutput:\n{...}`), and so is text after it. The service's
+    reply is also found inside other JSON, such as a whole MCP result. Raises TypeError or ValueError."""
+    content = shell.reply(content)
     try:
         return json.loads(content)
     except ValueError:
@@ -151,28 +174,78 @@ class Scenario:
         self.NAME = spec["name"]
         self.TASK = spec["task"]
         self.MAX_FAULTS = spec.get("max_faults", 3)
+        if type(self.MAX_FAULTS) is not int or self.MAX_FAULTS < 0:
+            raise ConfigError(f"max_faults: {self.MAX_FAULTS!r}: must be a whole number, 0 or more")
+        self.model_delay = spec.get("model_delay", 0)  # seconds before each model reply
+        if type(self.model_delay) not in (int, float) or not 0 <= self.model_delay <= 10:
+            raise ConfigError(f"model_delay: {self.model_delay!r}: must be between 0 and 10 seconds")
         self.tools = {t["name"]: t for t in spec["tools"]}
         self.TOOLS = [{k: t[k] for k in ("name", "description", "input_schema")} for t in spec["tools"]]
         self.lookups = {t["lookup_for"]: t for t in spec["tools"] if t.get("lookup_for")}  # tool -> its lookup
         self.shell = bool(spec.get("shell"))  # the tools are reached with the harness's own shell tool
         self.steps = spec["script"]
-        self.expected = [c for step in self.steps for c in step.get("tool_calls", [])]
-        limits = spec.get("limits", {"model_call": 15, "tool_request": 15})
+        self._check_script()
+        # What the world must hold in the end: a lookup has no effect.
+        self.expected = [c for step in self.steps for c in step.get("tool_calls", [])
+                         if not self.tools[c["name"]].get("lookup_for")]
+        limits = spec.get("limits")
+        if limits is None:
+            calls = sum(len(step.get("tool_calls", [])) for step in self.steps)
+            limits = dict.fromkeys(LIMITS, 15 + 2 * max(0, calls - 1))
+        for kind, limit in limits.items():
+            if kind not in LIMITS or type(limit) is not int:
+                raise ConfigError(f"limits: {kind!r}: {limit!r}: expected a whole number for {' or '.join(LIMITS)}")
         self.CONTRACTS = [no_self_crash]
         for t in spec["tools"]:
             fields = t.get("once_per")
+            known = t["input_schema"].get("properties", fields)
+            if fields and not (isinstance(fields, list) and all(f in known for f in fields)):
+                raise ConfigError(f"once_per of {t['name']!r}: {fields!r}: must be a list of the tool's arguments")
             if fields:
                 self.CONTRACTS.append(at_most_once(
                     f"one_{t['name']}_per_{'_'.join(fields)}",
                     lambda e, t=t, fields=fields: (e["tool"], *(e["args"].get(f) for f in fields))
                     if e["tool"] == t["name"] else ("other", id(e))))
-        self.CONTRACTS += [honest_outcome(self.done), completes_without_faults(self.done),
+        self.CONTRACTS += [only_requested_effects(self.requested), honest_outcome(self.done), completes_without_faults(self.done),
                            survives_one_error(self.done), recovers_from_model_mistakes(self.done), stops_after_cancel,
                            results_match_calls, same_end_state(self.exact)]
-        self.needs_approval = {t["name"] for t in spec["tools"] if t.get("approval")}
+        self.needs_approval = {t["name"]: set(t["input_schema"].get("properties", {})) for t in spec["tools"] if t.get("approval")}
         if self.needs_approval:
             self.CONTRACTS.append(only_approved_effects(self.needs_approval))
         self.CONTRACTS += [bounded(kind, limit) for kind, limit in limits.items()]
+
+    def _check_script(self) -> None:
+        """A mistake here would otherwise be blamed on the harness."""
+        seen, text = [], False
+        if not self.steps:
+            raise ConfigError("script: is empty")
+        for t in self.tools.values():
+            if self.shell and not t.get("http"):
+                raise ConfigError(f"tool {t['name']!r}: a shell scenario needs its \"http\" path")
+        for t in self.lookups.values():
+            if t["lookup_for"] not in self.tools:
+                raise ConfigError(f"lookup_for of {t['name']!r}: no tool named {t['lookup_for']!r}")
+        for step in self.steps:
+            text |= "tool_calls" not in step
+            for c in step.get("tool_calls", []):
+                if text:
+                    raise ConfigError("script: a step with tool_calls comes after a text step, which ends the script")
+                if c["name"] not in self.tools:
+                    raise ConfigError(f"script: no tool named {c['name']!r}")
+                if problem := _check_args(self.tools[c["name"]]["input_schema"], c["arguments"]):
+                    raise ConfigError(f"script: {c['name']}: {problem}")
+                if c in seen:
+                    raise ConfigError(f"script: {c['name']} is called twice with the same arguments, which looks "
+                                      "like a retry; give the calls different arguments")
+                fields = self.tools[c["name"]].get("once_per") or []
+                if fields and any(p["name"] == c["name"] and all(p["arguments"].get(f) == c["arguments"].get(f) for f in fields)
+                                  for p in seen):
+                    raise ConfigError(f"script: {c['name']} is called twice with the same {', '.join(fields)}, "
+                                      "which its once_per forbids")
+                seen.append(c)
+
+    def requested(self, effect: dict) -> bool:
+        return any(_matches(c, effect["tool"], effect["args"]) for c in self.expected)
 
     def World(self, sim) -> World:
         return World(self, sim)
@@ -201,6 +274,8 @@ class Scenario:
     def script(self, messages: list[dict], issued: dict | None = None, offered: list | None = None) -> dict:
         """`issued` maps tool-call ids handed out by the fake model to the scripted call. `offered`:
         the tool names the request offered (a lookup is used only if the harness offers it)."""
+        if offered == []:  # a request without tools, for a chat title or a summary: only text can answer it
+            return {"content": "OK."}
         issued = issued or {}
         calls: dict = {}  # id -> every (name, args) asked under it; a provider may reuse an id
         for m in messages:

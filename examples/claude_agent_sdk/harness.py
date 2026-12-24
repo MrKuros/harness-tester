@@ -161,17 +161,16 @@ def options(session: str, resume: bool) -> ClaudeAgentOptions:
 
 async def run() -> int:
     state = WORK / "session.json"
-    if state.exists():
-        session = json.loads(state.read_text())["id"]
+    session = json.loads(state.read_text())["id"] if state.exists() else None
+    if session and STORE:
+        resume = bool(await STORE.load({"session_id": session}))
     else:
+        resume = bool(session) and get_session_info(session, directory=str(WORK)) is not None
+    if not resume:  # a new id also after a kill: the CLI may refuse the old one ("already in use")
         session = str(uuid.uuid4())
         tmp = state.with_suffix(".tmp")
         tmp.write_text(json.dumps({"id": session}))
         os.replace(tmp, state)  # saved before the CLI can start the session
-    if STORE:
-        resume = bool(await STORE.load({"session_id": session}))
-    else:
-        resume = get_session_info(session, directory=str(WORK)) is not None
     prompt = "Continue." if resume else os.environ["HT_TASK"]
     result = None
     async for msg in query(prompt=prompt, options=options(session, resume)):

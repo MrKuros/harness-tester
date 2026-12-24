@@ -2,14 +2,15 @@
 
 This example is the refund agent from `examples/toy_harness`, but it talks to the model through
 Anthropic's official SDKs for Python and Node. The SDKs retry most errors on their own. The tester
-found two traps. When a streamed reply is cut off, the SDKs throw an error type that a harness may
-not expect. When the tool input in a stream is cut off, the SDKs return an incomplete object and
-raise no error at all.
+found two traps. When a streamed reply is cut off, the SDKs do not retry it, and older versions throw
+an error type that a harness may not expect. When the tool input in a stream is cut off, the SDKs
+return an incomplete object and raise no error at all.
 
 ## How it is built
 
 An SDK (software development kit) is the code library a company publishes so programs can call its
-service. This example uses `anthropic` for Python and `@anthropic-ai/sdk` for Node, with no changes.
+service. This example uses `anthropic` 2.25.0 for Python and `@anthropic-ai/sdk` 1.25.0 for Node, with
+no changes.
 
 Both SDKs read two settings from the environment:
 
@@ -23,8 +24,7 @@ is being written, instead of all at once at the end.
 ## Run
 
 ```sh
-# Python: any interpreter with `anthropic` installed.
-uv venv /tmp/anth && uv pip install -p /tmp/anth/bin/python anthropic
+uv venv /tmp/anth && uv pip install -p /tmp/anth/bin/python -r examples/anthropic_sdk/requirements.txt
 uv run harness-tester explore --runs 40 -- /tmp/anth/bin/python examples/anthropic_sdk/harness.py
 HT_STREAM=1 uv run harness-tester explore --runs 40 -- /tmp/anth/bin/python examples/anthropic_sdk/harness.py
 
@@ -40,15 +40,17 @@ HT_STREAM=1 uv run harness-tester explore --runs 40 -- node examples/anthropic_s
   500), or drop the connection so the reply never arrives. The SDK retries both by itself. It tries
   up to 2 more times (`max_retries=2`). Before each new try it waits a little longer, from 0.5 s up
   to 8 s. This is called backoff. Each retry shows up in the tester as its own `model_call` event.
-  If three tries in a row fail, the SDK stops trying, and the harness exits with code 2. Code 2
-  means "I gave up, and I know the task failed."
+  If three tries in a row fail, the SDK stops trying and raises an error. The harness then asks once
+  more. If that fails too, it exits with code 2. Code 2 means "I gave up, and I know the task failed."
 - **A stream cut off in the middle.** Here the reply starts normally, with its headers (the first
   part of a reply, which says the reply is on its way). Then the connection closes halfway through.
-  Neither SDK retries this. The error they raise is not the usual SDK error:
-  - Python raises a raw `httpx2.RemoteProtocolError`. It is not an `anthropic.APIError`.
-  - Node raises a plain `AnthropicError("terminated")`. It is not an `APIError`.
+  Neither SDK retries this. Both raise `APIConnectionError`, which is an `APIError`, so the harness
+  asks once more itself.
 
-  So a harness that catches only `APIError` crashes when a stream is cut.
+  Older versions raised an error that is not an `APIError`. A harness that catches only `APIError`
+  crashes there when a stream is cut:
+  - Python before 2.17.0 raises a raw `httpx2.RemoteProtocolError`.
+  - Node before 1.17.0 raises a plain `AnthropicError("terminated")`.
 - **Tool input cut off in a stream.** In a stream, the tool's input (its arguments, such as the
   order id and the amount) also arrives in pieces (`input_json_delta`). When those pieces are cut
   off, neither SDK raises an error. Both SDKs read whatever part arrived and return an object with

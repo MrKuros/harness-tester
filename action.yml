@@ -14,6 +14,9 @@ inputs:
   jobs:
     description: Runs at once. Empty means half the cores, at most 4. Use 1 if your harness uses a fixed port or file
     default: ""
+  model-delay:
+    description: Seconds the fake model takes to answer. Use 0.3 if your harness saves in the background
+    default: ""
   working-directory:
     description: Where to run the command
     default: "."
@@ -27,7 +30,7 @@ runs:
       shell: bash
       run: if command -v uv > /dev/null; then echo "uv=true" >> "$GITHUB_OUTPUT"; fi
     - if: ${{ steps.found.outputs.uv != 'true' }}  # keep the version the job already uses
-      uses: astral-sh/setup-uv@v10.4.2
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       with: {enable-cache: false}
     # Its own environment: `python` in the command stays the one the job set up.
     - name: Install harness-tester
@@ -41,10 +44,11 @@ runs:
         HT_ACTION_SCENARIO: ${{ inputs.scenario }}
         HT_ACTION_RUNS: ${{ inputs.runs }}
         HT_ACTION_JOBS: ${{ inputs.jobs }}
+        HT_ACTION_MODEL_DELAY: ${{ inputs.model-delay }}
       run: bash "$GITHUB_ACTION_PATH/.github/action-run.sh"
     - name: Upload the report
       if: ${{ !cancelled() }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: ${{ inputs.artifact-name }}
         path: ${{ runner.temp }}/ht/out

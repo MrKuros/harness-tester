@@ -1,13 +1,13 @@
 # Harness on goose
 
-This example runs the refund agent on [goose](https://github.com/block/goose), an open source AI
+This example runs the refund agent on [goose](https://github.com/aaif-goose/goose), an open source AI
 agent from Block. goose is a CLI (a command-line program) written in Rust. Here it runs without a
 person at the keyboard, through `goose run`. The tester found two ways goose refunds a customer
 twice: a kill right after the refund, and a refund whose reply is lost. Everything else passed.
 
 ## How it is built
 
-The example uses goose **1.61.1**. goose owns everything important:
+The example uses goose **1.64.0**. goose owns everything important:
 
 - the agent loop (ask the model, run the tools it asks for, ask again),
 - the model calls,
@@ -18,7 +18,7 @@ The example uses goose **1.61.1**. goose owns everything important:
 So `harness.py` only sets goose up and starts it:
 
 - **Install.** goose ships as ready-built programs on GitHub, not as a Python or npm package.
-  `install.py` downloads the 1.61.1 archive for your computer, checks its sha256 (a fingerprint of
+  `install.py` downloads the 1.64.0 archive for your computer, checks its sha256 (a fingerprint of
   the file), and puts the program in `examples/goose/bin/goose`. That folder is not committed.
   `harness.py` never downloads anything. If `bin/goose` is missing, it exits 2 and tells you to run
   `python3 examples/goose/install.py`. The matrix row runs that install as its `setup` step.
@@ -84,8 +84,8 @@ and goose carries on.
 
 ```sh
 python3 examples/goose/install.py
-uv run harness-tester explore --runs 40 -- python3 examples/goose/harness.py
-uv run harness-tester explore --scenario refund_pair --runs 40 -- python3 examples/goose/harness.py
+uv run harness-tester explore --model-delay 0.3 --runs 40 -- python3 examples/goose/harness.py
+uv run harness-tester explore --model-delay 0.3 --scenario refund_pair --runs 40 -- python3 examples/goose/harness.py
 uv run harness-tester run --tape 0,0,2 -- env GOOSE_API=responses python3 examples/goose/harness.py
 ```
 
@@ -127,7 +127,8 @@ completing" (`interrupted_tool_responses` in `crates/oi-kit-agent/src/machine.rs
 runs when goose is stopped inside its own loop, not after a kill. And a resumed run starts a new
 turn at the new prompt (`messages_since_kickoff` in `crates/oi-kit-agent/src/operation.rs`), so
 the old request is not "pending" any more. It is just removed. Nothing tells the model that a
-refund may already have happened.
+refund may already have happened. Reported in
+[goose#13739](https://github.com/aaif-goose/goose/issues/13739).
 
 The same happens on the Responses API (`GOOSE_API=responses`, tape `[0, 0, 2]`).
 

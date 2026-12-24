@@ -6,6 +6,7 @@ A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) tur
   save_late          model reply is not persisted before its tools run: a crash after the effect
                      loses the call, the model is asked again and the refund runs twice
   no_arg_validation  json.loads(arguments) unguarded: malformed arguments crash the process (exit 1)
+  default_args       fills in a missing argument itself instead of telling the model
   exit0_on_giveup    exit 0 instead of 2 when giving up (claims success after failing)
   trust_empty_reply  an empty model reply (no text, no tool call) counts as the final answer
   ignore_cancel      ignores Ctrl-C (SIGINT) and keeps running tools
@@ -137,6 +138,8 @@ def run_tool(call, messages):
             args = json.loads(raw)
         except ValueError:
             return "error: arguments are not valid JSON"
+    if "default_args" in BUGS:
+        args = {"order_id": "", "amount": 0, **args}
     # Stable: the call was persisted before execution. The arguments are part of the key because
     # some providers hand out the same call id twice.
     key = f"{call['id']}:{hashlib.sha256(raw.encode()).hexdigest()[:16]}"

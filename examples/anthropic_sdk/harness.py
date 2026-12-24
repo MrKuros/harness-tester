@@ -5,9 +5,9 @@ $HT_WORKDIR/state.json, the assistant reply is saved before its tools run, Idemp
 id. Exit 0 = done, 2 = gave up. HT_STREAM=1 streams (`messages.stream` + `get_final_message`).
 
 The model call keeps the SDK defaults: max_retries=2 (connection errors and 408/409/429/5xx, 0.5s..8s
-backoff), timeout=600s. A stream that breaks after the response headers is not retried by the SDK
-and surfaces as a raw `httpx2.RemoteProtocolError` (not an `anthropic.APIError`); this harness then
-asks once more, and gives up (exit 2) if that fails too.
+backoff), timeout=600s. A stream that breaks after the response headers is not retried by the SDK.
+It raises `anthropic.APIConnectionError` (before 2.17.0: a raw `httpx2.RemoteProtocolError`, which is
+not an `anthropic.APIError`). This harness then asks once more, and gives up (exit 2) if that fails too.
 """
 import http.client
 import json
@@ -18,7 +18,6 @@ import urllib.request
 from pathlib import Path
 
 import anthropic
-import httpx2  # the SDK's HTTP client (anthropic>=1.0)
 
 STATE = Path(os.environ["HT_WORKDIR"]) / "state.json"
 STREAM = os.environ.get("HT_STREAM") == "1"
@@ -95,9 +94,8 @@ def main():
         else:
             try:
                 r = ask(client, messages)
-            except (anthropic.APIConnectionError, anthropic.APIStatusError,  # after SDK retries
-                    httpx2.TransportError) as e:  # stream broke mid-body: raw httpx2 error, not an APIError
-                failures += 1  # the SDK does not retry a cut stream: ask once more, then give up
+            except (anthropic.APIConnectionError, anthropic.APIStatusError) as e:
+                failures += 1  # SDK retries used up, or a cut stream (not retried): ask once more, then give up
                 if failures == 2:
                     give_up(f"model: {e!r}")
                 continue

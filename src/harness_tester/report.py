@@ -103,7 +103,8 @@ def _step(e: dict, seen: dict, spec: dict) -> tuple[str, str, str] | None:
             f"{tool} happens" + (f" {_times(times)}" if times > 1 else "")
             + (" after the Ctrl-C" if e.get("late") else "") + f": {_args(e.get('args'))}")
     if kind == "exit":
-        return "harness", "exit", f"Harness exits with {e.get('code')}" + {0: ": says it is done", 2: ": says it gave up"}.get(e.get("code"), "")
+        return "harness", "exit", f"Harness exits with {e.get('code')}" + (
+            " after a Go panic" if e.get("panic") else {0: ": says it is done", 2: ": says it gave up"}.get(e.get("code"), ""))
     simple = {
         "timeout": ("harness", "crash", "Harness never finished"),
         "dedup": ("world", "in", f"Service knows {_key(e, seen) if e.get('key') else 'the call'}: {tool} is not repeated"),

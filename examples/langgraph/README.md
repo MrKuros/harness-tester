@@ -54,6 +54,9 @@ Environment variables, all off by default:
 - `LG_DURABILITY=async|sync|exit` is the checkpoint durability passed to `invoke`. Durability says
   when checkpoints get written. LangGraph's default is `async`: the checkpoint is written in a
   background thread while the next step already runs.
+- `LG_APPROVALS=1` makes the tool ask for approval with `interrupt()`. The harness takes each question
+  to the tester's [approval desk](../../PROTOCOL.md#approvals) and resumes the graph with the answer,
+  `Command(resume=...)`. Use it with `--scenario refund_approval`.
 - `LG_SAVE_POINTS=1` wraps the `SqliteSaver` with `harness_tester_shim.wrap_checkpointer`. Then every
   `put` and `put_writes` is a [save point](../../PROTOCOL.md#save-points). A save point is a pair of
   messages the harness sends right before and right after a save. With them, the tester can kill

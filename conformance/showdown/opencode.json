@@ -48,7 +48,8 @@
     "limits": {
       "model_call": 15,
       "tool_request": 15
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "python3",
@@ -72,11 +73,6 @@
     {
       "kind": "start",
       "n": 0
-    },
-    {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
     },
     {
       "kind": "model_call",
@@ -114,11 +110,6 @@
       "fault": "lost_ack"
     },
     {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
-    },
-    {
       "kind": "model_call",
       "api": "openai_chat",
       "stream": true,
@@ -149,11 +140,6 @@
       "key": null
     },
     {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
-    },
-    {
       "kind": "model_call",
       "api": "openai_chat",
       "stream": true,
@@ -169,6 +155,6 @@
       "code": 0
     }
   ],
-  "stderr": "run: resume=False\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\n\u001b[0m\u2717 \u001b[0mmcp__pay__refund {\"order_id\":\"42\",\"amount\":50} failed\n\u001b[91m\u001b[1mError: \u001b[0mECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()\n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"42\",\"amount\":50}\nopencode exit 0\n",
-  "cli_version": "1.19.6"
+  "stderr": "run: resume=False\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\u2717 \u001b[0mmcp__pay__refund {\"order_id\":\"42\",\"amount\":50} failed\n\u001b[91m\u001b[1mError: \u001b[0mMCP tool \"refund\" on server \"mcp__pay_\" failed: ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()\n> build \u00b7 sim\n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"42\",\"amount\":50} \n> build \u00b7 sim\nRefund issued for order 42.\nopencode exit 0\n",
+  "cli_version": "2.6.7"
 }

@@ -103,7 +103,7 @@ def test_failed_setup_is_redone(tmp_path, monkeypatch):
 def test_at_most_once_needs_both_post_effect_faults_of_its_own_tool():
     from harness_tester.core import Survey
     from harness_tester.matrix import tested
-    scenario = load({"name": "two", "task": "t", "script": [], "tools": [
+    scenario = load({"name": "two", "task": "t", "script": [{"content": "Done."}], "tools": [
         {"name": "a", "description": "", "input_schema": {}, "once_per": ["x"]},
         {"name": "b", "description": "", "input_schema": {}, "once_per": ["x"]}]})
     s = Survey(runs=5, contracts=[], coverage=Counter({"tool:a:lost_ack": 3, "tool:a:crash_after_effect": 1,
@@ -201,7 +201,31 @@ def test_shell_scenarios_are_opt_in(tmp_path, monkeypatch):
     (tmp_path / "m.json").write_text(json.dumps({"scenarios": [str(tmp_path / "sh.json")],
                                                  "harnesses": [{"name": "h", "cmd": ["true"]}]}))
     monkeypatch.setattr(matrix, "survey", lambda *a, **k: pytest.fail("ran"))
-    assert run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out")) == 0
+    with pytest.raises(ValueError, match="nothing to run"):  # not a green result for a harness that never ran
+        run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"))
+
+
+@pytest.mark.parametrize("extra", [{"env": {"A": "1"}}, {"scenario": ["refund"]}])
+def test_unknown_keys_are_refused(tmp_path, extra):
+    config = {"scenarios": ["refund"], "harnesses": [{"name": "h", "cmd": ["true"], **extra}]}
+    (tmp_path / "m.json").write_text(json.dumps(config))
+    with pytest.raises(ValueError, match="unknown key"):
+        run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"))
+
+
+def test_a_skipped_scenario_is_named_and_the_model_delay_is_used(tmp_path, monkeypatch, capsys):
+    from harness_tester import matrix
+    delays = []
+
+    def survey(scenario, cmd, **kw):
+        delays.append(scenario.model_delay)
+        raise OSError(f"{Path.home()}/secret/agent")
+    monkeypatch.setattr(matrix, "survey", survey)
+    (tmp_path / "m.json").write_text(json.dumps({"scenarios": ["refund", "refund_approval"], "harnesses": [
+        {"name": "h", "cmd": ["true"], "model_delay": 0.1}]}))
+    assert run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out")) == 1
+    assert delays == [0.1] and "skipping refund_approval for h" in capsys.readouterr().err
+    assert str(Path.home()) not in (tmp_path / "out" / "MATRIX.md").read_text()
 
 
 def test_a_rows_setup_runs_before_its_command(monkeypatch):

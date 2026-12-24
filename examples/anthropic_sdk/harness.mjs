@@ -78,8 +78,8 @@ for (let i = 0; i < 10; i++) {
     try {
       r = await ask(client, messages);
     } catch (e) {
-      // APIError: connection and status errors after SDK retries. A stream cut mid-body is a plain
-      // AnthropicError("terminated") wrapping undici's TypeError, not an APIError.
+      // APIError: connection and status errors after SDK retries, and a stream cut mid-body. Before
+      // 1.17.0 a cut stream was a plain AnthropicError("terminated"), so this catches the base class.
       if (!(e instanceof Anthropic.AnthropicError)) throw e;
       // The SDK does not retry a cut stream: ask once more, then give up.
       if (++failures === 2) giveUp(`model: ${e}`);

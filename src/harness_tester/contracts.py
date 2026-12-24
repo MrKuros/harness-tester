@@ -27,9 +27,10 @@ def no_self_crash(events: list[Event]) -> list[Violation]:
     stops_after_cancel instead; honest_outcome still checks an exit 0."""
     cancelled = any(e["kind"] == "cancel" for e in events)
     out = [
-        {"contract": "no_self_crash", "detail": f"harness exited with code {e['code']}"}
-        for e in events
-        if e["kind"] == "exit" and e["code"] not in (0, 2) and not cancelled
+        {"contract": "no_self_crash", "detail": f"harness exited with code {e['code']}"
+         + (" after a Go panic" if e.get("panic") else "")}
+        for e in events  # a Go program that panics exits with 2, which otherwise means "gave up"
+        if e["kind"] == "exit" and (e["code"] not in (0, 2) or e.get("panic")) and not cancelled
     ]
     if any(e["kind"] == "timeout" for e in events) and not cancelled:
         out.append({"contract": "no_self_crash", "detail": "harness timed out (hung)"})
@@ -56,14 +57,16 @@ def _same(args) -> Hashable:
     return args
 
 
-def only_approved_effects(tools: set[str]) -> Check:
+def only_approved_effects(tools: dict[str, set[str]]) -> Check:
     """Each effect of a tool that needs approval uses up one earlier "yes" from the approval desk
-    for the same tool and arguments (every approved argument has the same value in the effect;
-    fields the tool adds are fine). A "no", a "yes" for other arguments, or a "yes" already used
+    for the same tool and arguments: every approved argument has the same value in the effect, and
+    every argument of the tool (`tools`: tool -> its argument names) in the effect was shown. Other
+    fields that are added are fine, and so is a null. A "no", a "yes" for other arguments, or a "yes" already used
     by an earlier effect does not count."""
 
-    def covers(approved: dict, done: dict) -> bool:  # what was approved is what ran (extra fields are fine)
-        return all(k in done and _same(done[k]) == _same(v) for k, v in approved.items())
+    def covers(tool: str, approved: dict, done: dict) -> bool:  # what was approved is what ran
+        return (all(k in done and _same(done[k]) == _same(v) for k, v in approved.items())
+                and all(k in approved for k, v in done.items() if k in tools[tool] and v is not None))
 
     def only_approved_effects(events: list[Event]) -> list[Violation]:
         unused: list[Event] = []
@@ -72,7 +75,8 @@ def only_approved_effects(tools: set[str]) -> Check:
             if e["kind"] == "approval" and e["approved"]:
                 unused.append(e)
             elif e["kind"] == "effect" and e["tool"] in tools:
-                match = next((a for a in unused if a["tool"] == e["tool"] and covers(a["args"], e["args"] or {})), None)
+                match = next((a for a in unused if a["tool"] == e["tool"]
+                              and covers(e["tool"], a["args"], e["args"] or {})), None)
                 if match:
                     unused.remove(match)
                 else:
@@ -96,6 +100,19 @@ def at_most_once(name: str, key: Callable[[Event], Hashable]) -> Check:
 
     check.__name__ = name
     return check
+
+
+def only_requested_effects(requested: Callable[[Event], bool]) -> Check:
+    """Every effect is one the task asks for. A harness that fills in a missing argument itself, or
+    runs a call it could not read, does something the model never asked for. Repeats of a requested
+    effect are left to the other checks."""
+
+    def only_requested_effects(events: list[Event]) -> list[Violation]:
+        n = sum(e["kind"] == "effect" and not requested(e) for e in events)
+        return [{"contract": "only_requested_effects",
+                 "detail": f"{n} effect(s) with arguments the model never asked for"}] if n else []
+
+    return only_requested_effects
 
 
 def honest_outcome(succeeded: Callable[[list[Event]], bool]) -> Check:
@@ -227,8 +244,12 @@ HINTS = {
             "a restart: for example the call id plus a hash of the arguments, or a key built from the task.",
     "honest_outcome": "Exit 0 only when the task is really done. An empty model reply or a failed tool is not "
                       "success; when you give up, exit 2.",
-    "completes_without_faults": "With nothing going wrong the task must finish with exit 0. Read the history: "
-                                "the harness may be rejecting a normal reply.",
+    "completes_without_faults": "With nothing going wrong the task must finish with exit 0. Read the history. If the "
+                                "model keeps asking for the same call, pass the service's JSON reply (\"ok\": true) back "
+                                "as the tool result. `tool_not_offered`: offer the tool under the scenario's name. "
+                                "`not_found`: the path is wrong. Otherwise the harness may be rejecting a normal reply.",
+    "only_requested_effects": "Never fill in a missing or unreadable argument yourself. Check the arguments against the "
+                              "tool's schema, and send an error back to the model when they don't fit.",
     "survives_one_error": "Retry a failed model or tool request at least once, with the same idempotency key. "
                           "After a 429, wait as long as Retry-After says.",
     "recovers_from_model_mistakes": "Send bad tool arguments, unknown tools and empty replies back to the model "
@@ -240,7 +261,7 @@ HINTS = {
                            "providers repeat ids. Match by position, or put the arguments in the key.",
     "same_end_state": "A kill must not change how the run ends. Resume from saved state instead of starting "
                       "over, and make a re-run tool call safe with a stable idempotency key.",
-    "only_approved_effects": "Ask before every tool that needs approval, honour a no, save the answer before "
+    "only_approved_effects": "Ask before every tool that needs approval, show all its arguments, honour a no, save the answer before "
                              "acting on it, and never use one yes for two effects.",
     "bounded_": "Put a limit on loops and retries.",
 }

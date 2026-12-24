@@ -22,6 +22,9 @@ uv run harness-tester explore -- ...
 Paste the repro file the tester wrote, or attach it. Check that
 `uv run harness-tester replay repro.json` gives the same failure.
 
+Check the repro for keys and private paths first: it holds the command, tool
+arguments and the end of stderr.
+
 ```json
 
 ```

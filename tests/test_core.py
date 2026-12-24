@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -97,10 +98,12 @@ def test_replay_uses_the_window_the_run_started_with(monkeypatch):
     assert core.repro(load("refund"), cmd, recorded)["parallel"] is False
 
 
-def test_children_left_behind_neither_hang_the_run_nor_outlive_it(tmp_path):
+@pytest.mark.parametrize("own_session", ["", pytest.param("setsid ", marks=pytest.mark.skipif(
+    not (os.path.exists("/proc/self/environ") and shutil.which("setsid")), reason="needs Linux"))])
+def test_children_left_behind_neither_hang_the_run_nor_outlive_it(tmp_path, own_session):
     # The background sleep keeps the stderr it inherited open; the exit must still be seen at once.
     pidfile = tmp_path / "pid"
-    cmd = ["sh", "-c", f"sleep 60 & echo $! > {pidfile}; exit 2"]
+    cmd = ["sh", "-c", f"{own_session}sleep 60 & echo $! > {pidfile}; sleep 0.2; exit 2"]
     started = time.monotonic()
     r = run(load("refund"), cmd, Choices(tape=[]))
     assert time.monotonic() - started < 10
@@ -220,7 +223,8 @@ def test_model_mistakes_are_injected_and_survived_by_the_reference(tape, fault):
 def test_a_harness_that_gives_up_on_a_model_mistake_fails_recovery_only():
     script = ("import json, os, urllib.request\n"
               "req = urllib.request.Request(os.environ['OPENAI_BASE_URL'] + '/chat/completions', json.dumps("
-              "{'model': 'm', 'messages': [{'role': 'user', 'content': 'x'}]}).encode(), {'Content-Type': 'application/json'})\n"
+              "{'model': 'm', 'messages': [{'role': 'user', 'content': 'x'}], 'tools': [{'name': 'refund'}]}).encode(), "
+              "{'Content-Type': 'application/json'})\n"
               "urllib.request.urlopen(req).read()\nraise SystemExit(2)\n")
     r = run(load("refund"), [sys.executable, "-c", script], Choices(tape=[5]))
     assert {v["contract"] for v in r.violations} == {"recovers_from_model_mistakes"}
@@ -478,3 +482,176 @@ def test_the_lookup_service_reports_earlier_effects_and_makes_none():
     r = run(load("refund_lookup"), [sys.executable, "-c", script], Choices(tape=[]))
     assert [e["found"] for e in r.events if e["kind"] == "lookup"] == [0, 1], r.stderr
     assert sum(e["kind"] == "effect" for e in r.events) == 1
+
+
+# Saves its task 0.1 s after it starts, in the background, as Claude Code does. After a kill it exits 0
+# only if the task was saved.
+LATE_SAVER = (
+    "import json, os, pathlib, sys, threading, time, urllib.request\n"
+    "saved = pathlib.Path(os.environ['HT_WORKDIR'], 'task')\n"
+    "if saved.exists(): sys.exit(3)\n"
+    "threading.Thread(target=lambda: (time.sleep(0.1), saved.touch()), daemon=True).start()\n"
+    "urllib.request.urlopen(urllib.request.Request(os.environ['OPENAI_BASE_URL'] + '/chat/completions', json.dumps(\n"
+    "    {'model': 'm', 'messages': [{'role': 'user', 'content': 'x'}]}).encode(), {'Content-Type': 'application/json'}))\n")
+
+
+def test_a_model_delay_gives_a_background_save_time_and_stays_in_the_repro():
+    cmd, crash = [sys.executable, "-c", LATE_SAVER], [3]
+    assert run(load("refund"), cmd, Choices(tape=crash)).events[-1] != {"kind": "exit", "code": 3}  # not saved yet
+    slow = load("refund", 0.4)
+    r = run(slow, cmd, Choices(tape=crash))
+    assert r.events[-1] == {"kind": "exit", "code": 3}, r.events
+    assert load(core.repro(slow, cmd, r)["scenario"]).model_delay == 0.4
+
+
+# Starts a server in a session of its own that writes a file as soon as this process dies, as opencode v2 does.
+WITH_SERVER = (
+    "import os, pathlib, subprocess, sys, urllib.request\n"
+    "started = pathlib.Path(os.environ['HT_WORKDIR'], 'started')\n"
+    "if started.exists(): sys.exit(2)\n"
+    "started.touch()\n"
+    "server = 'import sys, pathlib; print(flush=True); sys.stdin.read(); pathlib.Path(sys.argv[1]).touch()'\n"
+    "p = subprocess.Popen([sys.executable, '-c', server, sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE,\n"
+    "                     start_new_session=True)\n"
+    "p.stdout.readline()\n"
+    "urllib.request.urlopen(os.environ['OPENAI_BASE_URL'] + '/chat/completions', b'{\"model\": \"m\", \"messages\": "
+    "[{\"role\": \"user\", \"content\": \"x\"}]}')\n")
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/self/environ"), reason="needs Linux")
+def test_a_kill_leaves_a_server_of_the_harness_no_time_to_save(tmp_path, monkeypatch):
+    find = core._started_in
+    slow = lambda workdir: (time.sleep(0.2), find(workdir))[1]  # a busy machine  # noqa: E731
+    monkeypatch.setattr(core, "_started_in", slow)
+    r = run(load("refund"), [sys.executable, "-c", WITH_SERVER, str(tmp_path / "saved")], Choices(tape=[3]))
+    assert any(e["kind"] == "crash" for e in r.events), (r.events, r.stderr)
+    assert not (tmp_path / "saved").exists()
+
+
+def test_the_model_delay_does_not_count_against_the_harness(monkeypatch):
+    monkeypatch.setattr(core, "INCARNATION_TIMEOUT", 3.0)  # two model calls: 4 s of waiting
+    r = run(load("refund", 2.0), TOY, Choices(tape=[]))
+    assert r.violations == [], r.events
+
+
+@pytest.mark.parametrize("delay", [-1, 11, "abc", None, True])
+def test_a_bad_model_delay_is_refused(delay):
+    with pytest.raises(ValueError, match="model_delay"):
+        load({**load("refund").spec, "model_delay": delay})
+
+
+def _harness(tmp_path, body):
+    (tmp_path / "h.py").write_text(body)
+    return [sys.executable, str(tmp_path / "h.py")]
+
+
+def test_explore_shows_what_the_harness_printed_and_keeps_the_delay(tmp_path, capsys):
+    cmd = _harness(tmp_path, "import sys\nprint('to stdout')\nsys.exit('to stderr')\n")
+    out = tmp_path / "r.json"
+    assert main(["explore", "--runs", "1", "--model-delay", "0.1", "--out", str(out), "--", *cmd]) == 1
+    text = capsys.readouterr().out
+    assert "to stdout" in text and "to stderr" in text
+    assert json.loads(out.read_text())["scenario"]["model_delay"] == 0.1
+    page = tmp_path / "r.html"
+    main(["run", "--model-delay", "0.1", "--html", str(page), "--", *cmd])
+    assert "--model-delay 0.1" in page.read_text()
+
+
+@pytest.mark.parametrize("text, violations", [("panic: boom\n\ngoroutine 1 [running]:\nmain.main()", 1),
+    ("panic: boom\n\ngoroutine 1 [running]:\n" + "main.f()\n" * 5000, 1), ("gave up", 0)])
+def test_a_go_panic_is_a_crash(tmp_path, text, violations):
+    r = run(load("refund"), _harness(tmp_path, f"import sys\nprint({text!r}, file=sys.stderr)\nsys.exit(2)\n"), Choices(tape=[]))
+    assert sum(v["contract"] == "no_self_crash" for v in r.violations) == violations
+
+
+def test_a_proxy_does_not_get_the_tester_requests(monkeypatch):
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    monkeypatch.setenv("NO_PROXY", "corp.example")
+    assert run(load("refund"), TOY, Choices(tape=[])).violations == []
+
+
+def test_private_paths_are_hidden_everywhere_in_a_repro(tmp_path):
+    home = os.path.expanduser("~")
+    body = f"import sys\nprint({home!r} + '/secret/x' + 'y' * 3985, file=sys.stderr)\nsys.exit(1)\n"
+    r = run(load("refund"), _harness(tmp_path, body), Choices(tape=[]))
+    r.events.append({"kind": "effect", "args": {"cwd": f"{home}/secret"}, "n": 1})
+    text = json.dumps(core.repro(load("refund"), ["true"], r))
+    assert core._private(f"{home}-old/x {home}. {home}") == f"{home}-old/x ~. ~"
+    assert home not in text and '"~/secret"' in text and os.path.basename(home) + "/secret" not in text
+
+
+@pytest.mark.parametrize("request_, limited", [
+    ({"parallel_tool_calls": False}, True), ({"tool_choice": {"type": "auto", "disable_parallel_tool_use": True}}, True),
+    ({"parallel_tool_calls": True}, False), ({"tool_choice": "auto"}, False), ({}, False)])
+def test_one_call_at_a_time_when_the_request_says_so(request_, limited):
+    from harness_tester.wire import openai_chat
+    sim = core.Sim(Choices(tape=[]), 0)
+    body = {"messages": [{"role": "user", "content": "x"}], "tools": [{"name": "refund"}], **request_}
+    reply = core._model(sim, load("refund_pair"), openai_chat, body)[1]
+    assert len(reply["choices"][0]["message"]["tool_calls"]) == (1 if limited else 2)
+
+
+@pytest.mark.parametrize("body, wants", [
+    ({"response_format": {"type": "json_schema"}}, True), ({"text": {"format": {"type": "json_object"}}}, True),
+    ({"output_config": {"format": {"type": "json_schema"}}}, True), ({"output_format": {"type": "json_schema"}}, True),
+    ({"response_format": {"type": "text"}, "output_config": {"effort": "low"}}, False)])
+def test_a_json_reply_format_is_answered_only_with_json(body, wants):
+    from harness_tester.wire import openai_chat
+    for content, bad in [("Refund issued.", wants), ('{"done": true}', False)]:
+        sim = core.Sim(Choices(tape=[]), 0)
+        ask = {"messages": [{"role": "user", "content": "x"}], "tools": [{"name": "refund"}], **body}
+        scenario = load({**load("refund").spec, "script": [{"content": content}]})
+        assert (core._model(sim, scenario, openai_chat, ask)[0] == 400) is bad
+        assert any(e["kind"] == "unsupported" for e in sim.events) is bad
+
+
+@pytest.mark.parametrize("ask, answer", [
+    ({}, "OK."), ({"response_format": {"type": "json_schema"}}, "{}"),
+    ({"tools": [{"name": "refund"}], "tool_choice": "none"}, "OK."),
+    ({"tools": [{"name": "refund"}], "tool_choice": {"type": "none"}}, "OK.")])
+def test_a_request_that_wants_no_tool_call_gets_none(ask, answer):
+    from harness_tester.wire import openai_chat
+    sim = core.Sim(Choices(tape=[]), 0)
+    status, reply = core._model(sim, load("refund"), openai_chat, {"messages": [{"role": "user", "content": "x"}], **ask})
+    message = reply["choices"][0]["message"]
+    assert (status, message["content"], message.get("tool_calls")) == (200, answer, None)
+    assert [e["kind"] for e in sim.events] == ["model_call", "no_tools_offered", "model_reply"]
+
+
+def test_a_tool_the_harness_did_not_offer_is_noted():
+    from harness_tester.wire import openai_chat
+    sim = core.Sim(Choices(tape=[]), 0)
+    core._model(sim, load("refund"), openai_chat, {"messages": [{"role": "user", "content": "x"}], "tools": [{"name": "pay"}]})
+    assert {"kind": "tool_not_offered", "tool": "refund", "offered": ["pay"]} in sim.events
+
+
+def test_a_scenario_without_once_per_gets_a_note(tmp_path, capsys):
+    spec = json.loads(json.dumps(load("refund").spec))
+    del spec["tools"][0]["once_per"]
+    (tmp_path / "s.json").write_text(json.dumps(spec))
+    assert main(["run", "--scenario", str(tmp_path / "s.json"), "--", *TOY]) == 0
+    assert "once_per" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("args", [["run"], ["explore", "--runs", "3", "--jobs", "2"], ["matrix"]], ids=lambda a: a[0])
+def test_sigterm_also_ends_the_harness(tmp_path, args):
+    started = tmp_path / "started"
+    cmd = [sys.executable, "-c", "import os, sys, time; open(sys.argv[1], 'a').write(f'{os.getpid()}\\n'); time.sleep(60)",
+           str(started)]
+    (tmp_path / "m.json").write_text(json.dumps({"scenarios": ["refund", "refund_pair"], "harnesses": [
+        {"name": "a", "cmd": cmd}, {"name": "b", "cmd": cmd}]}))
+    rest = [str(tmp_path / "m.json"), "--jobs", "2", "--out", str(tmp_path / "o")] if args == ["matrix"] else ["--", *cmd]
+    tester = subprocess.Popen([sys.executable, "-m", "harness_tester.cli", *args, *rest], cwd=tmp_path,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic() + 20
+        while not (started.exists() and started.read_text().endswith("\n")) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        tester.terminate()
+        assert tester.wait(timeout=15) == 143
+        for pid in started.read_text().split():
+            with pytest.raises(ProcessLookupError):
+                os.kill(int(pid), 0)
+    finally:
+        tester.kill()

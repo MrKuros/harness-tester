@@ -48,7 +48,8 @@
     "limits": {
       "model_call": 15,
       "tool_request": 15
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "python3",
@@ -160,5 +161,5 @@
     }
   ],
   "stderr": "goose start\ngoose exit 0, status completed\n",
-  "cli_version": "1.61.1"
+  "cli_version": "1.64.0"
 }

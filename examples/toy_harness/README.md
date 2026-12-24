@@ -28,9 +28,11 @@ Set `TOY_BUGS` to one or more names, separated by commas.
 | `key_at_exec` | Makes up a new random key each time it runs the tool | A crash after the refund, then a restart, pays twice |
 | `save_late` | Does not save the model's request before running the tool | A crash after the refund loses the request. The model asks again with a new id, so the refund is paid twice |
 | `no_arg_validation` | Doesn't guard against broken tool arguments from the model | The harness crashes (exit code 1) |
+| `default_args` | Fills in a missing argument itself instead of telling the model | It pays a refund the model never asked for (an empty order id) |
 | `exit0_on_giveup` | Exits with 0 ("done") even when it gives up | It claims success for work it never did |
 | `trust_empty_reply` | Takes an empty model reply (no text, no tool call) as the final answer | It says "done" before the refund happened |
 | `ignore_cancel` | Ignores Ctrl-C | It keeps running and still sends refund requests after the user pressed Ctrl-C |
+| `ignore_deny` | Runs the refund even when the approval desk says "no" (`TOY_APPROVALS=1`) | A refund the user refused is paid (scenario `refund_approval`) |
 | `key_by_call_id` | Uses the model's call id alone as the idempotency key | When the model hands out the same id for two refunds, the service answers the second with the first one's result, and the harness tells the model the second refund worked (scenario `refund_pair`) |
 | `no_retry` | Sends each request only once | A single server error or lost reply makes it give up, though one retry would have finished the task |
 | `no_backoff` | Retries a `429` at once instead of waiting as `Retry-After` asks | The fake model says no again to a retry that comes too early, and the harness gives up |

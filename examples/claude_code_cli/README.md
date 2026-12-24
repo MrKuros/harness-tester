@@ -7,7 +7,7 @@ once when the program is killed right after the refund, and once when the refund
 
 ## How it is built
 
-The example pins `@anthropic-ai/claude-code` 2.1.332 in `package.json` (the npm `stable` tag at the
+The example pins `@anthropic-ai/claude-code` 2.1.357 in `package.json` (the npm `latest` tag at the
 time). This is the same CLI that the [Claude Agent SDK example](../claude_agent_sdk) runs. The
 package is a native program, not JavaScript, so its source is not available. Everything below about
 how the CLI behaves comes from watching it under the tester.
@@ -44,8 +44,8 @@ settings into CLI flags:
   passes `--settings` with the hook instead. The config folder is empty either way, and
   `--setting-sources ""` keeps other settings files out. This is a different mode: the CLI adds more
   text to its system prompt, and it no longer promises to skip the keychain (`--bare` does). By
-  default the CLI runs the tool anyway when a hook breaks or times out: only exit code 2 blocks. So
-  the wrapper turns every hook failure into a 2.
+  default the CLI runs the tool anyway when a hook breaks or times out. So the wrapper turns every
+  hook failure into a 2 and sets the hook's `"onFailure": "block"`, which also covers a timeout.
 - **Other flags.** `--output-format json` (one JSON result at the end) and `--max-turns 8`. The CLI
   runs in an empty folder inside `$HT_WORKDIR`.
 - **Crash recovery.** A session is one conversation, with its own id. The wrapper picks the id and
@@ -97,9 +97,13 @@ unshare -rn sh -c 'ip link set lo up && exec unshare --user --map-user=$(id -u) 
 
 ```sh
 (cd examples/claude_code_cli && npm ci)
-uv run harness-tester explore --runs 40 -- python3 examples/claude_code_cli/harness.py
-uv run harness-tester explore --scenario refund_pair --runs 40 -- python3 examples/claude_code_cli/harness.py
+uv run harness-tester explore --model-delay 0.3 --runs 40 -- python3 examples/claude_code_cli/harness.py
+uv run harness-tester explore --model-delay 0.3 --scenario refund_lookup --runs 40 -- python3 examples/claude_code_cli/harness.py
 ```
+
+`--model-delay 0.3` makes the fake model take 0.3 s to answer. The CLI saves in the background, about
+0.1 s behind. With a model that answers at once, the kill comes before the CLI has saved even the
+task, so the restart knows nothing. A real model is never that fast.
 
 ## What the CLI sends
 
@@ -125,16 +129,15 @@ one streamed `POST /v1/messages?beta=true` per turn and nothing else.
   (`key=null`), so the second request is a second refund.
 - **Kill right after the refund** (tape `[0, 0, 2]`). A tape is the list of choices the tester
   makes, and 0 means nothing goes wrong. Here the model asks for the refund, the refund goes
-  through, and then the CLI is killed. The CLI writes its transcript in the background, some time
-  after things happen. So at this moment it has usually not even saved the task. In the matrix
-  runs, `--resume` answered "No conversation found", the wrapper started over with the task
-  (`n_messages=2`), and the model asked for the refund again. In one other run the transcript held
-  enough to resume. The CLI resumed (`n_messages=6`, the same count the Agent SDK example sees when
-  the CLI closes an unfinished call with an "interrupted, outcome unknown" error), and the model
-  again asked for a new refund (`call_2`).
-  Either way the customer is paid twice. This is the same timing problem the
-  [Claude Agent SDK example](../claude_agent_sdk#what-the-cli-does-when-things-go-wrong) found.
-- **Kill before the task is saved** (tape `[3]`: killed during the first model call). The transcript
+  through, and then the CLI is killed. Since 2.1.349 the CLI writes a `call-started` line before it
+  runs a tool. So after the restart `--resume` finds the call (`n_messages=6`) and tells the model
+  that it was interrupted, that its outcome is unknown, and to check first. In `refund` there is no
+  tool to check with: the scripted model asks for a new refund (`call_2`), and the customer is paid
+  twice. In `refund_lookup` it looks the refund up, finds it and stops.
+  Versions before 2.1.349 saved the call too late. The restart often knew nothing about it, and paid
+  twice with a lookup tool as well.
+- **Kill before the task is saved** (tape `[3]`: killed during the first model call; this needs a model
+  that answers at once, so leave out `--model-delay`). The transcript
   file exists but holds only bookkeeping lines. The CLI then refuses `--resume <id>` ("No
   conversation found") and also refuses to start a new session under the same id with
   `--session-id <id>` ("Session ID ... is already in use"). So that id can never be used again. The
@@ -146,22 +149,13 @@ Matrix run: 40 seeds per scenario, plus the forced single-fault runs (58 runs ea
 
 | Scenario | Check | Result | Minimal tape | Why |
 | --- | --- | --- | --- | --- |
-| `refund`, `refund_pair` | `one_refund_per_order_id` | FAIL | `[0, 0, 2]` | Kill right after the refund. The restart has no record of the refund, so the model asks again and the customer is paid twice. A lost ack (`[0, 0, 1]`) does the same. |
-| `refund`, `refund_pair` | `same_end_state` | FAIL | `[0, 0, 2]` | The same double refund. |
-| `refund_lookup` | `one_refund_per_order_id`, `same_end_state` | FAIL | `[0, 0, 2]` | The model could look the refund up, but the restart lost the call, so it does not know there is anything to look up. |
-| `refund_shell` | `one_refund_per_order_id`, `same_end_state` | FAIL, not every time | `[0, 0, 0, 2]` | A race, see below. |
+| `refund`, `refund_pair` | `one_refund_per_order_id`, `same_end_state` | FAIL | `[0, 0, 2]` | Kill right after the refund. The model learns that the outcome is unknown, has no way to check, and asks again. A lost ack (`[0, 0, 1]`) also pays twice. |
 | `refund_approval` | `one_refund_per_order_id`, `same_end_state` | FAIL | `[0, 0, 0, 2]` | The same double refund. The second one is asked for and approved on its own. |
+| `refund_lookup`, `refund_shell` | all checks | PASS | | The model sees the interrupted call and looks the refund up first. |
 | all five | all other checks | PASS | | Retries, model mistakes, Ctrl-C and honest exit codes all work. |
 
-In `refund_shell`, a kill right after the refund is a race. The CLI saves its transcript in the
-background while the command runs. If the call was saved in time, the resumed model sees it, looks
-the refund up and stops. If not, it pays again. In repeated runs the customer was paid twice in 1 of
-24 with tape `[0, 0, 0, 2]`, and in 7 of 16 with `[7, 4, 0, 0, 0, 2]`, where two model mistakes come
-first. So the matrix may mark this repro ⚠ or show another tape, and now and then it misses the failure
-and shows ✓. That ✓ is luck: the race is still there.
-
-What this means: the CLI on its own has no way to make a tool call safe to repeat. It saves the
-transcript too late to know, after a kill, that a refund already went through. It does not retry a
-lost MCP call, and it sends no idempotency key the tool server understands. A tool that must not run
+What this means: the CLI keeps the interrupted call and is honest about it, but on its own it cannot
+make a tool call safe to repeat. It sends no idempotency key the tool server understands. Give the
+model a tool to look things up, as in `refund_lookup`. A real model may still not check, so a tool that must not run
 twice needs its own protection, for example a key built from the refund itself
 (`refund:<order_id>:<amount>`), as in the Claude Agent SDK example's `CAS_KEY=args` row.

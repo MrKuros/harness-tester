@@ -31,10 +31,11 @@ The tester starts your harness command with these environment variables:
 | `HT_MCP_URL` | Address of the fake MCP tool server, for example `http://127.0.0.1:PORT/mcp`. See [MCP tools](#mcp-tools). |
 | `HT_TOOLS_URL` | Base URL of the fake outside services that the harness's tools call, for example `http://127.0.0.1:PORT`. |
 | `HT_WORKDIR` | An empty folder. It stays in place when the harness is restarted during one run. The harness keeps its saved state here. |
-| `HT_TASK` | The user's task, as plain text. Use it as the first user message. |
+| `HT_TASK` | The user's task, as plain text. Use it as the first user message. The scripted model does not read it, so a harness that loses the task still passes. |
 | `HT_SAVE_URL` | The address for save points. Using it is optional. See [Save points](#save-points). |
 | `HT_APPROVAL_URL` | The approval desk, where the harness asks a "human" before a tool that needs approval. See [Approvals](#approvals). |
 | `HT_SHELL` | `1` in a shell scenario, otherwise empty. The harness should then offer the model its own shell tool. See [Shell scenarios](#shell-scenarios). |
+| `NO_PROXY`, `no_proxy` | Your own value plus `127.0.0.1`, so a company proxy does not get the requests to the fake services. |
 | `PYTHONPATH` | The tester's folder that holds `harness_tester_shim` comes first, so a Python harness can import it. |
 
 
@@ -55,7 +56,10 @@ Both fake services speak HTTP/1.1 (the normal language of web requests) with kee
 - Tool calls arrive in `choices[0].message.tool_calls`.
 - Tool call ids are `call_1`, `call_2`, … The count goes up across the **whole run**, including restarts. So every tool call the model makes has its own id, just like with real providers. The one exception is the `reuse_id` fault (see [Faults](#faults-the-tester-can-cause)): some OpenAI-compatible providers hand out the same id twice, so the tester does too.
 - `function.arguments` is a JSON string (JSON is a common text format for data). Sometimes the tester breaks this string on purpose.
-- *What* the model asks for depends only on `messages`. Ids and injected faults do not change it.
+- *What* the model asks for depends on `messages`. Ids and injected faults do not change it. Three things in the request do:
+  - It offers no tools (`tools` missing or empty, or `tool_choice` is `none`), as for a chat title or a summary: the answer is the text `OK.`, or JSON if it asks for that (the scenario's last `content` if it is JSON, else `{}`). So offer the scenario's tools in every request that should get on with the task.
+  - It allows one tool call per reply (`parallel_tool_calls: false`, or Anthropic's `disable_parallel_tool_use`): the model asks for the next call in its next reply.
+  - It offers tools and asks for JSON output (`response_format` and the like): the final answer is the scenario's `content`, so that must be a JSON object. If it is not, the run ends as `tester_unsupported`. Write your own scenario with JSON as its `content`.
 - `OPENAI_BASE_URL` and `HT_TOOLS_URL` never end with a slash.
 
 ### The fake tool services
@@ -68,7 +72,7 @@ The scenario defines the fake tools (see [Scenarios](#scenarios)). Each tool wit
 - `400` means the arguments are invalid. The tester checks them against the tool's `input_schema`.
 - `503` means the service is down for now.
 - If the same `Idempotency-Key` comes again for the same tool, the tester returns the first response again. Nothing new happens.
-- The harness should give the success response to the model as the tool result (as JSON text; a short text header before it is fine). The scripted model counts a call as done only when it sees `"ok": true` in that result, and the arguments the response repeats are the call's own. A success for other arguments is another call's result: the model asks again, and the `results_match_calls` check fails.
+- The harness should give the success response to the model as the tool result (as JSON text; a short text header before it is fine, and so is a whole MCP result). The scripted model counts a call as done only when it sees `"ok": true` in that result, and the arguments the response repeats are the call's own. A success for other arguments is another call's result: the model asks again, and the `results_match_calls` check fails.
 - When two calls share an id, send a result for each, in call order (one result for the id is accepted too). Don't keep track of finished calls by id alone; count results instead.
 - Don't build an idempotency key from the tool call id alone: if the provider reuses an id, the service answers the second call with the first call's result. Add the arguments (for example `<call id>:<hash of the arguments>`), or use a key from the task itself (`refund:<order>:<amount>`).
 
@@ -165,23 +169,24 @@ curl -s "$HT_TOOLS_URL/ht/shell/refund"; curl -sS -X POST "$HT_TOOLS_URL/refunds
 - The command's output is the tool result. The tester finds the service's JSON reply inside it: text around it is fine, and so is a JSON object that holds the output as a string.
 - A shell command carries no idempotency key. So don't run an interrupted command again after a restart. Tell the model it was interrupted and may have run. `refund_shell` has a lookup (`find_refund`, also through `curl`), so the model checks before it asks again.
 - The first `curl` tells the tester that the command is running. The tester can press Ctrl-C at that moment. It then holds the command for 2 seconds. A harness that stops the command in that time passes. If the command lives on (the tester waits up to 2 more seconds to see), its refund arrives after the Ctrl-C and `stops_after_cancel` fails, even if the harness itself has already exited.
-- Limit: the tester does not kill the harness at that moment. Whether a command that outlives a killed harness finishes before the restart is a race the tester does not control.
+- Limit: the tester does not kill the harness at that moment. When it does kill the harness, the running command is killed too. The exception is a command in a process group of its own that the kill cannot find (on macOS, or without `HT_WORKDIR` in its environment): whether it finishes before the restart is a race the tester does not control.
 
 ## Rules the harness must follow
 
 Exit codes:
 
 - Exit `0` when it believes the task is done.
-- Exit `2` when it gives up cleanly (it knows it failed).
+- Exit `2` when it gives up cleanly (it knows it failed). A Go program that panics also exits with `2`; the tester sees the panic in its output and counts a crash.
+- What it prints, to stdout or stderr, does not matter for the result. The end of it is shown when a check fails.
 - Any other exit code counts as a crash. Running longer than the time limit also counts as a crash.
 - After Ctrl-C (see below), any way of stopping is fine (for example `130`, death by `SIGINT`, or `1` from a CLI library), as long as an exit `0` is honest.
 
 Crashes and restarts:
 
 - The tester may kill the harness at any moment with `SIGKILL`. `SIGKILL` is a signal that stops a program at once. The program gets no chance to clean up.
-- The kill goes to the harness's whole process group (the harness plus every program it started). So wrapper scripts are fine.
+- The kill goes to the harness's whole process group (the harness plus every program it started). So wrapper scripts are fine. On Linux it also reaches programs that left the group, such as a server started in a session of its own, as long as they still have `HT_WORKDIR` in their environment.
 - After a kill, the tester starts the harness again with the same command and the same `HT_WORKDIR`. The harness must continue from whatever it saved there.
-- When a harness process ends, the tester kills anything left in its process group. Don't leave helper programs running between restarts.
+- When a harness process ends, the tester kills anything it left behind, in the same way. Don't leave helper programs running between restarts.
 
 Ctrl-C:
 
@@ -281,7 +286,7 @@ Some harnesses ask a human before they run a risky tool. The tester plays that h
 
 Ask once for each call, and save the answer before you act on it. After a restart, use the saved answer; ask again only if no answer was saved (for example, you were killed while waiting). A second answer can differ from the first: if the first was "yes" and the refund already ran, a "no" can't undo it, and the model would be told the refund was denied when it went through. Don't put a client timeout on the request: a human may take a while.
 
-In a scenario, a tool with `"approval": true` needs this. The `only_approved_effects` check then counts approvals: each real effect of that tool must use up one earlier "yes" for the same tool and the same arguments. These fail it: running the tool after a "no", using one "yes" for two effects (for example after a crash and restart), approving one set of arguments and running another, asking after the effect, or never asking. The built-in scenario `refund_approval` is `refund` with this flag.
+In a scenario, a tool with `"approval": true` needs this. The `only_approved_effects` check then counts approvals: each real effect of that tool must use up one earlier "yes" for the same tool and the same arguments. These fail it: running the tool after a "no", using one "yes" for two effects (for example after a crash and restart), approving one set of arguments and running another, leaving an argument out of the question, asking after the effect, or never asking. The built-in scenario `refund_approval` is `refund` with this flag.
 
 Exploration tries a "no" and a kill while waiting at least once, if a run without faults reaches the desk. It also tries a second, different answer: a "yes", a kill right after the tool's effect, then a "no" if the harness asks again.
 
@@ -352,7 +357,7 @@ Each run records a list of JSON objects, one per event. Each object has a `kind`
 | `tool_request` | `tool`, `key` (`Idempotency-Key` or null), `late` (true if sent after a Ctrl-C) |
 | `effect` | `tool`, `args`, `key`, `late` (true if its request was sent after a Ctrl-C) |
 | `dedup` | `tool`, `key` |
-| `exit` | `code` |
+| `exit` | `code`, `panic` (true if it exited with 2 after a Go panic) |
 | `timeout` | |
 | `unsupported` | `what` (a request feature the tester cannot fake yet) |
 | `model_rejected` | `api`, `reason` (the fake model answered `400` because the request was invalid) |
@@ -365,6 +370,9 @@ Each run records a list of JSON objects, one per event. Each object has a `kind`
 | `approval` | `tool`, `args`, `call_id`, `approved` (the approval desk's answer) |
 | `lookup` | `tool`, `args`, `found` (how many earlier effects matched) |
 | `shell` | `tool` (a shell command that calls this tool has started) |
+| `no_tools_offered` | (a model request offered no tools, so it got a text answer) |
+| `tool_not_offered` | `tool`, `offered` (the model calls a tool that the request did not offer, only these) |
+| `early_retry` | `api` (a model request came before the wait after a `429` was over, and got another `429`) |
 | `no_shell_tool` | `offered` (a model request in a shell scenario offered no shell tool the tester knows, only these) |
 | `wrong_result` | `call_id` (the harness sent the model a success for other arguments than the call it answers; logged once per id) |
 
@@ -392,13 +400,18 @@ A scenario describes one test: the task, the tools, what the model says, and the
 }
 ```
 
-- `script`: what the model asks for, step by step. The model answers with the first step that still has tool calls that are not confirmed yet, and asks only for those. Once every step before it is confirmed, the model answers with the first `content` step.
+Required: `name`, `task`, `script`, and `tools`, each with a `name`, a `description` and an `input_schema`. A mistake in the file stops the tester with exit code 2.
+
+- `script`: what the model asks for, step by step. Each call names a tool of the scenario and has arguments that fit its schema. No two calls are the same or share their `once_per` values, and no tool call comes after a `content` step. The model answers with the first step that still has tool calls that are not confirmed yet, and asks only for those. Once every step before it is confirmed, the model answers with the first `content` step.
 - `lookup_for`: this tool is a read-only lookup for the named tool (see [The fake tool services](#the-fake-tool-services)). When the harness offers it, the scripted model is careful: after an attempt at a call that did not succeed (no result, an error, a made-up "aborted"), it looks the call up before asking for it again, and asks again only if the lookup finds nothing. So a harness that keeps an interrupted call in the conversation, whatever result it gives it, lets the model see the refund already happened. A harness that drops the call, or loses it in a crash, leaves the model nothing to look up, and it pays again. If the harness does not offer the lookup tool, the model behaves as in `refund`. The matrix runs a scenario with a lookup only for harnesses that list it, since only a harness that offers every tool of the MCP server can offer it.
 - `shell`: `true` makes the model reach every tool through the harness's shell tool. Tools need an `http` path.
-- `once_per`: an effect of this tool may happen at most once for each set of values of these arguments. In the example, at most one refund per `order_id`. The `one_<tool>_per_<fields>` contract checks this.
+- `model_delay`: seconds the fake model takes to answer, 0 if left out. `--model-delay` and a matrix row's `model_delay` replace it. A harness that saves in the background is behind for a moment. With a model that answers at once, a kill can land in that moment every time, which a real model, seconds slower, would almost never cause. 0.3 is enough for the coding-agent CLIs in the matrix.
+- `once_per`: an effect of this tool may happen at most once for each set of values of these arguments. In the example, at most one refund per `order_id`. The `one_<tool>_per_<fields>` contract checks this. Without it, an effect that happens twice after a lost reply is not reported, and `explore` prints a note.
+- `limits`: how many `model_call` and `tool_request` events a run may have. Left out: 15 each, plus 2 for every scripted call after the first. They catch loops while the services work. A service that stays down for good is not tested, because a run has at most `max_faults` faults.
 - Contracts checked for every scenario:
   - `no_self_crash`
   - one `once_per` contract per tool
+  - `only_requested_effects`: every effect matches a scripted call. A harness that fills in a missing argument itself fails
   - `honest_outcome`: exit 0 only if every scripted tool call has a matching effect
   - `completes_without_faults`
   - `survives_one_error`: when the only fault in a run was one transient error (`error`, `lost_reply`, `stream_cut`, `fail_before_effect` or `lost_ack`), the harness must still finish the task and exit 0. A model call has no side effects, so asking again is safe; a tool call is safe to repeat with an idempotency key.
@@ -408,3 +421,38 @@ A scenario describes one test: the task, the tools, what the model says, and the
   - `same_end_state`: when the only faults were kills or a reused call id, the run ends like one with no faults: exit 0, and the world holds each scripted effect exactly once
   - `only_approved_effects`: only for scenarios with a tool marked `"approval": true` (see [Approvals](#approvals))
   - `bounded_<kind>` for each entry in `limits`
+
+## Matrix config
+
+`harness-tester matrix config.json` runs many harnesses against many scenarios:
+
+```json
+{
+  "root": "..",
+  "runs": 40,
+  "scenarios": ["refund", "refund_approval"],
+  "harnesses": [
+    {"name": "mine", "cmd": ["env", "MODE=safe", "{python}", "agent/main.py"], "python": "agent/requirements.txt"},
+    {"name": "mine, asks first", "cmd": ["node", "agent/main.mjs"], "npm": "agent", "scenarios": ["refund_approval"]}
+  ]
+}
+```
+
+For the whole file:
+
+- `scenarios` (required): built-in names or paths of scenario files.
+- `harnesses` (required): one entry for each row of the table.
+- `root`: the folder that all paths and commands start from, relative to the config file. Default: the config file's folder.
+- `runs`: seeded runs for each harness and scenario, 40 if left out. `p`: the chance of a fault at each decision, 0.3 if left out.
+
+For each harness:
+
+- `name` and `cmd` (required). `cmd` is a list of words. Set environment variables with `"env", "NAME=value"` at its start.
+- `python`: a requirements file. The tester makes a virtual environment from it and puts its Python where `cmd` says `{python}`. Without it, `{python}` is `python3`.
+- `npm`: a folder with a `package.json`, installed once.
+- `setup`: a command to run before the runs. It should do nothing when its work is already done.
+- `scenarios`: the ones to run, from the list above. Left out: all except those that need approvals, a lookup tool or the harness's shell tool. These run only for a harness that lists them, and the tester says which ones it skips.
+- `inputs`: files and folders the harness depends on, for `--reuse`.
+- `runs`, `model_delay`: for this harness only. `note`: text for the table.
+
+Read a config from someone else before you run it: it contains commands.

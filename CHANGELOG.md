@@ -10,6 +10,81 @@ Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone)
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-24
+
+The coding-agent CLIs on their current versions, fairer kills, and fewer wrong
+verdicts.
+
+### Added
+
+- `--model-delay SECONDS` for `explore` and `run`, `model_delay` in a scenario or
+  a matrix row: how long the fake model takes to answer. It answered at once, so
+  a kill could come before a harness that saves in the background had saved
+  anything, which hardly ever happens with a real model. The matrix uses 0.3 for
+  the CLIs and the Claude Agent SDK. The GitHub Action has it as `model-delay`.
+- Check `only_requested_effects`: nothing happens that the model did not ask
+  for. A harness that filled in a missing order id itself, and paid a refund for
+  order "", passed before. Bug zoo switch `default_args`.
+- PROTOCOL.md describes the matrix config, and the README how to install the
+  tester for your own project.
+
+### Changed
+
+- A model request that offers no tools gets a text answer. Before, the fake
+  model called a tool anyway: a harness that forgot to send its tools passed,
+  and one that asked for a chat title was blamed.
+- Because of this and the next point, a repro recorded before 0.17.0 can replay
+  differently if the harness sends such requests.
+- The fake model keeps to `parallel_tool_calls: false` and Anthropic's
+  `disable_parallel_tool_use`. A request for JSON output that the scenario
+  cannot answer is reported as `tester_unsupported`, not as the harness's fault.
+- `only_approved_effects` fails when the human was not shown every argument.
+- `matrix` refuses unknown keys, and exits with 2 when there is nothing to run.
+  It names the scenarios it skips.
+- A mistake in a scenario or repro file, or a bug in the tester, exits with 2
+  and a message. It used to exit with 1, which means "a check failed", or to
+  blame the harness.
+- `explore` prints the end of the harness's output. Output to stdout is now kept
+  too. `replay` prints the command before it runs it.
+- The examples, the matrix and the showdown page test Claude Code 2.1.357 (was
+  2.1.332), Codex 0.180.0 (0.174.0), Goose 1.64.0 (1.61.1), Claude Agent SDK
+  0.2.204 (0.2.189) and opencode v2, `@opencode/cli` 2.6.7 (was v1, 1.19.6).
+- The Anthropic SDK example uses `anthropic` 2.25.0 (was 2.16.0) and
+  `@anthropic-ai/sdk` 1.25.0 (was 1.16.0).
+- The action pins the actions it uses to full commit ids, so it also runs where
+  that is required.
+
+### Fixed
+
+- With `HTTP_PROXY` set, requests to the fake services went to the proxy.
+- A Go harness that panicked passed, because Go also exits with code 2.
+- `SIGTERM` left the harness running, and Ctrl-C did not stop a `matrix` soon.
+- A whole MCP result passed to the model did not count as a success.
+- A comment at the end of the action's `command` broke its script.
+- DESIGN.md no longer describes parts that were never built, and the example
+  READMEs list every switch.
+- Home paths could still show up in a repro's events and in MATRIX.md.
+- A scenario with a lookup in its script, or with many calls and no `limits`,
+  failed every harness.
+- A kill now also reaches processes that left the harness's process group, such
+  as the server that opencode v2 runs. They lived on for a moment, and what they
+  did was put down to the restarted harness. Linux only.
+- The Goose example kept an older Goose when its pinned version changed.
+- The Claude Agent SDK example with `CAS_STORE=batched` could not start again
+  after a kill: it reused a session id that the CLI refuses.
+
+### Findings
+
+- The Anthropic SDKs raise their normal connection error when a stream is cut
+  off, since Python 2.17.0 and Node 1.17.0.
+- Claude Code keeps an interrupted call since 2.1.349. With a lookup tool it no
+  longer pays twice after a kill, also through its shell tool.
+- opencode v2 stops a running shell command on Ctrl-C and no longer ends with
+  exit 0 on an empty model reply. A reused tool-call id now ends the run with an
+  error instead of a second refund.
+- Goose still drops the interrupted call and pays again, reported in
+  [goose#13739](https://github.com/aaif-goose/goose/issues/13739).
+
 ## [0.16.0] - 2026-12-23
 
 Milestones M15 and M16: the GitHub Action and the showdown page.
@@ -196,7 +271,8 @@ Milestone M10: rate limits, the REMIT comparison, and a second approval answer.
 
 - LangGraph's usual approval loop asks the same question again after a kill
   and accepts a different answer; with a "no" after a refund that already
-  ran, the order is refunded twice (REMIT "FD", langgraph#6663).
+  ran, the order is refunded twice. (Corrected in 0.17.0: REMIT's "FD" and
+  langgraph#6663 are the opposite case, a second answer that is ignored.)
 
 ### Fixed
 
@@ -625,6 +701,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.17.0 | `v0.17.0` | (the commit that sets the version to 0.17.0) | Current CLI versions, fairer kills, fewer wrong verdicts |
 | 0.16.0 | `v0.16.0` | (the commit that sets the version to 0.16.0) | M15 and M16: the GitHub Action, the showdown page |
 | 0.15.0 | `v0.15.0` | (the commit that sets the version to 0.15.0) | Parallel runs in `explore`, `matrix --reuse` |
 | 0.14.0 | `v0.14.0` | (the commit that sets the version to 0.14.0) | M14: the HTML report |
@@ -642,7 +719,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/MrKuros/harness-tester/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/MrKuros/harness-tester/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/MrKuros/harness-tester/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/MrKuros/harness-tester/compare/v0.13.0...v0.14.0

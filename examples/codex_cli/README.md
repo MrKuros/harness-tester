@@ -9,8 +9,8 @@ Codex does all of the real work. The tester found two problems:
 
 ## How it is built
 
-The example pins `@openai/codex` 0.174.0 in `package.json`. Codex is open source and written in
-Rust ([github.com/openai/codex](https://github.com/openai/codex), tag `rust-v0.174.0`). A CLI is a
+The example pins `@openai/codex` 0.180.0 in `package.json`. Codex is open source and written in
+Rust ([github.com/openai/codex](https://github.com/openai/codex), tag `rust-v0.180.0`). A CLI is a
 command-line program. Codex owns everything important:
 
 - the agent loop (ask the model, run the tools it asks for, ask again),
@@ -27,7 +27,7 @@ command-line program. Codex owns everything important:
   exits 2.
 - **The model.** Codex talks to the tester's fake OpenAI API through a custom model provider
   (`[model_providers.tester]`, `base_url = $OPENAI_BASE_URL`, `env_key = "OPENAI_API_KEY"`).
-  Codex 0.174 only speaks the OpenAI Responses API. It removed `wire_api = "chat"`
+  Codex only speaks the OpenAI Responses API. It removed `wire_api = "chat"`
   (`model-provider-info/src/lib.rs`). Every request is streamed: the reply comes back in small
   pieces as it is written.
 - **The refund tools.** They come from the tester's MCP server (`[mcp_servers.pay]`,
@@ -64,8 +64,9 @@ The harness adds no idempotency key and no retry logic. We are testing Codex's o
 
 Isolation means keeping Codex away from your real account, settings and network.
 
-- Codex starts with a fresh environment. It gets only `PATH`, `LANG`, `NO_COLOR` and the tester's
-  dummy `OPENAI_API_KEY=sim`. Every other variable is dropped.
+- Codex starts with a fresh environment. From the outside it gets only `PATH`, `LANG`, the tester's
+  `HT_*` variables and its dummy `OPENAI_API_KEY=sim`. Every other variable is dropped. The harness
+  adds `NO_COLOR` and the proxy and folder variables below.
 - The proxy variables point at a proxy that does not exist (`127.0.0.1:9`), with 127.0.0.1 itself
   exempt. So any request that leaves your computer fails at once.
 - `HOME`, `CODEX_HOME`, `TMPDIR` and all `XDG_*` folders point inside `$HT_WORKDIR`. So Codex never
@@ -89,8 +90,8 @@ unshare -rn sh -c 'ip link set lo up && exec "$@"' sh .venv/bin/harness-tester e
 
 ```sh
 (cd examples/codex_cli && npm ci)
-uv run harness-tester explore --runs 40 -- python3 examples/codex_cli/harness.py
-uv run harness-tester explore --runs 40 --scenario refund_pair -- python3 examples/codex_cli/harness.py
+uv run harness-tester explore --model-delay 0.3 --runs 40 -- python3 examples/codex_cli/harness.py
+uv run harness-tester explore --model-delay 0.3 --runs 40 --scenario refund_pair -- python3 examples/codex_cli/harness.py
 ```
 
 One start of Codex takes about 0.5 s.

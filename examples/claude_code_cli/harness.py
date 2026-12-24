@@ -72,10 +72,10 @@ def claude(session_args: list[str], prompt: str) -> subprocess.CompletedProcess:
     allowed = ["Bash"] if shell else ["mcp__pay__refund", "mcp__pay__find_refund"]
     mode = ["--bare"]
     if os.environ.get("CLI_APPROVALS") == "1":  # --bare skips hooks; the config folder is empty either way
-        # The CLI runs the tool when a hook breaks or times out: only exit 2 blocks. So any failure
-        # becomes a 2, and the time limit is long.
+        # By default the CLI runs the tool when a hook breaks or times out, so any failure becomes a 2,
+        # which blocks, and "onFailure" covers the rest, such as a timeout.
         hook = shlex.join([sys.executable, str(HERE.parent / "approval_hook.py")])
-        ask = {"type": "command", "command": f"{hook} || exit 2", "timeout": 3600}
+        ask = {"type": "command", "command": f"{hook} || exit 2", "timeout": 3600, "onFailure": "block"}
         mode = ["--setting-sources", "", "--settings", json.dumps({"hooks": {"PreToolUse": [{"matcher": "mcp__pay__.*", "hooks": [ask]}]}})]
     cmd = [str(CLAUDE), "-p", *mode, "--output-format", "json", "--max-turns", "8",
            "--tools", "Bash" if shell else "", "--mcp-config", json.dumps(mcp), "--strict-mcp-config",

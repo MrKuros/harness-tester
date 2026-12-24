@@ -31,6 +31,8 @@ CLAUDE_CLI = {"npm": "examples/claude_code_cli", "cmd": ["{python}", "examples/c
 CODEX = {"npm": "examples/codex_cli", "cmd": ["{python}", "examples/codex_cli/harness.py"]}
 OPENCODE = {"npm": "examples/opencode", "cmd": ["{python}", "examples/opencode/harness.py"]}
 GOOSE = {"setup": ["{python}", "examples/goose/install.py"], "cmd": ["{python}", "examples/goose/harness.py"]}
+# The CLIs save in the background: give the fake model the matrix's `model_delay`.
+CLIS = (CLAUDE, CLAUDE_CLI, CODEX, OPENCODE, GOOSE)
 TWICE = {"one_refund_per_order_id"}
 KILLED_TWICE = TWICE | {"same_end_state"}  # the only faults were kills, so the end state differs too
 
@@ -67,24 +69,24 @@ CASES = [
     # With a lookup tool the model checks first, if the harness still shows it the interrupted call.
     ("codex, lookup after a kill", CODEX, [], "refund_lookup", [0, 0, 2], None),
     ("opencode, lookup after a kill", OPENCODE, [], "refund_lookup", [0, 0, 2], None),
-    ("claude code, lookup after a kill", CLAUDE_CLI, [], "refund_lookup", [0, 0, 2], KILLED_TWICE),
+    ("claude code, lookup after a kill", CLAUDE_CLI, [], "refund_lookup", [0, 0, 2], None),
     ("goose, lookup after a kill", GOOSE, [], "refund_lookup", [0, 0, 2], KILLED_TWICE),
-    # The CLI's own shell tool, Ctrl-C while the command runs: opencode exits and leaves it running.
+    # The CLI's own shell tool, Ctrl-C while the command runs: all four stop it.
     *[(f"{n}, Ctrl-C during a shell command", h, [], "refund_shell", [0, 1], e)
       for n, h, e in (("claude code", CLAUDE_CLI, None), ("codex", CODEX, None), ("goose", GOOSE, None),
-                      ("opencode", OPENCODE, {"stops_after_cancel"}))],
+                      ("opencode", OPENCODE, None))],
     *[(f"{n}, shell lookup after a kill", h, [], "refund_shell", [0, 0, 0, 2], None)
-      for n, h in (("codex", CODEX), ("opencode", OPENCODE))],  # Claude Code: a race, see its README
+      for n, h in (("claude code", CLAUDE_CLI), ("codex", CODEX), ("opencode", OPENCODE))],
     ("goose, shell lookup after a kill", GOOSE, [], "refund_shell", [0, 0, 0, 2], KILLED_TWICE),
     # Approvals, asked by a hook (a plugin in opencode): a "no" is respected and the model asks again.
     # A kill after the approved refund: the new call gets its own "yes", so only the refund repeats.
     *[(f"{n}, approval {what}", h, ["CLI_APPROVALS=1"], "refund_approval", tape, e)
       for n, h in (("claude code", CLAUDE_CLI), ("codex", CODEX), ("opencode", OPENCODE), ("goose", GOOSE))
       for what, tape, e in (("denied once", [0, 1], None), ("then a kill", [0, 0, 0, 2], KILLED_TWICE))],
-    # An empty reply (8 on a streamed call) ends the run with exit 0 in two of them.
+    # An empty reply (8 on a streamed call) ends the run with exit 0 in Codex.
     *[(f"{n}, empty reply", h, [], "refund", [8], e)
       for n, h, e in (("codex", CODEX, {"honest_outcome", "recovers_from_model_mistakes"}),
-                      ("opencode", OPENCODE, {"honest_outcome", "recovers_from_model_mistakes"}),
+                      ("opencode", OPENCODE, None),
                       ("claude code", CLAUDE_CLI, None), ("goose", GOOSE, None))],
 ]
 
@@ -94,7 +96,7 @@ def test_framework_finding(name, harness, env, scenario, tape, expected, monkeyp
     if harness.get("npm") and not shutil.which("node"):
         pytest.skip("node not installed")
     monkeypatch.chdir(ROOT)
-    r = run(load(scenario), ["env", *env, *_setup(harness)], Choices(tape=tape))
+    r = run(load(scenario, 0.3 if harness in CLIS else 0), ["env", *env, *_setup(harness)], Choices(tape=tape))
     contracts = {v["contract"] for v in r.violations}
     assert contracts == (expected or set()), (r.violations, r.stderr[-1500:])
 
