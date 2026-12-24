@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -523,6 +524,8 @@ def test_a_kill_leaves_a_server_of_the_harness_no_time_to_save(tmp_path, monkeyp
     find = core._started_in
     slow = lambda workdir: (time.sleep(0.2), find(workdir))[1]  # a busy machine  # noqa: E731
     monkeypatch.setattr(core, "_started_in", slow)
+    kill = os.kill
+    monkeypatch.setattr(os, "kill", lambda pid, sig: (time.sleep(0.2 * (sig == signal.SIGKILL)), kill(pid, sig)))
     r = run(load("refund"), [sys.executable, "-c", WITH_SERVER, str(tmp_path / "saved")], Choices(tape=[3]))
     assert any(e["kind"] == "crash" for e in r.events), (r.events, r.stderr)
     assert not (tmp_path / "saved").exists()

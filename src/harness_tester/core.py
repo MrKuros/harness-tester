@@ -315,15 +315,17 @@ def _kill_all(proc: subprocess.Popen, workdir: str, started: list[int] | None = 
     """SIGKILL the harness and everything it started: its process group (its pid is the group id, see
     start_new_session) and, on Linux, processes that left the group, such as a server the harness
     runs in a session of its own. Those are known by the run's HT_WORKDIR in their environment.
-    They are found first and killed together with the group: a server that sees its client die may
+    They are found first, and all are frozen before any is killed: a server that sees its client die may
     save something before it is killed too. False if some are still there after 5 seconds.
     Also called after the leader was reaped, for children it left behind: Linux hands out pids
     in sequence, so the id is not reused that fast."""
     left = _started_in(workdir) if started is None else started
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
+    for sig in (signal.SIGSTOP, signal.SIGKILL):
+        for send, pid in [(os.killpg, proc.pid), *((os.kill, pid) for pid in left)]:
+            try:
+                send(pid, sig)
+            except (ProcessLookupError, PermissionError):
+                pass
     deadline = time.monotonic() + 5
     while True:
         for pid in left:
