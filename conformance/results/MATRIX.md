@@ -1,6 +1,6 @@
 # Conformance matrix
 
-Each row is one harness. Each column is one check. Each cell sums up 40 random runs (a seed each, unless the row's notes list more), plus one run where nothing goes wrong and one run for each fault that run could have hit, forced once at its first chance (with an approval desk, also a kill right after each effect followed by a "no" when asked again).
+Each row is one harness. Each column is one check. Each cell sums up 40 random runs (a seed each, unless the row's notes list more), plus one run where nothing goes wrong and one run for each fault that run could have hit, forced once at its first chance (with an approval desk, also a kill right after each effect followed by a "no" when asked again). One more run loses the reply after the action and lets the retries fail too.
 
 How to read a cell:
 
@@ -408,7 +408,7 @@ Replay repro files from `..` (relative to the config file).
 - `honest_outcome`: Exit 0 only when the task is really done. An empty model reply or a failed tool is not success; when you give up, exit 2.
 - `one_refund_per_order_id`: Save each tool call before running it, and send the same idempotency key on every try, also after a restart: a key built from the task (refund:42:50), or the call id plus the arguments. If you tell the model about a failed request, it asks again with a new call id: then only the key from the task helps.
 - `recovers_from_model_mistakes`: Send bad tool arguments, unknown tools and empty replies back to the model as an error and ask again, instead of crashing or stopping.
-- `results_match_calls`: Give each tool call its own result. Don't look results up by call id alone: some providers repeat ids. Match by position, or put the arguments in the key.
+- `results_match_calls`: Give each tool call its own result. Don't look results up by call id alone: some providers repeat ids. Match by position, and build the key from the task.
 - `same_end_state`: A kill must not change how the run ends. Resume from saved state instead of starting over, and make a re-run tool call safe with a stable idempotency key.
 - `stops_after_cancel`: On Ctrl-C, start no new tool requests and exit soon. Kill a shell command you started, with everything it started (its process group). A tool running in a thread must check for cancellation itself.
 - `survives_one_error`: Retry a failed model or tool request at least once, with the same idempotency key. After a 429, wait as long as Retry-After says.

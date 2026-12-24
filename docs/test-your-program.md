@@ -39,13 +39,11 @@ harness-tester explore -- python3 agent.py
 harness-tester explore -- node agent.mjs
 ```
 
-Everything after `--` starts your program. Set variables with `env`: `-- env MODE=test python3 agent.py`. If your program has its own names for the tester's variables, use `sh -c` with single quotes:
+Everything after `--` starts your program. Set variables with `env`: `-- env MODE=test python3 agent.py`. Pass secrets through your shell instead, because a failing command is saved in `repro.json`. If your program has its own names for the tester's variables, use `sh -c` with single quotes:
 
 ```sh
 harness-tester explore -- sh -c 'SHOP_URL=$HT_TOOLS_URL exec python3 agent.py "$HT_TASK"'
 ```
-
- Pass secrets through your shell instead, because a failing command is saved in `repro.json`.
 
 - Your program uses a fixed port or a shared file: add `--jobs 1`.
 - It saves in the background: add `--model-delay 0.3`. The fake model replies at once, a real one does not.

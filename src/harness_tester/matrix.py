@@ -209,7 +209,8 @@ def header(runs: int, root: str) -> list[str]:
              "Each row is one harness. Each column is one check. Each cell sums up "
              f"{runs} random runs (a seed each, unless the row's notes list more), plus one run where nothing "
              "goes wrong and one run for each fault that run could have hit, forced once at its first chance (with an "
-             "approval desk, also a kill right after each effect followed by a \"no\" when asked again).", "",
+             "approval desk, also a kill right after each effect followed by a \"no\" when asked again). One more run "
+             "loses the reply after the action and lets the retries fail too.", "",
              "How to read a cell:", "",
              "- ✓: the check passed in every run.",
              "- ✗: the check failed. The cell shows the shortest decision list that still fails it, and links "
@@ -327,11 +328,19 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
     slugs = [_slug(h["name"]) for h in harnesses]
     if len(set(slugs)) != len(slugs):
         raise ConfigError("harness names must differ in more than punctuation and case: " + ", ".join(slugs))
+    names = [_slug(name) for name in config["scenarios"]]
+    if len(set(names)) != len(names):  # their repro files would overwrite each other
+        raise ConfigError("scenario names must differ in more than punctuation and case: " + ", ".join(config["scenarios"]))
     forced, runs = runs, config.get("runs", 40) if runs is None else runs
     cwd = os.getcwd()
     os.chdir(config_path.parent / config.get("root", "."))  # commands and setup paths are relative to the root
     try:
-        cmds = {h["name"]: _setup(h) for h in harnesses}  # sequential: installs must not race
+        cmds = {}
+        for h in harnesses:  # sequential: installs must not race
+            try:
+                cmds[h["name"]] = _setup(h)
+            except (OSError, subprocess.CalledProcessError) as e:  # its cells say "error", the others still run
+                cmds[h["name"]] = e
         scenarios = {name: load(name) for name in config["scenarios"]}
 
         def scenario_for(h, name):
@@ -347,6 +356,8 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
 
         def one(job):
             h, name = job
+            if isinstance(cmds[h["name"]], Exception):
+                return job, cmds[h["name"]]
             n = forced or h.get("runs", runs)  # a race behind several decisions needs more seeds
 
             def where():

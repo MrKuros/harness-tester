@@ -1,8 +1,8 @@
 """Save points for Python harnesses under harness-tester (https://mrkuros.github.io/harness-tester/docs/reference/rules/#save-points).
 
 Stdlib only. The tester puts this file's directory on PYTHONPATH, so a harness can
-`import harness_tester_shim` from any virtualenv. Outside the tester ($HT_SAVE_URL unset)
-everything here is a no-op, so the harness runs unchanged in production.
+`import harness_tester_shim` from any virtualenv. To run without the tester too, copy this file
+next to the harness: with $HT_SAVE_URL unset everything here is a no-op.
 
     with save_point("session.add_items"):
         session.add_items(items)

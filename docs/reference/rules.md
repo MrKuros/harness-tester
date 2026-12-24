@@ -103,7 +103,7 @@ Your program may send several requests at once. The tester handles requests that
 
 Optional. The tester cannot see your saves. Mark them, and it can kill your program right before or right after one, and change the order of saves that run at the same time.
 
-Python (the helper can be imported in every test, and does nothing outside the tester):
+Python: during a test the helper can be imported as it is. If your program also runs without the tester, copy [`harness_tester_shim.py`](https://github.com/MrKuros/harness-tester/blob/main/src/harness_tester/shim/harness_tester_shim.py) next to it; there it does nothing.
 
 ```python
 from harness_tester_shim import save_point, wrap_checkpointer

@@ -29,8 +29,12 @@ combination.
   its reply is lost, and the retries fail too. A harness that then told the model
   "error" was asked again and did it twice, and 100 random runs often missed it.
   No verdict in the published matrix changed.
-- A scenario with an unknown key, or an `http` path without `/`, is refused.
+- A scenario with an unknown key, or an `http` path without `/`, is refused, also
+  inside an old repro. A typo in a script step could make a broken harness pass.
+- `matrix`: when a harness cannot be set up, its cells say `error` and the others
+  still run. Scenario names that give the same repro file name are refused.
 - `matrix` removes the repros of the last run for the harnesses it tests.
+- An `http` path that ends in `/` works. It never matched before.
 - PROTOCOL.md and DESIGN.md are split into short pages under `docs/`. The old
   files list where each section went.
 

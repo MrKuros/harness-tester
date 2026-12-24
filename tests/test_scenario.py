@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from harness_tester import explore, load
+from harness_tester import Choices, explore, load, run
 from harness_tester.cli import main
 from harness_tester.scenario import _check_args, builtin_names
 
@@ -272,6 +272,9 @@ CALL = {"name": "refund", "arguments": {"order_id": "42", "amount": 50}}
     (_changed(script=[{"tool_calls": [CALL]}, {"tool_calls": [CALL]}]), "called twice"),
     (_changed(script=[{"tool_calls": [CALL, {"name": "refund", "arguments": {"order_id": "42", "amount": 20}}]}]),
      "same order_id"),
+    (_changed(script=[{"tool_cals": [CALL], "content": "Working"}]), "unknown key tool_cals"),
+    (_changed(script=[{}]), "tool_calls or content"),
+    (_changed(script=[{"tool_calls": [{**CALL, "id": "1"}]}]), "unknown key id"),
     ({**_changed(tools__0__http=None), "shell": True}, "http"), (_changed(script=[]), "is empty"),
     (_changed(script=[{"content": "Hi."}, {"tool_calls": [CALL]}]), "after a text step"),
 ])
@@ -280,6 +283,12 @@ def test_a_mistake_in_a_scenario_is_not_blamed_on_the_harness(tmp_path, capsys, 
     assert main(["run", "--scenario", str(tmp_path / "s.json"), "--", "true"]) == 2
     err = capsys.readouterr().err
     assert message in err and "s.json" in err and "Traceback" not in err
+
+
+def test_a_path_may_end_in_a_slash():
+    toy = Path(__file__).resolve().parents[1] / "examples" / "minimal" / "agent.py"
+    r = run(load(_changed(tools__0__http="/refunds/")), [sys.executable, str(toy)], Choices(tape=[]))
+    assert not r.violations and [e["kind"] for e in r.events].count("effect") == 1
 
 
 @pytest.mark.parametrize("content", [b"{}", b"[]", b"\xff", *(json.dumps(

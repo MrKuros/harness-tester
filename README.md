@@ -78,7 +78,7 @@ Four coding agents do the same task with the same fake model: **[mrkuros.github.
 
 - **An empty model reply counts as the answer** in LangGraph, the OpenAI Agents SDK (Python and JS), the Vercel AI SDK and Codex. The Claude Agent SDK, Claude Code, Goose and opencode ask the model again.
 - **LangGraph's `tools_condition` ignores `invalid_tool_calls`** and ends the run as if it succeeded.
-- **A key made from the call id alone.** Some providers repeat ids ([example](https://community.openai.com/t/chatgpt-occasionally-reuses-tool-ids-in-the-same-session/577207)). The service then answers the second refund with the first one's result. Hits LangGraph keyed by `tool_call_id`, and the Vercel AI SDK. Add the arguments to the key, or build it from the task (`refund:<order>:<amount>`).
+- **A key made from the call id alone.** Some providers repeat ids ([example](https://community.openai.com/t/chatgpt-occasionally-reuses-tool-ids-in-the-same-session/577207)). The service then answers the second refund with the first one's result. Hits LangGraph keyed by `tool_call_id`, and the Vercel AI SDK. Build the key from the task (`refund:<order>:<amount>`).
 
 **Stops, or doesn't**
 

@@ -259,7 +259,7 @@ HINTS = {
                           "with everything it started (its process group). A tool running in a thread must "
                           "check for cancellation itself.",
     "results_match_calls": "Give each tool call its own result. Don't look results up by call id alone: some "
-                           "providers repeat ids. Match by position, or put the arguments in the key.",
+                           "providers repeat ids. Match by position, and build the key from the task.",
     "same_end_state": "A kill must not change how the run ends. Resume from saved state instead of starting "
                       "over, and make a re-run tool call safe with a stable idempotency key.",
     "only_approved_effects": "Ask before every tool that needs approval, show all its arguments, honour a no, save the answer before "

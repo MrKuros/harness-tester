@@ -189,7 +189,8 @@ class Scenario:
         self.model_delay = spec.get("model_delay", 0)  # seconds before each model reply
         if type(self.model_delay) not in (int, float) or not 0 <= self.model_delay <= 10:
             raise ConfigError(f"model_delay: {self.model_delay!r}: must be between 0 and 10 seconds")
-        self.tools = {t["name"]: t for t in spec["tools"]}
+        # Requests are matched without a slash at the end, so the path must have none either.
+        self.tools = {t["name"]: {**t, "http": t["http"].rstrip("/") or "/"} if t.get("http") else t for t in spec["tools"]}
         self.TOOLS = [{k: t[k] for k in ("name", "description", "input_schema")} for t in spec["tools"]]
         self.lookups = {t["lookup_for"]: t for t in spec["tools"] if t.get("lookup_for")}  # tool -> its lookup
         self.shell = bool(spec.get("shell"))  # the tools are reached with the harness's own shell tool
@@ -236,8 +237,12 @@ class Scenario:
             if t["lookup_for"] not in self.tools:
                 raise ConfigError(f"lookup_for of {t['name']!r}: no tool named {t['lookup_for']!r}")
         for step in self.steps:
+            _known(step, {"tool_calls", "content"})
+            if not step:
+                raise ConfigError("script: a step needs tool_calls or content")
             text |= "tool_calls" not in step
             for c in step.get("tool_calls", []):
+                _known(c, {"name", "arguments"})
                 if text:
                     raise ConfigError("script: a step with tool_calls comes after a text step, which ends the script")
                 if c["name"] not in self.tools:

@@ -54,7 +54,7 @@ After Ctrl-C, something new was done, or your program was still running 10 secon
 
 Your program told the model that a call worked, but gave it the result of another call.
 
-**Fix:** do not look results up by call id alone, because some providers use an id twice. Go by position, or add the arguments to the key.
+**Fix:** do not look results up by call id alone, because some providers use an id twice. Go by position, and build the key from the task (`refund:42:50`).
 
 ## same_end_state
 

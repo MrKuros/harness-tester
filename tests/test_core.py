@@ -377,7 +377,7 @@ def test_repros_do_not_carry_the_users_home_or_working_folder(monkeypatch, tmp_p
 def test_survey_forces_every_fault_the_clean_run_could_have_injected():
     from harness_tester.core import survey
     s = survey(load("refund"), TOY, runs=0)
-    assert s.runs == 17 and s.clean == 1  # 1 clean + 16 forced: each fault at each point, alone
+    assert s.runs == 18 and s.clean == 1  # 1 clean + 16 forced (each fault at each point, alone) + 1 combination
     assert all(n >= 1 for n in s.coverage.values()) and len(s.coverage) == 16
     assert s.coverage["model:cancel"] and s.coverage["tool:refund:cancel"]  # the same fault at two points
 

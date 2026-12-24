@@ -11,7 +11,7 @@ import pytest
 from harness_tester import load
 
 from harness_tester.cli import main
-from harness_tester.matrix import run_matrix
+from harness_tester.matrix import ConfigError, run_matrix
 
 TOY = str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")
 
@@ -74,6 +74,21 @@ def test_config_errors_and_broken_cells(tmp_path, monkeypatch, capsys):
     assert run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out")) == 1  # the broken cell, not a crash
     table = (tmp_path / "out" / "MATRIX.md").read_text()
     assert "| missing | error |" in table and "| good | ✓ |" in table
+
+
+def test_a_failed_setup_is_an_error_in_the_table(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "m.json").write_text(json.dumps({"runs": 1, "p": 0.0, "scenarios": ["refund"], "harnesses": [
+        {"name": "good", "cmd": [sys.executable, TOY]}, {"name": "bad", "cmd": ["true"], "setup": ["false"]}]}))
+    assert run_matrix("m.json", "out") == 1
+    table = (tmp_path / "out" / "MATRIX.md").read_text()
+    assert "| bad | error |" in table and "| good | ✓ |" in table and "could not run: CalledProcessError" in table
+
+
+def test_scenarios_with_the_same_file_name_are_refused(tmp_path):
+    (tmp_path / "m.json").write_text(json.dumps({"scenarios": ["a-b.json", "a_b.json"], "harnesses": [{"name": "x", "cmd": ["true"]}]}))
+    with pytest.raises(ConfigError, match="scenario names"):
+        run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"))
 
 
 def test_failed_setup_is_redone(tmp_path, monkeypatch):
@@ -143,9 +158,9 @@ def test_a_harness_can_ask_for_more_runs_and_the_cli_overrides_it(tmp_path, monk
     (tmp_path / "m.json").write_text(json.dumps(config))
     run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"))
     table = (tmp_path / "out" / "MATRIX.md").read_text()
-    assert "**few**: 19 runs" in table and "**more**: 21 runs" in table  # plus a clean run and 16 forced faults
+    assert "**few**: 20 runs" in table and "**more**: 22 runs" in table  # plus a clean run and 17 forced ones
     run_matrix(str(tmp_path / "m.json"), str(tmp_path / "out"), runs=1)
-    assert "**more**: 18 runs" in (tmp_path / "out" / "MATRIX.md").read_text()
+    assert "**more**: 19 runs" in (tmp_path / "out" / "MATRIX.md").read_text()
 
 
 def test_recovery_counts_as_tested_only_when_every_injected_mistake_ran_alone():
@@ -175,7 +190,6 @@ def test_a_harness_can_limit_its_scenarios(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("bad", ["refund_approval", ["refund_pair"]])  # a string; a name not in the config
 def test_a_rows_scenarios_are_checked(tmp_path, monkeypatch, bad):
-    from harness_tester.matrix import ConfigError
     monkeypatch.chdir(tmp_path)
     config = {"scenarios": ["refund", "refund_approval"],
               "harnesses": [{"name": "x", "scenarios": bad, "cmd": [sys.executable, TOY]}]}

@@ -23,7 +23,7 @@ def test_every_mark_comes_from_the_matrix():
     assert shown == measured and len(shown) == len(showdown.ROUNDS) * 4
     inside = {link[1:] for link in page.links if link.startswith("#")}
     assert inside and inside == set(page.ids)
-    assert all(link.startswith(("#", showdown.REPO, "https://github.com/aaif-goose/goose/issues/")) for link in page.links)
+    assert all(link.startswith(("#", "docs/", showdown.REPO, "https://github.com/aaif-goose/goose/issues/")) for link in page.links)
 
 
 def test_an_untested_cell_is_not_shown(tmp_path):
