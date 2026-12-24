@@ -139,3 +139,18 @@ def test_requests_from_a_killed_process_take_no_ordering_decisions(monkeypatch):
     kinds = [e["kind"] for e in r.events]
     crash = kinds.index("crash")
     assert "order" not in kinds[crash:kinds.index("start", crash)]
+
+
+def test_a_lost_reply_with_failed_retries_is_always_tried(tmp_path):
+    """The toy, but it tells the model about a failed request: the new call id makes a new key."""
+    text = Path(PYTHON[-1]).read_text()
+    line = 'def give_up(reason):\n'
+    assert text.count(line) == 1
+    blind = tmp_path / "h.py"
+    blind.write_text(text.replace(line, line + '    if "/refunds" in reason:\n        raise RuntimeError\n').replace(
+        "    status, text = post(f\"{os.environ['HT_TOOLS_URL']}/refunds\", args, headers)\n",
+        "    try:\n        status, text = post(f\"{os.environ['HT_TOOLS_URL']}/refunds\", args, headers)\n"
+        "    except RuntimeError:\n        return 'error: no reply'\n"))
+    report = explore(refund, [PYTHON[0], str(blind)], runs=1)
+    assert "one_refund_per_order_id" in {v["contract"] for v in report.failure.violations}
+    assert trim(report.shrunk.tape) == [0, 0, 1, 1]

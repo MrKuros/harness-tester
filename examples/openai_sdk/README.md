@@ -87,7 +87,7 @@ twice.
 
 A save point is a pair of messages the harness sends right before and right after a save, so the
 tester can kill it at those moments. `AGENTS_SAVE_POINTS=1` makes `add_items`, `pop_item` and
-`clear_session` of the `SQLiteSession` into [save points](../../PROTOCOL.md#save-points)
+`clear_session` of the `SQLiteSession` into [save points](../../docs/reference/rules.md#save-points)
 (`harness_tester_shim.wrap_methods`). They show the order of the writes:
 
 1. the input, before the first model call,

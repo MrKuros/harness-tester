@@ -5,10 +5,28 @@ All notable changes to this project are listed here. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0, any minor version may
 break things.
 
-Each version matches one milestone from [DESIGN.md](DESIGN.md#plan-by-milestone).
+Each version matches one milestone from the [milestone table](docs/history.md#plan-by-milestone).
 "Findings" are bugs the tester found in other projects, each with a repro.
 
 ## [Unreleased]
+
+### Added
+
+- A documentation website: https://mrkuros.github.io/harness-tester/docs/. CI
+  fails on a broken link.
+- `harness-tester skill`: copies a guide into your project that teaches coding
+  agents (Claude Code, Codex, opencode, Goose) to test your program.
+- `examples/minimal`: the smallest programs that pass, in Python and JavaScript.
+
+### Changed
+
+- `explore` and `matrix` always try one more combination: the action happened,
+  its reply is lost, and the retries fail too. A harness that then told the model
+  "error" was asked again and did it twice, and 100 random runs often missed it.
+- A scenario with an unknown key, or an `http` path without `/`, is refused.
+- `matrix` removes the repros of the last run for the harnesses it tests.
+- PROTOCOL.md and DESIGN.md are split into short pages under `docs/`. The old
+  files list where each section went.
 
 ## [0.17.0] - 2026-12-24
 

@@ -1,4 +1,4 @@
-"""Refund agent on LangGraph: a black-box target (see PROTOCOL.md).
+"""Refund agent on LangGraph: a black-box target (see docs/reference/rules.md).
 
 The graph LangGraph's docs build by hand: StateGraph(MessagesState) with an agent node (ChatOpenAI
 with bound tools), a ToolNode, and tools_condition. A SqliteSaver in $HT_WORKDIR checkpoints every
@@ -11,10 +11,10 @@ Variants (env vars, all off by default):
   LG_STREAM=1      ChatOpenAI(streaming=True)
   LG_DURABILITY=x  checkpoint durability: async (LangGraph's default), sync or exit
   LG_APPROVALS=1   the tool asks for approval with interrupt(); the harness takes each pending
-                   interrupt to the tester's approval desk ($HT_APPROVAL_URL, PROTOCOL.md
-                   "Approvals") and resumes with Command(resume=...), also after a restart
+                   interrupt to the tester's approval desk ($HT_APPROVAL_URL, docs/reference/
+                   rules.md#approvals) and resumes with Command(resume=...), also after a restart
   LG_SAVE_POINTS=1 mark every checkpointer write (put, put_writes) as a save point
-                   (PROTOCOL.md "Save points"), via harness_tester_shim.wrap_checkpointer
+                   (docs/reference/rules.md#save-points), via harness_tester_shim.wrap_checkpointer
 """
 import os
 import sqlite3

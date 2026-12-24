@@ -1,4 +1,4 @@
-"""Save points for Python harnesses under harness-tester (see PROTOCOL.md "Save points").
+"""Save points for Python harnesses under harness-tester (https://mrkuros.github.io/harness-tester/docs/reference/rules/#save-points).
 
 Stdlib only. The tester puts this file's directory on PYTHONPATH, so a harness can
 `import harness_tester_shim` from any virtualenv. Outside the tester ($HT_SAVE_URL unset)

@@ -1,4 +1,4 @@
-"""Toy agent harness: a test target for harness_tester in black-box mode (see PROTOCOL.md).
+"""Toy agent harness: a test target for harness_tester in black-box mode (see docs/reference/rules.md).
 
 A refund agent with one tool. Correct by default. TOY_BUGS (comma-separated) turns on real bug classes:
   no_idempotency     no Idempotency-Key header: lost ack + retry duplicates the refund
@@ -28,11 +28,11 @@ HT_SHELL=1 (set by the tester for a shell scenario) swaps the refund tool for a 
 command has no idempotency key, so an interrupted one is never run again: the model is told it may
 have run, and can check.
 
-TOY_APPROVALS=1 asks the approval desk ($HT_APPROVAL_URL, PROTOCOL.md "Approvals") before every
+TOY_APPROVALS=1 asks the approval desk ($HT_APPROVAL_URL, docs/reference/rules.md#approvals) before every
 refund and saves the answer before acting on it, so a restart never asks twice. A "no" goes back to
 the model as the result.
 
-TOY_SAVE_POINTS=1 marks every state save as a save point (PROTOCOL.md "Save points"), so the tester
+TOY_SAVE_POINTS=1 marks every state save as a save point (docs/reference/rules.md#save-points), so the tester
 can crash around saves and order a background save against the tool call it races with.
 """
 import hashlib

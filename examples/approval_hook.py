@@ -1,4 +1,4 @@
-"""Pre-tool hook that asks the tester's approval desk (PROTOCOL.md "Approvals") before a refund.
+"""Pre-tool hook that asks the tester's approval desk (docs/reference/rules.md#approvals) before a refund.
 
 Claude Code, Codex and goose all run a "PreToolUse" hook the same way: the call comes as JSON on
 stdin, exit 0 lets it run, and exit 2 blocks it, with stderr as the reason the model sees.

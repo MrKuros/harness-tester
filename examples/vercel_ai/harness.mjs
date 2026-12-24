@@ -3,7 +3,7 @@
 //   VERCEL_API=responses (default) | chat   provider model: openai.responses("sim") or openai.chat("sim")
 //   VERCEL_STREAM=1                         agent.stream() (streamText) instead of agent.generate() (generateText)
 //   VERCEL_PERSIST=1                        save the messages after every step and resume from them
-//   VERCEL_SAVE_POINTS=1                    with VERCEL_PERSIST: each save is a save point (PROTOCOL.md)
+//   VERCEL_SAVE_POINTS=1                    with VERCEL_PERSIST: each save is a save point (docs/reference/rules.md)
 // The loop is the SDK's: a ToolLoopAgent (generateText/streamText with stopWhen) runs model call ->
 // tool execute -> model call. Model calls keep the SDK default maxRetries=2.
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";

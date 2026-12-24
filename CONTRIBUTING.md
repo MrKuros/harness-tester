@@ -41,6 +41,22 @@ HT_FRAMEWORK_TESTS=1 uv run pytest tests/test_frameworks.py
 uvx ruff check --select F,E9 src tests examples --exclude node_modules
 ```
 
+## Docs
+
+The website is built from `docs/` and [mkdocs.yml](mkdocs.yml) with
+[Zensical](https://zensical.org). See your changes while you write:
+
+```sh
+uv run --group docs zensical serve
+```
+
+CI fails on a broken link. Check it yourself with
+`uv run --group docs zensical build --strict`. New pages go into `nav` in
+`mkdocs.yml`.
+
+Write short, in everyday words. Show the example first, then the rule. Run
+every command you show.
+
 ## Rules
 
 - **Every bug fix comes with a test that fails without the fix.** Run the test
@@ -55,7 +71,7 @@ uvx ruff check --select F,E9 src tests examples --exclude node_modules
 
 1. Make a folder under `examples/` with the harness, a `README.md` and pinned
    dependencies.
-2. Read [PROTOCOL.md](PROTOCOL.md): the harness reads its model URL, tool URL
+2. Read the [rules for your program](docs/reference/rules.md): the harness reads its model URL, tool URL
    and task from env vars, saves state in `$HT_WORKDIR`, and exits 0 when done
    or 2 when it gives up.
 3. Check it passes (or fails for a reason you can explain):
@@ -67,7 +83,7 @@ uvx ruff check --select F,E9 src tests examples --exclude node_modules
 ## Add a scenario
 
 A scenario is a JSON file: task, tools, scripted model and limits. See
-[PROTOCOL.md](PROTOCOL.md#scenarios). Try it with `--scenario path/to/file.json`.
+[Scenario file](docs/reference/files.md#scenario-file). Try it with `--scenario path/to/file.json`.
 To ship it as a built-in, put it in `src/harness_tester/scenarios/` and add a
 test that a correct harness passes it.
 

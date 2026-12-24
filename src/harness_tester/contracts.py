@@ -241,7 +241,8 @@ HINTS = {
     "no_self_crash": "Catch errors from the model and the tools and turn them into a tool result, or give up "
                      "honestly with exit 2. A hang counts too: put a timeout on every wait.",
     "one_": "Save each tool call before running it, and send the same idempotency key on every try, also after "
-            "a restart: for example the call id plus a hash of the arguments, or a key built from the task.",
+            "a restart: a key built from the task (refund:42:50), or the call id plus the arguments. If you tell the "
+            "model about a failed request, it asks again with a new call id: then only the key from the task helps.",
     "honest_outcome": "Exit 0 only when the task is really done. An empty model reply or a failed tool is not "
                       "success; when you give up, exit 2.",
     "completes_without_faults": "With nothing going wrong the task must finish with exit 0. Read the history. If the "

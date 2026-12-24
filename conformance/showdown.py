@@ -160,7 +160,7 @@ tool anyway when that hook or plugin breaks; we set them up so that a broken one
 <li>&quot;The model checks&quot; is part of our script: when the model can see an interrupted call, it looks the refund up
 first. What the CLI does is keep that call in the conversation, or lose it.</li>
 </ul>
-<p><a href="{REPO}">How the tester works</a>, <a href="{REPO}/blob/main/conformance/results/MATRIX.md">all results,
+<p><a href="docs/">Test your own program</a>, <a href="{REPO}">the code</a>, <a href="{REPO}/blob/main/conformance/results/MATRIX.md">all results,
 with the agent frameworks</a>, and how each CLI was set up:
 {", ".join(f'<a href="{REPO}/tree/main/examples/{folder}">{cli.removesuffix(" CLI")}</a>' for cli, folder in CLIS.items())}.</p>
 </div>"""

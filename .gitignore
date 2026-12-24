@@ -7,3 +7,5 @@ node_modules/
 conformance-results/
 examples/goose/bin/
 conformance/results/report.html
+site/
+.cache/

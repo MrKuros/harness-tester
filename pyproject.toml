@@ -1,6 +1,6 @@
 [project]
 name = "harness-tester"
-version = "0.17.0"
+version = "0.18.0"
 description = "Crash-test AI agent harnesses: deterministic fault injection with replayable repros, for any language"
 readme = "README.md"
 license = "Apache-2.0"
@@ -42,6 +42,7 @@ dev = [
     "pytest>=8",
     "pytest-xdist>=3.9.0",
 ]
+docs = ["zensical==0.1.7"]  # reads mkdocs.yml, builds the website
 
 [build-system]
 requires = ["uv_build>=0.8,<0.12"]

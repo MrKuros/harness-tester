@@ -1,4 +1,4 @@
-"""Save points (PROTOCOL.md "Save points"): crashes around a harness's own saves, and the order
+"""Save points (docs/reference/rules.md#save-points): crashes around a harness's own saves, and the order
 of concurrent saves, as tester decisions."""
 
 import importlib.util

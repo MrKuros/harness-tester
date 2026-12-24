@@ -1,4 +1,4 @@
-// Save points for JavaScript harnesses under harness-tester (see PROTOCOL.md "Save points").
+// Save points for JavaScript harnesses under harness-tester (https://mrkuros.github.io/harness-tester/docs/reference/rules/#save-points).
 // No dependencies (Node 18+ fetch). Copy this file into your harness, or import it by path.
 // Outside the tester ($HT_SAVE_URL unset) savePoint just runs the function.
 //

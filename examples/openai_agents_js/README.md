@@ -48,7 +48,7 @@ Environment variables:
   throws. The SDK's default `errorFunction` then sends "An error occurred while running the tool." to
   the model. Without this setting, the tool retries once and then exits 2 ("I gave up, and I know the
   task failed").
-- `AGENTS_SAVE_POINTS=1` makes each session write a [save point](../../PROTOCOL.md#save-points). A save
+- `AGENTS_SAVE_POINTS=1` makes each session write a [save point](../../docs/reference/rules.md#save-points). A save
   point is a pair of messages the harness sends right before and right after a save, so the tester can
   kill it at those moments. It uses the helper `src/harness_tester/shim/harness_tester_shim.mjs`, which
   needs no other packages.

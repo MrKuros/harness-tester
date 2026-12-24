@@ -1,4 +1,4 @@
-"""Mutation testing (DESIGN.md "Validating the tool itself", item 3): how many broken versions of the
+"""Mutation testing (docs/history.md "Validating the tool itself", item 3): how many broken versions of the
 correct toy harness do the checks catch?
 
     uv run python tests/mutate_toy.py [--runs 10] [--jobs 4] [--only LINE]

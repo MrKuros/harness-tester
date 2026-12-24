@@ -36,7 +36,7 @@ Environment variables:
   part as fatal.
 - `VERCEL_PERSIST=1`: save the messages after every step and resume from them (see below).
 - `VERCEL_SAVE_POINTS=1` (together with `VERCEL_PERSIST=1`): each save becomes a
-  [save point](../../PROTOCOL.md#save-points), through `src/harness_tester/shim/harness_tester_shim.mjs`.
+  [save point](../../docs/reference/rules.md#save-points), through `src/harness_tester/shim/harness_tester_shim.mjs`.
   A save point is a pair of messages the harness sends right before and right after a save, so the
   tester can kill it at those moments.
 

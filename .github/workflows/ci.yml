@@ -43,6 +43,21 @@ jobs:
       - name: Test
         run: uv run pytest -q -n 4
 
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Build the docs, fail on a broken link
+        run: uv run --only-group docs zensical build --strict
+
+      # A strict build does not notice a missing page in the navigation.
+      - name: Check the navigation
+        run: grep -oE '[a-z/-]+\.md$' mkdocs.yml | sed 's|^|docs/|' | xargs ls
+
   # The action as a user would run it: once on a harness that passes, once on one with a bug.
   action:
     runs-on: ubuntu-latest

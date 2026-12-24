@@ -1,0 +1,51 @@
+site_name: harness-tester
+site_url: https://mrkuros.github.io/harness-tester/docs/
+site_description: Crash-test the program around your AI model
+repo_url: https://github.com/MrKuros/harness-tester
+edit_uri: edit/main/docs/
+site_dir: site/docs  # the showdown page is site/index.html
+
+theme:
+  name: material
+  font: false
+  features:
+    - content.action.edit
+    - content.code.copy
+    - navigation.sections
+    - navigation.footer
+    - navigation.top
+    - search.highlight
+  palette:  # first one: follow the computer's setting
+    - media: "(prefers-color-scheme)"
+      toggle: {icon: lucide/sun-moon, name: Use light colors}
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle: {icon: lucide/sun, name: Use dark colors}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle: {icon: lucide/moon, name: Follow the computer's setting}
+
+validation:
+  links: {anchors: warn}
+
+nav:
+  - Start: index.md
+  - Use it:
+      - Get started: get-started.md
+      - Test your program: test-your-program.md
+      - Understand a failure: understand-a-failure.md
+      - Make your own test: make-your-own-test.md
+      - Many programs and CI: many-programs-and-ci.md
+      - Coding agents: coding-agents.md
+      - Troubleshooting: troubleshooting.md
+  - Look it up:
+      - Commands: reference/commands.md
+      - Rules for your program: reference/rules.md
+      - Model APIs and MCP: reference/apis.md
+      - What can go wrong: reference/faults.md
+      - Checks: reference/checks.md
+      - Files: reference/files.md
+  - How it works:
+      - How it works: how-it-works.md
+      - Why it exists: why.md
+      - History: history.md

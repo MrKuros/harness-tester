@@ -1,9 +1,16 @@
-name: Showdown page
+name: Website
 
 on:
   push:
     branches: [main]
-    paths: [conformance/**, src/harness_tester/report.py, .github/workflows/pages.yml]
+    paths:
+      - conformance/**
+      - src/harness_tester/report.py
+      - docs/**
+      - mkdocs.yml
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:
@@ -24,6 +31,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv run --no-dev python conformance/showdown.py site/index.html
+      - run: uv run --only-group docs zensical build --strict  # writes site/docs
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -1,6 +1,6 @@
 """Conformance matrix: run every harness in a config against every scenario and write a
 markdown table of contract results, a web page (report.html) and a shrunk repro file for each failure.
-The config format, key by key: PROTOCOL.md "Matrix config".
+The config format, key by key: docs/reference/files.md#matrix-file.
 
     {
       "root": "..",                       # paths below are relative to this (default: the config's dir)
@@ -21,7 +21,7 @@ The config format, key by key: PROTOCOL.md "Matrix config".
 `.harness-tester/venvs`) and substitutes `{python}`; without it `{python}` is `python3`.
 `npm` installs a package directory once. A setup counts only once it has completed. `setup` is a
 command run before the runs (it should do nothing when its work is already done).
-`model_delay`: seconds the fake model takes to answer this harness (PROTOCOL.md "Scenarios").
+`model_delay`: seconds the fake model takes to answer this harness (docs/reference/files.md).
 Repro files record commands relative to the root, so replay them from there.
 
 `inputs` lists the files and folders a harness's behaviour depends on. With `--reuse`, a harness that
@@ -402,6 +402,8 @@ def run_matrix(config_path: str, out: str, runs: int | None = None, only: str | 
     for name, scenario, rows in tables:
         lines += _table(name, scenario, rows)
         for h, s in rows:
+            for old in (out_dir / "repros").glob(f"{_slug(h['name'], name)}-*.json"):  # from the last run
+                old.unlink()
             if isinstance(s, Exception):
                 failed += 1
                 continue

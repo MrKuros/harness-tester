@@ -50,7 +50,7 @@ Environment variables switch on other versions of the harness:
 | `CAS_MCP=1` | The tool comes from the tester's MCP server (`$HT_MCP_URL`), set up as an HTTP MCP server. |
 | `CAS_KEY=args` | The idempotency key comes from the refund itself (`refund:<order_id>:<amount>`), not from the tool_use id. |
 | `CAS_STORE=eager` or `batched` | The SDK also copies the transcript to a `SessionStore` (`session_store=`, `session_store_flush=`). Here the store keeps one JSON file per session in `$HT_WORKDIR/store`. Each file is replaced atomically: written to a temp file, then renamed, so it is never half written. A restart resumes from the store when the store has the session. The key stays the tool_use id. |
-| `CAS_APPROVALS=1` | The refund needs approval. The CLI asks the SDK's `can_use_tool` callback, which asks the tester's [approval desk](../../PROTOCOL.md#approvals). `permission_mode` is then `default`, and the refund is not in `allowed_tools`. Use it with `--scenario refund_approval`. |
+| `CAS_APPROVALS=1` | The refund needs approval. The CLI asks the SDK's `can_use_tool` callback, which asks the tester's [approval desk](../../docs/reference/rules.md#approvals). `permission_mode` is then `default`, and the refund is not in `allowed_tools`. Use it with `--scenario refund_approval`. |
 
 ## Isolation
 

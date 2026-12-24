@@ -65,7 +65,7 @@ def test_action_yml_passes_every_option_to_the_script():
 
 
 def test_version_pins_match_the_release():
-    """A release bumps pyproject.toml, the pins in README.md and the install line in action-run.sh together."""
+    """A release bumps pyproject.toml and these pins together."""
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-    for name in ("README.md", ".github/action-run.sh"):
+    for name in ("README.md", ".github/action-run.sh", "docs/get-started.md", "docs/many-programs-and-ci.md"):
         assert set(re.findall(r"harness-tester@v(\d+\.\d+\.\d+)", (ROOT / name).read_text())) == {version}, name

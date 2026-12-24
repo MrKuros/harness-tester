@@ -6,9 +6,9 @@ AGENTS_STREAM=1 uses Runner.run_streamed. Exit 0 = done, 2 = gave up.
 AGENTS_TOOL_ERRORS=default: the tool tries once and raises on a 5xx or transport error, so the SDK's
 default failure_error_function turns the exception into the tool result (upstream issue #5573).
 AGENTS_KEY=0 sends no Idempotency-Key.
-AGENTS_SAVE_POINTS=1 makes every session write a save point (PROTOCOL.md "Save points").
+AGENTS_SAVE_POINTS=1 makes every session write a save point (docs/reference/rules.md#save-points).
 AGENTS_APPROVALS=1: the tool has needs_approval=True. Each interruption goes to the tester's approval
-desk ($HT_APPROVAL_URL, PROTOCOL.md "Approvals"); the run state is approved or rejected and resumed.
+desk ($HT_APPROVAL_URL, docs/reference/rules.md#approvals); the run state is approved or rejected and resumed.
 AGENTS_TOOL_NOT_FOUND=return_error_to_model: an unknown tool name goes back to the model instead of
 ending the run (RunConfig.tool_not_found_behavior; the default is "raise_error").
 """

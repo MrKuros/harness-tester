@@ -1,4 +1,4 @@
-// opencode plugin that asks the tester's approval desk (PROTOCOL.md "Approvals") before a refund.
+// opencode plugin that asks the tester's approval desk (docs/reference/rules.md#approvals) before a refund.
 // opencode has no hook commands like Claude Code's. A plugin's "execute.before" hook runs before each
 // tool call, and an error thrown there blocks the call and goes to the model.
 // It asks every time and saves nothing, for the reasons given in ../approval_hook.py.

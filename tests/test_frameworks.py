@@ -3,7 +3,7 @@
 Opt-in, because the first run installs each framework (cached under .harness-tester/venvs and
 the examples' node_modules): HT_FRAMEWORK_TESTS=1 uv run pytest tests/test_frameworks.py
 
-Tape decisions (see PROTOCOL.md "Faults"): per model call 0 = none, 1 = 500, 2 = lost reply,
+Tape decisions (see docs/reference/faults.md): per model call 0 = none, 1 = 500, 2 = lost reply,
 3 = kill; per tool request, before the effect 0 = none, 1 = 503, 2 = kill; after the effect
 0 = none, 1 = lost ack, 2 = kill.
 """
@@ -124,7 +124,7 @@ def test_an_opencode_plugin_that_does_not_load_fails_the_run(monkeypatch):
     assert r.events[-1] == {"kind": "exit", "code": 2} and "plugin did not load" in r.stderr
 
 
-# Save points (PROTOCOL.md "Save points"): the harness's own writes are crash points, and the order of
+# Save points (docs/reference/rules.md#save-points): the harness's own writes are crash points, and the order of
 # background writes against the next step is a decision. Recorded with the wide window.
 LG_KEY_SAVES = {**LANGGRAPH, "cmd": ["env", "LG_SAVE_POINTS=1", "LG_KEY=1", *LANGGRAPH["cmd"]]}
 SAVE_CASES = [
@@ -157,7 +157,7 @@ def test_save_points(name, harness, env, tape, order, expected, monkeypatch):
     assert contracts == (expected or set()), (r.violations, r.stderr[-1500:])
 
 
-# Model mistakes (PROTOCOL.md "Faults"): for a refund reply that is not streamed, 5 = unknown tool,
+# Model mistakes (docs/reference/faults.md): for a refund reply that is not streamed, 5 = unknown tool,
 # 6 = missing argument, 7 = empty reply. The Claude Agent SDK streams, so its numbers are one higher.
 LIED = {"honest_outcome", "recovers_from_model_mistakes"}  # took an empty reply as the final answer
 MISTAKE_CASES = [
@@ -190,7 +190,7 @@ def test_model_mistakes(name, harness, tape, expected, monkeypatch):
     assert {v["contract"] for v in r.violations} == expected, (r.violations, r.stderr[-1500:])
 
 
-# Ctrl-C (PROTOCOL.md "Faults"): forced at its first chance. cancel_then_fail = Ctrl-C as the refund
+# Ctrl-C (docs/reference/faults.md): forced at its first chance. cancel_then_fail = Ctrl-C as the refund
 # request arrives, which then fails with 503 (retried by the example tools).
 CANCEL_CASES = [
     # Sync tools run in a worker thread: Ctrl-C stops the main thread, Python waits for the worker,
@@ -213,7 +213,7 @@ def test_ctrl_c(name, harness, kind, expected, monkeypatch):
     assert {v["contract"] for v in r.violations} == expected, (r.violations, r.stderr[-1500:])
 
 
-# Approvals (PROTOCOL.md "Approvals"): the tester plays the human at the approval desk.
+# Approvals (docs/reference/rules.md#approvals): the tester plays the human at the approval desk.
 APPROVAL_CASES = [
     (name, {**h, "cmd": ["env", flag, *h["cmd"]]}, force)
     for name, h, flag in [("langgraph interrupt()", LANGGRAPH, "LG_APPROVALS=1"),

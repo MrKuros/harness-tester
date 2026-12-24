@@ -15,7 +15,7 @@ The SDK runs the Claude Code CLI as a subprocess; the CLI owns the agent loop, t
   `session_store_flush=`), here a JSON file per session in $HT_WORKDIR/store replaced atomically.
   A restart resumes from the store if it has the session.
 - CAS_APPROVALS=1: the refund needs approval. The CLI asks the SDK's `can_use_tool` callback, which
-  asks the tester's approval desk ($HT_APPROVAL_URL, PROTOCOL.md "Approvals") and answers
+  asks the tester's approval desk ($HT_APPROVAL_URL, docs/reference/rules.md#approvals) and answers
   PermissionResultAllow or PermissionResultDeny. The refund is then not in `allowed_tools`.
 - All built-in tools are off (`tools=[]`), only the refund tool is allowed, no settings files are
   loaded, and the CLI keeps its config and transcripts in $HT_WORKDIR/claude-config.

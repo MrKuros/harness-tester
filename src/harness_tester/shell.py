@@ -1,4 +1,4 @@
-"""Scenario tools reached through the harness's own shell tool (PROTOCOL.md "Shell scenarios").
+"""Scenario tools reached through the harness's own shell tool (docs/reference/rules.md#shell).
 
 In a scenario with `"shell": true` the scripted model does not call `refund` by name. It asks the
 harness's shell tool to run a `curl` command that calls the same fake service. The translation

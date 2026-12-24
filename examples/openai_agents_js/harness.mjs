@@ -7,7 +7,7 @@
 // interface with a JSON file in $HT_WORKDIR. Idempotency-Key = tool call id.
 // AGENTS_STREAM=1 runs with { stream: true }. AGENTS_TOOL_ERRORS=default: the tool tries once and
 // throws on a 5xx or transport error, so the SDK's default errorFunction answers the model.
-// AGENTS_SAVE_POINTS=1 makes every session write a save point (PROTOCOL.md "Save points").
+// AGENTS_SAVE_POINTS=1 makes every session write a save point (docs/reference/rules.md#save-points).
 // AGENTS_TOOL_NOT_FOUND=return_error_to_model: an unknown tool name goes back to the model instead of
 // ending the run (the `toolNotFoundBehavior` run option; the default is "raise_error").
 // Exit 0 = done, 2 = gave up.

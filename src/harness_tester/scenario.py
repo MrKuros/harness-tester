@@ -67,7 +67,7 @@ def load(ref: str | dict, model_delay: float | None = None) -> Scenario:
     except KeyError as e:
         raise ConfigError(f"{path}: {e} is missing") from None
     except (TypeError, AttributeError) as e:
-        raise ConfigError(f"{path}: not a scenario (PROTOCOL.md \"Scenarios\"): {e}") from None
+        raise ConfigError(f"{path}: not a scenario (https://mrkuros.github.io/harness-tester/docs/reference/files/): {e}") from None
     except ConfigError as e:
         raise ConfigError(f"{path}: {e}") from None
 
@@ -166,13 +166,23 @@ def _check_args(schema: dict, args) -> str | None:
     return None
 
 
+def _known(entry: dict, keys: set[str]) -> None:
+    if unknown := sorted(set(entry) - keys):
+        raise ConfigError(f"unknown key {', '.join(unknown)}; expected {', '.join(sorted(keys))}")
+
+
 class Scenario:
     """Exposes what the core needs: NAME, TASK, MAX_FAULTS, TOOLS, World, script, CONTRACTS."""
 
     def __init__(self, spec: dict):
         self.spec = spec
+        _known(spec, {"name", "task", "max_faults", "model_delay", "shell", "tools", "script", "limits"})
         self.NAME = spec["name"]
         self.TASK = spec["task"]
+        for t in spec["tools"]:
+            _known(t, {"name", "description", "input_schema", "http", "once_per", "lookup_for", "approval"})
+            if not str(t.get("http", "/")).startswith("/"):
+                raise ConfigError(f"http of {t['name']!r}: {t['http']!r}: must start with /")
         self.MAX_FAULTS = spec.get("max_faults", 3)
         if type(self.MAX_FAULTS) is not int or self.MAX_FAULTS < 0:
             raise ConfigError(f"max_faults: {self.MAX_FAULTS!r}: must be a whole number, 0 or more")
@@ -355,7 +365,7 @@ class World:
         self.effects: list[tuple[str, dict]] = []  # (tool, arguments) of every effect, for lookups
 
     def approve(self, body):
-        """The approval desk (PROTOCOL.md "Approvals"): the tester plays the human."""
+        """The approval desk (docs/reference/rules.md#approvals): the tester plays the human."""
         tool = body.get("tool") if isinstance(body, dict) else None
         args = body.get("arguments") if isinstance(body, dict) else None
         if isinstance(tool, str) and tool not in self.scenario.tools:  # MCP style: mcp__<server>__<tool>

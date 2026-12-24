@@ -1,4 +1,4 @@
-// Toy agent harness: a test target for harness_tester in black-box mode (see PROTOCOL.md).
+// Toy agent harness: a test target for harness_tester in black-box mode (see docs/reference/rules.md).
 // Same behavior as harness.py with no bugs enabled (the bug zoo lives only in the Python version).
 // Node 22+, no dependencies.
 import { createHash } from "node:crypto";

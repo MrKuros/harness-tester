@@ -11,6 +11,7 @@ import signal
 import sys
 import threading
 import traceback
+from pathlib import Path
 
 from harness_tester import core, report as html
 from harness_tester.contracts import hint
@@ -20,6 +21,8 @@ from harness_tester.scenario import ConfigError, builtin_names, load
 DEFAULT_WINDOW = core.ARRIVAL_WINDOW
 # Half the cores: a full machine delays requests, and parallel ones must arrive close together.
 DEFAULT_JOBS = min(4, max(1, (os.cpu_count() or 1) // 2))
+# Claude Code reads only the first, Codex only the second, opencode and Goose both.
+SKILL_DIRS = (".claude/skills", ".agents/skills")
 
 
 def _print_violations(violations: list[dict]) -> None:
@@ -211,6 +214,24 @@ def _run(args) -> int:
     return 0
 
 
+def _skill(args) -> int:
+    text = Path(__file__).with_name("skill").joinpath("SKILL.md").read_bytes()
+    files = [Path(d, "harness-tester", "SKILL.md") for d in ([args.dir] if args.dir else SKILL_DIRS)]
+    stale = [f for f in files if not f.exists() or f.read_bytes() != text]
+    changed = [f for f in stale if f.exists()]
+    if changed and not args.force:  # before writing anything
+        for f in changed:
+            print(f"harness-tester: {f} exists and is different", file=sys.stderr)
+        print("Nothing was written. Pass --force to replace it.", file=sys.stderr)
+        return 2
+    for f in files:
+        if f in stale:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(text)
+        print(f"{'written to' if f in stale else 'up to date:'} {f}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="harness-tester", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -218,9 +239,9 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--scenario", default="refund",
                    help=f"built-in scenario ({', '.join(builtin_names())}) or path to a scenario JSON file")
     e.add_argument("--runs", type=_count, default=100, help="seeded runs (one fault-free run is added)")
-    e.add_argument("--seed", type=int, default=0)
-    e.add_argument("--p", type=float, default=0.3, help="fault probability per decision")
-    e.add_argument("--out", default="repro.json")
+    e.add_argument("--seed", type=int, default=0, help="another number gives other random runs")
+    e.add_argument("--p", type=float, default=0.3, help="how likely something goes wrong at each point, 0 to 1 (default 0.3)")
+    e.add_argument("--out", default="repro.json", help="where to save the failure (default: %(default)s)")
     e.add_argument("--jobs", type=_count, default=DEFAULT_JOBS,
                    help="runs at once (default here: %(default)s); 1 if your harness uses a fixed port or file")
     e.add_argument("--window", type=_seconds, default=core.ARRIVAL_WINDOW,
@@ -228,14 +249,14 @@ def main(argv: list[str] | None = None) -> int:
                         "if parallel requests don't replay identically)")
     e.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
     m = sub.add_parser("matrix", help="run every harness in a config against every scenario; write a table (MATRIX.md) and a web page (report.html)")
-    m.add_argument("config", help="JSON file that lists the harnesses and scenarios (PROTOCOL.md \"Matrix config\")")
-    m.add_argument("--out", default="conformance-results")
+    m.add_argument("config", help="JSON file that lists the harnesses and scenarios (https://mrkuros.github.io/harness-tester/docs/reference/files/)")
+    m.add_argument("--out", default="conformance-results", help="folder for the results (default: %(default)s)")
     m.add_argument("--runs", type=_count, help="seeds per cell (default: the config's runs)")
     m.add_argument("--only", help="only harnesses whose name contains this")
     m.add_argument("--jobs", type=lambda v: max(1, int(v)), default=4, help="cells run in parallel")
     m.add_argument("--reuse", action="store_true",
                    help="keep the last result of a harness that lists its \"inputs\" when nothing it depends on changed")
-    m.add_argument("--shrink-budget", type=int, default=100)
+    m.add_argument("--shrink-budget", type=int, default=100, help="most tries to make one failure shorter (default: %(default)s)")
     t = sub.add_parser("run", help="run once with a hand-written tape (comma-separated decisions)")
     t.add_argument("--scenario", default="refund")
     t.add_argument("--tape", type=_decisions, default=[], help="fault decisions, e.g. 0,0,2; missing ones are 0 (no fault)")
@@ -245,6 +266,9 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("harness", nargs=argparse.REMAINDER, help="harness command, after --")
     r = sub.add_parser("replay", help="replay a repro file exactly")
     r.add_argument("repro")
+    s = sub.add_parser("skill", help="copy a guide for coding agents (a skill) into this project, so they can use the tester")
+    s.add_argument("--dir", metavar="FOLDER", help=f"skills folder to write to (default: {' and '.join(SKILL_DIRS)})")
+    s.add_argument("--force", action="store_true", help="replace a skill file that is different")
     for command in (e, t):
         command.add_argument("--model-delay", type=_seconds, metavar="SECONDS",
                              help="seconds the fake model takes to answer (default 0); use 0.3 if your harness saves in the background")
@@ -269,6 +293,8 @@ def main(argv: list[str] | None = None) -> int:
             return _explore(args)
         if args.command == "run":
             return _run(args)
+        if args.command == "skill":
+            return _skill(args)
         if args.command == "matrix":
             from harness_tester.matrix import run_matrix  # noqa: PLC0415
             return run_matrix(args.config, args.out, args.runs, args.only, args.jobs, args.shrink_budget, args.reuse)

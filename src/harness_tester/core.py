@@ -497,7 +497,7 @@ SHIM_DIR = os.path.join(os.path.dirname(__file__), "shim")  # harness_tester_shi
 
 
 def _save_begin(sim: Sim, body):
-    """Start of a save point (PROTOCOL.md "Save points"). Ordered like any request; may crash.
+    """Start of a save point (docs/reference/rules.md#save-points). Ordered like any request; may crash.
     On success the gate stays held until the matching end."""
     point = body.get("point") if isinstance(body, dict) else None
     if not isinstance(point, str) or body.get("phase") != "begin":
@@ -514,7 +514,7 @@ def _save_begin(sim: Sim, body):
 
 
 def _shell_started(sim: Sim, scenario, tool: str):
-    """A shell command says it is running (PROTOCOL.md "Shell scenarios"). The tester may press Ctrl-C
+    """A shell command says it is running (docs/reference/rules.md#shell). The tester may press Ctrl-C
     now. The command then gets its answer only at `hold_until` (see _dispatch), so the harness has
     time to stop it: if the command still goes on, its real call arrives after the Ctrl-C."""
     if tool not in scenario.tools:
@@ -825,7 +825,7 @@ def run(scenario: ModuleType, cmd: list[str], choices: Choices, parallel: bool =
                     "please report it"} for e in sim.events if e["kind"] == "tester_error"]
     if not sim.shell_offered and any(e["kind"] == "no_shell_tool" for e in sim.events):
         tester.append({"contract": "tester_unsupported", "detail": "the scenario needs a shell tool, but no model "
-                       'request offered one the tester knows (PROTOCOL.md "Shell scenarios")'})
+                       'request offered one the tester knows (https://mrkuros.github.io/harness-tester/docs/reference/rules/#shell)'})
     # When the tester could not serve the harness, the harness's own verdict means nothing.
     violations = tester or [v for check in scenario.CONTRACTS for v in check(sim.events)]
     return Result(choices.tape, sim.events, violations,
@@ -962,6 +962,11 @@ def survey(scenario: ModuleType, cmd: list[str], runs: int = 100, seed: int = 0,
     plan += [{"tape": [], "force": [kind, f"approval:{kind.split(':')[1]}:deny"]} for kind in clean.offered
              if kind.startswith("tool:") and kind.endswith(":crash_after_effect")
              and f"approval:{kind.split(':')[1]}:deny" in clean.offered]
+    # The effect happened, its reply is lost, and the tries after it fail too. A harness that now tells the
+    # model "error" is asked again, with a new call id: a key made from that id does the work twice.
+    # Limit: a harness with more tries than MAX_FAULTS gets through.
+    plan += [{"tape": [], "force": [kind] + [kind.replace("lost_ack", "fail_before_effect")] * (scenario.MAX_FAULTS - 1)}
+             for kind in clean.offered if kind.startswith("tool:") and kind.endswith(":lost_ack") and scenario.MAX_FAULTS > 1]
     plan += [{"seed": s, "p": p} for s in range(seed, seed + runs)]
 
     def one(kwargs: dict, stop: threading.Event | None = None) -> tuple[dict, Result]:

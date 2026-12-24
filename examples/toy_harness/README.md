@@ -42,9 +42,9 @@ Set `TOY_BUGS` to one or more names, separated by commas.
 | `orphan_shell` | Starts a shell command in its own session and doesn't stop it on Ctrl-C (scenario `refund_shell`) | The harness exits, the command runs on, and the refund is paid after the user pressed Ctrl-C |
 | `rerun_shell` | Runs an interrupted shell command again after a restart (scenario `refund_shell`) | A crash after the refund, then a restart, pays twice: a command has no idempotency key |
 
-In a [shell scenario](../../PROTOCOL.md#shell-scenarios) the harness offers a `shell` tool instead of `refund`. It saves that a command was started before running it. After a restart it does not run that command again. It tells the model the command may have run, so the model can check.
+In a [shell scenario](../../docs/reference/rules.md#shell) the harness offers a `shell` tool instead of `refund`. It saves that a command was started before running it. After a restart it does not run that command again. It tells the model the command may have run, so the model can check.
 
-`TOY_SAVE_POINTS=1` marks every save as a [save point](../../PROTOCOL.md#save-points), so the tester can also crash the harness right before or right after a save.
+`TOY_SAVE_POINTS=1` marks every save as a [save point](../../docs/reference/rules.md#save-points), so the tester can also crash the harness right before or right after a save.
 
 ## Try it
 

@@ -444,7 +444,7 @@ def test_a_harness_that_hangs_is_still_called_hung(monkeypatch):
 
 @pytest.mark.parametrize("bug,scenario", [("save_late", "refund"), ("key_by_call_id", "refund_pair")])
 def test_exploration_is_the_same_whatever_the_hash_seed(tmp_path, bug, scenario):
-    # DESIGN "Validating the tool itself", item 6: set and dict order inside the tester (string hashing
+    # docs/history.md "Validating the tool itself", item 6: set and dict order inside the tester (string hashing
     # is randomized per process) must never change which faults are tried or what is found.
     toy = str(Path(__file__).parent.parent / "examples" / "toy_harness" / "harness.py")
     repros = []
