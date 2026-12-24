@@ -10,6 +10,8 @@ Each version matches one milestone from the [milestone table](docs/history.md#pl
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-24
+
 ### Fixed
 
 - `matrix` saves its results also without `--reuse`. Before, the first run with
@@ -735,6 +737,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.18.1 | `v0.18.1` | (the commit that sets the version to 0.18.1) | `matrix` saves results without `--reuse` too |
 | 0.18.0 | `v0.18.0` | (the commit that sets the version to 0.18.0) | Documentation website, a guide for coding agents, one more fault combination |
 | 0.17.0 | `v0.17.0` | (the commit that sets the version to 0.17.0) | Current CLI versions, fairer kills, fewer wrong verdicts |
 | 0.16.0 | `v0.16.0` | (the commit that sets the version to 0.16.0) | M15 and M16: the GitHub Action, the showdown page |
@@ -754,7 +757,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.18.1...HEAD
+[0.18.1]: https://github.com/MrKuros/harness-tester/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/MrKuros/harness-tester/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/MrKuros/harness-tester/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/MrKuros/harness-tester/compare/v0.15.0...v0.16.0

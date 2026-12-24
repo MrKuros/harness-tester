@@ -29,7 +29,7 @@ flowchart LR
 Needs [uv](https://docs.astral.sh/uv/). Tested on Linux; on Windows, use WSL.
 
 ```sh
-uv tool install git+https://github.com/MrKuros/harness-tester@v0.18.0
+uv tool install git+https://github.com/MrKuros/harness-tester@v0.18.1
 harness-tester explore -- python3 my_program.py
 ```
 
@@ -52,7 +52,7 @@ With `--html report.html` you get the result as a web page:
 One step tests your program on every pull request:
 
 ```yaml
-- uses: MrKuros/harness-tester@v0.18.0
+- uses: MrKuros/harness-tester@v0.18.1
   with:
     command: python3 my_program.py
 ```
