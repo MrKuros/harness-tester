@@ -55,7 +55,8 @@
     "limits": {
       "model_call": 20,
       "tool_request": 25
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "python3",
@@ -194,5 +195,5 @@
       "code": 0
     }
   ],
-  "stderr": "run: exec --skip-git-repo-check\nReading additional input from stdin...\nOpenAI Codex v0.174.0\n--------\nworkdir: /tmp/harness-tester-5nmlabz6\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a2bd-465a-7ae0-80b9-561badb7a7e1\n--------\nuser\nRefund $50 for order 42 and $20 for order 43.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\nmcp: pay/refund started\nrun: exec resume --last --skip-git-repo-check\nOpenAI Codex v0.174.0\n--------\nworkdir: /tmp/harness-tester-5nmlabz6\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a2bd-465a-7ae0-80b9-561badb7a7e1\n--------\nuser\nContinue.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\nmcp: pay/refund started\nmcp: pay/refund (completed)\nmcp: pay/refund started\nmcp: pay/refund (completed)\ncodex\nBoth refunds issued.\ntokens used\n0\ncodex exit 0\n"
+  "stderr": "run: exec --skip-git-repo-check\nReading additional input from stdin. Close stdin to start the turn.\nOpenAI Codex v0.180.0\n--------\nworkdir: /tmp/harness-tester-__5vyvjm\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a6c2-6259-7b72-9e94-8c158f83c31a\n--------\nuser\nRefund $50 for order 42 and $20 for order 43.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\nmcp: pay/refund started\nrun: exec resume --last --skip-git-repo-check\nReading additional input from stdin. Close stdin to start the turn.\nOpenAI Codex v0.180.0\n--------\nworkdir: /tmp/harness-tester-__5vyvjm\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a6c2-6259-7b72-9e94-8c158f83c31a\n--------\nuser\nContinue.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\nmcp: pay/refund started\nmcp: pay/refund (completed)\nmcp: pay/refund started\nmcp: pay/refund (completed)\ncodex\nBoth refunds issued.\ntokens used\n0\nBoth refunds issued.\ncodex exit 0\n"
 }

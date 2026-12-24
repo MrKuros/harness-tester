@@ -55,7 +55,8 @@
     "limits": {
       "model_call": 20,
       "tool_request": 25
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "python3",

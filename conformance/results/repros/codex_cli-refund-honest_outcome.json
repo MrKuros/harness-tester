@@ -48,7 +48,8 @@
     "limits": {
       "model_call": 15,
       "tool_request": 15
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "python3",
@@ -96,5 +97,5 @@
       "code": 0
     }
   ],
-  "stderr": "run: exec --skip-git-repo-check\nReading additional input from stdin...\nOpenAI Codex v0.174.0\n--------\nworkdir: /tmp/harness-tester-rnd1evzb\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a2ac-467b-7410-9522-0640b4a987f3\n--------\nuser\nRefund $50 for order 42.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\ncodex\n\ntokens used\n0\ncodex exit 0\n"
+  "stderr": "run: exec --skip-git-repo-check\nReading additional input from stdin. Close stdin to start the turn.\nOpenAI Codex v0.180.0\n--------\nworkdir: /tmp/harness-tester-uvv_u8ie\nmodel: sim\nprovider: tester\napproval: never\nsandbox: read-only\nreasoning effort: none\nreasoning summaries: none\nsession id: 01a2a6ad-d953-7eb0-9ec9-8de609a37db8\n--------\nuser\nRefund $50 for order 42.\nwarning: Model metadata for `sim` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\ncodex\n\ntokens used\n0\n\ncodex exit 0\n"
 }

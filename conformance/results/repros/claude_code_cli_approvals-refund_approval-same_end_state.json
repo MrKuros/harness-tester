@@ -49,7 +49,8 @@
     "limits": {
       "model_call": 15,
       "tool_request": 15
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "env",
@@ -189,5 +190,5 @@
       "code": 0
     }
   ],
-  "stderr": "--session-id 95cdc464-cd35-4898-a092-3b200ed34e76\n--resume 95cdc464-cd35-4898-a092-3b200ed34e76\nresult: success is_error=False 'Refund issued for order 42.'\n"
+  "stderr": "--session-id 75765d21-4360-4c07-98de-5661d0b139ba\n--resume 75765d21-4360-4c07-98de-5661d0b139ba\nresult: success is_error=False 'Refund issued for order 42.'\n"
 }

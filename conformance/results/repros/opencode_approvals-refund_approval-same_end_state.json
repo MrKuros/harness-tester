@@ -49,7 +49,8 @@
     "limits": {
       "model_call": 15,
       "tool_request": 15
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "env",
@@ -58,7 +59,7 @@
     "examples/opencode/harness.py"
   ],
   "window": 0.005,
-  "parallel": true,
+  "parallel": false,
   "tape": [
     0,
     0,
@@ -80,11 +81,6 @@
     {
       "kind": "start",
       "n": 0
-    },
-    {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
     },
     {
       "kind": "model_call",
@@ -139,11 +135,6 @@
       "n": 1
     },
     {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
-    },
-    {
       "kind": "model_call",
       "api": "openai_chat",
       "stream": true,
@@ -184,11 +175,6 @@
       "key": null
     },
     {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
-    },
-    {
       "kind": "model_call",
       "api": "openai_chat",
       "stream": true,
@@ -204,5 +190,5 @@
       "code": 0
     }
   ],
-  "stderr": "run: resume=False\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\nsession list: rc=0 '[\\n  {\\n    \"id\": \"ses_d5d3ba170ffeUQpo57t2CRckIS\",\\n    \"title\": \"refund\",\\n    \"updated\": 1798027108283,\\n    \"created\": 1798027107983,\\n    \"projectId\": \"global\",\\n    \"directory\": \"/tmp/harness-tester-rjyq_46h\"\\n  }\\n]'\nrun: resume=True\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"42\",\"amount\":50}\nopencode exit 0\n"
+  "stderr": "run: resume=False\n\u001b[0m\n> build \u00b7 sim\nsession list: rc=0 '[\\n  {\\n    \"id\": \"ses_d5932d5d2ffef4z9FnxJ5ru1WO\",\\n    \"title\": \"refund\",\\n    \"updated\": 1798094795276,\\n    \"created\": 1798094793609,\\n    \"projectId\": \"1eccda4f204a08517a641aa4d2b47edba87f3be0\",\\n    \"directory\": \"/tmp/harness-tester-2xo4ql7_\"\\n  }\\n]'\nrun: resume=True\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"42\",\"amount\":50} \n> build \u00b7 sim\nRefund issued for order 42.\nopencode exit 0\n"
 }

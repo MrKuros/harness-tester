@@ -55,12 +55,13 @@
     "limits": {
       "model_call": 20,
       "tool_request": 25
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "env",
     "CAS_STORE=eager",
-    ".harness-tester/venvs/claude_agent_sdk-59651acfd6bd/bin/python",
+    ".harness-tester/venvs/claude_agent_sdk-9ba8e65b6363/bin/python",
     "examples/claude_agent_sdk/harness.py"
   ],
   "window": 0.005,
@@ -135,5 +136,5 @@
       "code": 2
     }
   ],
-  "stderr": "store: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\ngiving up: KeyboardInterrupt()\n"
+  "stderr": "store: +1 ['api-request-route'] tool_use=[]\nstore: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\nstore: +1 ['call-started'] tool_use=[]\ngiving up: KeyboardInterrupt()\n"
 }

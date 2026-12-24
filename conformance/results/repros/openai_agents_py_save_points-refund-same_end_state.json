@@ -193,5 +193,5 @@
       "code": 0
     }
   ],
-  "stderr": ""
+  "stderr": "Refund issued for order 42.\n"
 }

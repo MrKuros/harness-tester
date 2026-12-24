@@ -55,7 +55,8 @@
     "limits": {
       "model_call": 20,
       "tool_request": 25
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "python3",
@@ -69,23 +70,14 @@
   "order": [],
   "violations": [
     {
-      "contract": "one_refund_per_order_id",
-      "detail": "effect ('refund', '42') happened 2 times"
-    },
-    {
       "contract": "same_end_state",
-      "detail": "the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's"
+      "detail": "the only faults were kills or a reused call id, yet the harness did not finish with exit 0"
     }
   ],
   "events": [
     {
       "kind": "start",
       "n": 0
-    },
-    {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
     },
     {
       "kind": "model_call",
@@ -113,98 +105,9 @@
       ]
     },
     {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
-    },
-    {
-      "kind": "tool_request",
-      "tool": "refund",
-      "key": null
-    },
-    {
-      "kind": "effect",
-      "tool": "refund",
-      "args": {
-        "order_id": "43",
-        "amount": 20
-      },
-      "key": null
-    },
-    {
-      "kind": "tool_request",
-      "tool": "refund",
-      "key": null
-    },
-    {
-      "kind": "effect",
-      "tool": "refund",
-      "args": {
-        "order_id": "42",
-        "amount": 50
-      },
-      "key": null
-    },
-    {
-      "kind": "order",
-      "batch": 3,
-      "picked": 0
-    },
-    {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
-    },
-    {
-      "kind": "model_call",
-      "api": "openai_chat",
-      "stream": true,
-      "n_messages": 4
-    },
-    {
-      "kind": "model_reply",
-      "content": null,
-      "tool_calls": [
-        {
-          "id": "call_2",
-          "name": "mcp__pay__refund"
-        }
-      ]
-    },
-    {
-      "kind": "tool_request",
-      "tool": "refund",
-      "key": null
-    },
-    {
-      "kind": "effect",
-      "tool": "refund",
-      "args": {
-        "order_id": "42",
-        "amount": 50
-      },
-      "key": null
-    },
-    {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
-    },
-    {
-      "kind": "model_call",
-      "api": "openai_chat",
-      "stream": true,
-      "n_messages": 6
-    },
-    {
-      "kind": "model_reply",
-      "content": "Both refunds issued.",
-      "tool_calls": []
-    },
-    {
       "kind": "exit",
-      "code": 0
+      "code": 2
     }
   ],
-  "stderr": "run: resume=False\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"43\",\"amount\":20}\n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"42\",\"amount\":50}\nopencode exit 0\n"
+  "stderr": "run: resume=False\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\u2717 \u001b[0mmcp__pay__refund Unknown failed\n\u001b[91m\u001b[1mError: \u001b[0mDuplicate tool input start: call_1\n\u001b[91m\u001b[1mError: \u001b[0mDuplicate tool input start: call_1\nopencode exit 1\n"
 }

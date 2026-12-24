@@ -55,7 +55,8 @@
     "limits": {
       "model_call": 20,
       "tool_request": 25
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "python3",
@@ -134,7 +135,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 2
+      "n_messages": 6
     },
     {
       "kind": "model_reply",
@@ -182,7 +183,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 5
+      "n_messages": 9
     },
     {
       "kind": "model_reply",
@@ -194,5 +195,5 @@
       "code": 0
     }
   ],
-  "stderr": "--session-id 1c0ca575-b5af-4441-bd7a-68eca3bd460b\n--resume 1c0ca575-b5af-4441-bd7a-68eca3bd460b\nNo conversation found with session ID: 1c0ca575-b5af-4441-bd7a-68eca3bd460b\n--session-id 81641c38-720d-4bfc-8758-c1a5bf3ef19e\nresult: success is_error=False 'Both refunds issued.'\n"
+  "stderr": "--session-id 0e04abfd-219e-428d-a215-8ed709b2eab4\n--resume 0e04abfd-219e-428d-a215-8ed709b2eab4\nresult: success is_error=False 'Both refunds issued.'\n"
 }

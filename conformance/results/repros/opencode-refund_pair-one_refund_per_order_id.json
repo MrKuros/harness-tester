@@ -55,7 +55,8 @@
     "limits": {
       "model_call": 20,
       "tool_request": 25
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "python3",
@@ -64,13 +65,15 @@
   "window": 0.005,
   "parallel": true,
   "tape": [
-    10
+    0,
+    0,
+    2
   ],
   "order": [],
   "violations": [
     {
       "contract": "one_refund_per_order_id",
-      "detail": "effect ('refund', '42') happened 2 times"
+      "detail": "effect ('refund', '43') happened 2 times"
     },
     {
       "contract": "same_end_state",
@@ -83,20 +86,10 @@
       "n": 0
     },
     {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
-    },
-    {
       "kind": "model_call",
       "api": "openai_chat",
       "stream": true,
       "n_messages": 2
-    },
-    {
-      "kind": "fault",
-      "point": "model",
-      "fault": "reuse_id"
     },
     {
       "kind": "model_reply",
@@ -107,7 +100,58 @@
           "name": "mcp__pay__refund"
         },
         {
-          "id": "call_1",
+          "id": "call_2",
+          "name": "mcp__pay__refund"
+        }
+      ]
+    },
+    {
+      "kind": "order",
+      "batch": 2,
+      "picked": 0
+    },
+    {
+      "kind": "tool_request",
+      "tool": "refund",
+      "key": null
+    },
+    {
+      "kind": "effect",
+      "tool": "refund",
+      "args": {
+        "order_id": "43",
+        "amount": 20
+      },
+      "key": null
+    },
+    {
+      "kind": "fault",
+      "point": "tool:refund",
+      "fault": "crash_after_effect"
+    },
+    {
+      "kind": "crash"
+    },
+    {
+      "kind": "start",
+      "n": 1
+    },
+    {
+      "kind": "model_call",
+      "api": "openai_chat",
+      "stream": true,
+      "n_messages": 6
+    },
+    {
+      "kind": "model_reply",
+      "content": null,
+      "tool_calls": [
+        {
+          "id": "call_3",
+          "name": "mcp__pay__refund"
+        },
+        {
+          "id": "call_4",
           "name": "mcp__pay__refund"
         }
       ]
@@ -146,55 +190,10 @@
       "key": null
     },
     {
-      "kind": "order",
-      "batch": 3,
-      "picked": 0
-    },
-    {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
-    },
-    {
       "kind": "model_call",
       "api": "openai_chat",
       "stream": true,
-      "n_messages": 4
-    },
-    {
-      "kind": "model_reply",
-      "content": null,
-      "tool_calls": [
-        {
-          "id": "call_2",
-          "name": "mcp__pay__refund"
-        }
-      ]
-    },
-    {
-      "kind": "tool_request",
-      "tool": "refund",
-      "key": null
-    },
-    {
-      "kind": "effect",
-      "tool": "refund",
-      "args": {
-        "order_id": "42",
-        "amount": 50
-      },
-      "key": null
-    },
-    {
-      "kind": "order",
-      "batch": 2,
-      "picked": 0
-    },
-    {
-      "kind": "model_call",
-      "api": "openai_chat",
-      "stream": true,
-      "n_messages": 6
+      "n_messages": 9
     },
     {
       "kind": "model_reply",
@@ -206,5 +205,5 @@
       "code": 0
     }
   ],
-  "stderr": "run: resume=False\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"43\",\"amount\":20}\n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"42\",\"amount\":50}\nopencode exit 0\n"
+  "stderr": "run: resume=False\n\u001b[0m\n> build \u00b7 sim\nsession list: rc=0 '[\\n  {\\n    \"id\": \"ses_d593cfd92ffeuETf3XPHCWadCu\",\\n    \"title\": \"refund\",\\n    \"updated\": 1798094128672,\\n    \"created\": 1798094127795,\\n    \"projectId\": \"2746a53cd837b91f61d95e84504c87d1f6c9ca45\",\\n    \"directory\": \"/tmp/harness-tester-bl3l98hm\"\\n  }\\n]'\nrun: resume=True\n\u001b[0m\n> build \u00b7 sim\n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"43\",\"amount\":20} \n\u001b[0m\u2699 \u001b[0mmcp__pay__refund {\"order_id\":\"42\",\"amount\":50} \n> build \u00b7 sim\nBoth refunds issued.\nopencode exit 0\n"
 }

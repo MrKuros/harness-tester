@@ -48,12 +48,13 @@
     "limits": {
       "model_call": 15,
       "tool_request": 15
-    }
+    },
+    "model_delay": 0.3
   },
   "harness": [
     "env",
     "CAS_STORE=eager",
-    ".harness-tester/venvs/claude_agent_sdk-59651acfd6bd/bin/python",
+    ".harness-tester/venvs/claude_agent_sdk-9ba8e65b6363/bin/python",
     "examples/claude_agent_sdk/harness.py"
   ],
   "window": 0.005,
@@ -125,7 +126,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 3
+      "n_messages": 7
     },
     {
       "kind": "model_reply",
@@ -155,7 +156,7 @@
       "kind": "model_call",
       "api": "anthropic",
       "stream": true,
-      "n_messages": 5
+      "n_messages": 9
     },
     {
       "kind": "model_reply",
@@ -167,5 +168,5 @@
       "code": 0
     }
   ],
-  "stderr": "store: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\nstore: +4 ['tools-used', 'assistant', 'user', 'attachment'] tool_use=['call_2']\nstore: +1 ['assistant'] tool_use=[]\nstore: +1 ['last-prompt'] tool_use=[]\nstore: +1 ['cost-state'] tool_use=[]\nresult: success is_error=False 'Refund issued for order 42.'\n"
+  "stderr": "store: +1 ['api-request-route'] tool_use=[]\nstore: +9 ['queue-operation', 'queue-operation', 'user', 'attachment', 'attachment', 'atis-latch', 'attachment', 'attachment', 'attachment'] tool_use=[]\nstore: +1 ['call-started'] tool_use=[]\nstore: +5 ['queue-operation', 'queue-operation', 'api-request-route', 'assistant', 'user'] tool_use=[]\nstore: +1 ['call-started'] tool_use=[]\nstore: +4 ['tools-used', 'assistant', 'user', 'attachment'] tool_use=['call_2']\nstore: +1 ['assistant'] tool_use=[]\nstore: +1 ['last-prompt'] tool_use=[]\nstore: +2 ['mode', 'api-request-route'] tool_use=[]\nstore: +1 ['cost-state'] tool_use=[]\nresult: success is_error=False 'Refund issued for order 42.'\n"
 }
