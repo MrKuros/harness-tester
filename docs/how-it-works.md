@@ -104,7 +104,7 @@ Same list, same run, as long as your program does the same thing each time. The 
 2. One run for each problem that could have happened in run 1, alone.
 3. If a tool needs approval: "yes", a kill right after the action, then "no" when asked again.
 4. If a tool's reply can be lost: the action happens, its reply is lost, and the retries fail too.
-5. If a reply can be lost: it is lost on every try.
+5. The model's reply is lost on every try, up to `max_faults` (3 in the built-in tests).
 6. Random runs, 100 unless you pass `--runs`.
 
 ## Requests sent at the same time

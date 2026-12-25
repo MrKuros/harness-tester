@@ -12,9 +12,10 @@ Each version matches one milestone from the [milestone table](docs/history.md#pl
 
 ### Changed
 
-- `explore` and `matrix` always try one more combination: a reply is lost on
-  every try. A harness that crashed instead of giving up when the connection
-  dropped twice in a row usually passed the default 100 random runs.
+- `explore` and `matrix` always try one more combination: the model's reply is
+  lost on every try (at most `max_faults`). A harness that crashed instead of
+  giving up when the connection dropped twice in a row usually passed the default
+  100 random runs.
 
 ## [0.18.1] - 2026-12-24
 
