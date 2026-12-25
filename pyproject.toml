@@ -1,6 +1,6 @@
 [project]
 name = "harness-tester"
-version = "0.18.1"
+version = "0.19.0"
 description = "Crash-test AI agent harnesses: deterministic fault injection with replayable repros, for any language"
 readme = "README.md"
 license = "Apache-2.0"

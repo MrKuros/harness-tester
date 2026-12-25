@@ -39,7 +39,7 @@ esac
   if [ "$code" = 1 ] && [ -f "$out/$repro" ]; then
     echo "To replay it, put \`$repro\` in the folder the command runs in, then: \`harness-tester replay $repro\`"
     echo
-    echo "To install the tester: \`uv tool install git+https://github.com/MrKuros/harness-tester@v0.18.1\`"
+    echo "To install the tester: \`uv tool install git+https://github.com/MrKuros/harness-tester@v0.19.0\`"
   fi
 } >> "$GITHUB_STEP_SUMMARY"
 exit "$code"

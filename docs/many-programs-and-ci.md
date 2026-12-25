@@ -59,7 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # set up your language and packages here
-      - uses: MrKuros/harness-tester@v0.18.1
+      - uses: MrKuros/harness-tester@v0.19.0
         with:
           command: python3 agent.py
 ```

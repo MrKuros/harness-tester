@@ -10,12 +10,22 @@ Each version matches one milestone from the [milestone table](docs/history.md#pl
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-25
+
 ### Changed
 
 - `explore` and `matrix` always try one more combination: the model's reply is
   lost on every try (at most `max_faults`). A harness that crashed instead of
   giving up when the connection dropped twice in a row usually passed the default
-  100 random runs.
+  100 random runs. No verdict in the published matrix changed.
+
+### Findings
+
+- opencode 2.6.7 exits 0 when the model's reply is empty but marked as a tool
+  call. Reported and fixed ([opencode#76164](https://github.com/anomalyco/opencode/issues/76164)).
+- Reported: [claude-code#120483](https://github.com/anthropics/claude-code/issues/120483) and
+  [codex#70723](https://github.com/openai/codex/issues/70723). In both, the model is not told that an
+  interrupted tool call may have run.
 
 ## [0.18.1] - 2026-12-24
 
@@ -744,6 +754,7 @@ version in `pyproject.toml` was still `0.0.1`.
 
 | Version | Tag | Commit | Last commit of the milestone |
 | --- | --- | --- | --- |
+| 0.19.0 | `v0.19.0` | (the commit that sets the version to 0.19.0) | A model reply that is lost on every try |
 | 0.18.1 | `v0.18.1` | (the commit that sets the version to 0.18.1) | `matrix` saves results without `--reuse` too |
 | 0.18.0 | `v0.18.0` | (the commit that sets the version to 0.18.0) | Documentation website, a guide for coding agents, one more fault combination |
 | 0.17.0 | `v0.17.0` | (the commit that sets the version to 0.17.0) | Current CLI versions, fairer kills, fewer wrong verdicts |
@@ -764,7 +775,8 @@ version in `pyproject.toml` was still `0.0.1`.
 | 0.2.0 | `v0.2.0` | `0e2cbab` | Fix remaining known issues before M2 |
 | 0.1.0 | `v0.1.0` | `3da5cab` | M0: black-box harness tester |
 
-[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/MrKuros/harness-tester/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/MrKuros/harness-tester/compare/v0.18.1...v0.19.0
 [0.18.1]: https://github.com/MrKuros/harness-tester/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/MrKuros/harness-tester/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/MrKuros/harness-tester/compare/v0.16.0...v0.17.0

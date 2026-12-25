@@ -29,7 +29,7 @@ flowchart LR
 Needs [uv](https://docs.astral.sh/uv/). Tested on Linux; on Windows, use WSL.
 
 ```sh
-uv tool install git+https://github.com/MrKuros/harness-tester@v0.18.1
+uv tool install git+https://github.com/MrKuros/harness-tester@v0.19.0
 harness-tester explore -- python3 my_program.py
 ```
 
@@ -52,7 +52,7 @@ With `--html report.html` you get the result as a web page:
 One step tests your program on every pull request:
 
 ```yaml
-- uses: MrKuros/harness-tester@v0.18.1
+- uses: MrKuros/harness-tester@v0.19.0
   with:
     command: python3 my_program.py
 ```
@@ -77,6 +77,7 @@ Four coding agents do the same task with the same fake model: **[mrkuros.github.
 **Says done, but isn't**
 
 - **An empty model reply counts as the answer** in LangGraph, the OpenAI Agents SDK (Python and JS), the Vercel AI SDK and Codex. The Claude Agent SDK, Claude Code, Goose and opencode ask the model again.
+- **opencode 2.6.7 exits 0 on an empty reply marked as a tool call.** Fixed within an hour of our report ([opencode#76164](https://github.com/anomalyco/opencode/issues/76164)).
 - **LangGraph's `tools_condition` ignores `invalid_tool_calls`** and ends the run as if it succeeded.
 - **A key made from the call id alone.** Some providers repeat ids ([example](https://community.openai.com/t/chatgpt-occasionally-reuses-tool-ids-in-the-same-session/577207)). The service then answers the second refund with the first one's result. Hits LangGraph keyed by `tool_call_id`, and the Vercel AI SDK. Build the key from the task (`refund:<order>:<amount>`).
 

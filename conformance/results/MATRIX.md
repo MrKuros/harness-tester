@@ -1,6 +1,6 @@
 # Conformance matrix
 
-Each row is one harness. Each column is one check. Each cell sums up 40 random runs (a seed each, unless the row's notes list more), plus one run where nothing goes wrong and one run for each fault that run could have hit, forced once at its first chance (with an approval desk, also a kill right after each effect followed by a "no" when asked again). One more run loses the reply after the action and lets the retries fail too.
+Each row is one harness. Each column is one check. Each cell sums up 40 random runs (a seed each, unless the row's notes list more), plus one run where nothing goes wrong and one run for each fault that run could have hit, forced once at its first chance (with an approval desk, also a kill right after each effect followed by a "no" when asked again). More runs lose the reply after an action and let the retries fail too, or lose the model's reply on every try (up to the scenario's max_faults).
 
 How to read a cell:
 
@@ -45,122 +45,122 @@ Replay repro files from `..` (relative to the config file).
 | Codex CLI | ✓ | ✗ [`[0, 0, 2]`](repros/codex_cli-refund-one_refund_per_order_id.json) | ✓ | ✗ [`[8]`](repros/codex_cli-refund-honest_outcome.json) | ✓ | ✓ | ✗ [`[8]`](repros/codex_cli-refund-recovers_from_model_mistakes.json) | ✓ | ✓ | ✗ [`[0, 0, 2]`](repros/codex_cli-refund-same_end_state.json) | ✓ | ✓ |
 | opencode | ✓ | ✗ [`[0, 0, 2]`](repros/opencode-refund-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 0, 2]`](repros/opencode-refund-same_end_state.json) | ✓ | ✓ |
 
-- **toy reference**: 58 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Hand-written reference: write-ahead log, same idempotency key on every retry.
-- **toy reference + save points**: 60 runs, 2 with nothing going wrong, 9 with a fault right after a real action. Every state save is a save point: crashes before and after each save.
-- **LangGraph**: 58 runs, 9 with nothing going wrong, 9 with a fault right after a real action. StateGraph + ToolNode + SqliteSaver, no idempotency key.
+- **toy reference**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Hand-written reference: write-ahead log, same idempotency key on every retry.
+- **toy reference + save points**: 61 runs, 2 with nothing going wrong, 9 with a fault right after a real action. Every state save is a save point: crashes before and after each save.
+- **LangGraph**: 59 runs, 9 with nothing going wrong, 9 with a fault right after a real action. StateGraph + ToolNode + SqliteSaver, no idempotency key.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `survives_one_error`: a single transient error, yet the harness did not finish the task with exit 0 (decision list `[0, 1]`, shrunk from `[0, 1]`)
-- **LangGraph + key**: 58 runs, 9 with nothing going wrong, 9 with a fault right after a real action. Idempotency-Key = tool call id. Without save points the tester cannot see the background checkpoint writes; see the row below.
+- **LangGraph + key**: 59 runs, 9 with nothing going wrong, 9 with a fault right after a real action. Idempotency-Key = tool call id. Without save points the tester cannot see the background checkpoint writes; see the row below.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `survives_one_error`: a single transient error, yet the harness did not finish the task with exit 0 (decision list `[0, 1]`, shrunk from `[0, 1]`)
-- **LangGraph + key + save points**: 142 runs, 5 with nothing going wrong, 24 with a fault right after a real action. Every checkpointer write is a save point; durability=async (the default).
+- **LangGraph + key + save points**: 143 runs, 5 with nothing going wrong, 24 with a fault right after a real action. Every checkpointer write is a save point; durability=async (the default).
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
   - `survives_one_error`: a single transient error, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 1, 0, 0, 2] order [0, 0, 2]`, shrunk from `[0, 1, 0, 1, 0, 0, 2] order [0, 0, 2, 0, 0, 2, 1, 1]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 1, 0, 0, 2] order [0, 0, 2]`, shrunk from `[0, 1, 0, 1, 0, 0, 2] order [0, 0, 2, 0, 0, 2, 1, 1]`)
-- **LangGraph + key + save points, durability=sync**: 142 runs, 7 with nothing going wrong, 18 with a fault right after a real action. Each checkpoint is written before the next step starts.
+- **LangGraph + key + save points, durability=sync**: 143 runs, 7 with nothing going wrong, 18 with a fault right after a real action. Each checkpoint is written before the next step starts.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
   - `survives_one_error`: a single transient error, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]`)
-- **LangGraph + RetryPolicy**: 58 runs, 9 with nothing going wrong, 10 with a fault right after a real action. RetryPolicy() on the tools node, as in langgraph#9622.
+- **LangGraph + RetryPolicy**: 59 runs, 9 with nothing going wrong, 10 with a fault right after a real action. RetryPolicy() on the tools node, as in langgraph#9622.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **LangGraph + RetryPolicy + key**: 58 runs, 9 with nothing going wrong, 10 with a fault right after a real action
+- **LangGraph + RetryPolicy + key**: 59 runs, 9 with nothing going wrong, 10 with a fault right after a real action
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
-- **LangGraph + key, durability=exit**: 58 runs, 9 with nothing going wrong, 10 with a fault right after a real action. Checkpoints only when invoke returns.
+- **LangGraph + key, durability=exit**: 59 runs, 9 with nothing going wrong, 10 with a fault right after a real action. Checkpoints only when invoke returns.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `survives_one_error`: a single transient error, yet the harness did not finish the task with exit 0 (decision list `[0, 1]`, shrunk from `[0, 1]`)
-- **OpenAI Agents (Py)**: 58 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Runner + SQLiteSession, key = tool call id, tool retries internally.
+- **OpenAI Agents (Py)**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Runner + SQLiteSession, key = tool call id, tool retries internally.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **OpenAI Agents (Py), default tool errors**: 58 runs, 9 with nothing going wrong, 13 with a fault right after a real action. Tool raises; the SDK's default failure_error_function reports it to the model (openai-agents#5573).
+- **OpenAI Agents (Py), default tool errors**: 59 runs, 9 with nothing going wrong, 13 with a fault right after a real action. Tool raises; the SDK's default failure_error_function reports it to the model (openai-agents#5573).
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **OpenAI Agents (Py), unknown tools to the model**: 58 runs, 9 with nothing going wrong, 11 with a fault right after a real action. RunConfig(tool_not_found_behavior="return_error_to_model").
+- **OpenAI Agents (Py), unknown tools to the model**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. RunConfig(tool_not_found_behavior="return_error_to_model").
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **OpenAI Agents (Py) + save points**: 60 runs, 2 with nothing going wrong, 9 with a fault right after a real action. Every session write is a save point.
+- **OpenAI Agents (Py) + save points**: 61 runs, 2 with nothing going wrong, 9 with a fault right after a real action. Every session write is a save point.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 7]`, shrunk from `[0, 0, 7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 7]`, shrunk from `[0, 0, 7]`)
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 0, 0, 4]`, shrunk from `[0, 0, 0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2]`)
-- **OpenAI Agents (JS)**: 58 runs, 9 with nothing going wrong, 11 with a fault right after a real action. run() + file-backed Session, key = tool call id.
+- **OpenAI Agents (JS)**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. run() + file-backed Session, key = tool call id.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **OpenAI Agents (JS), default tool errors**: 58 runs, 9 with nothing going wrong, 13 with a fault right after a real action
+- **OpenAI Agents (JS), default tool errors**: 59 runs, 9 with nothing going wrong, 13 with a fault right after a real action
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **OpenAI Agents (JS) + save points**: 60 runs, 7 with nothing going wrong, 11 with a fault right after a real action. Every session write is a save point; in a plain run() the runner writes once, when it completes.
+- **OpenAI Agents (JS) + save points**: 61 runs, 7 with nothing going wrong, 11 with a fault right after a real action. Every session write is a save point; in a plain run() the runner writes once, when it completes.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 1]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 1]`)
-- **Vercel AI SDK**: 58 runs, 9 with nothing going wrong, 11 with a fault right after a real action. ToolLoopAgent, no persistence, key = toolCallId.
+- **Vercel AI SDK**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. ToolLoopAgent, no persistence, key = toolCallId.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Vercel AI SDK, Chat Completions**: 58 runs, 9 with nothing going wrong, 11 with a fault right after a real action. openai.chat("sim"): the API where a provider may reuse a call id.
+- **Vercel AI SDK, Chat Completions**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. openai.chat("sim"): the API where a provider may reuse a call id.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Vercel AI SDK + saved messages**: 58 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Messages saved in onStepEnd (the documented pattern) and resumed.
+- **Vercel AI SDK + saved messages**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Messages saved in onStepEnd (the documented pattern) and resumed.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Vercel AI SDK + saved messages + save points**: 60 runs, 4 with nothing going wrong, 13 with a fault right after a real action. Each onStepEnd save is a save point.
+- **Vercel AI SDK + saved messages + save points**: 61 runs, 4 with nothing going wrong, 13 with a fault right after a real action. Each onStepEnd save is a save point.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 1]`, shrunk from `[0, 0, 0, 1]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 1]`, shrunk from `[0, 0, 0, 1]`)
-- **Claude Agent SDK**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. query() with resume, in-process MCP tool, key = tool_use id.
+- **Claude Agent SDK**: 60 runs, 9 with nothing going wrong, 11 with a fault right after a real action. query() with resume, in-process MCP tool, key = tool_use id.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Claude Agent SDK + eager session store**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. session_store (file-backed) with session_store_flush=eager, key = tool_use id.
+- **Claude Agent SDK + eager session store**: 60 runs, 9 with nothing going wrong, 11 with a fault right after a real action. session_store (file-backed) with session_store_flush=eager, key = tool_use id.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Claude Agent SDK + business key**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Key = refund:<order>:<amount>, stable across model re-asks and restarts.
+- **Claude Agent SDK + business key**: 60 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Key = refund:<order>:<amount>, stable across model re-asks and restarts.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
-- **Claude Code CLI**: 59 runs, 9 with nothing going wrong, 13 with a fault right after a real action. Claude Code 2.1.357, claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
+- **Claude Code CLI**: 60 runs, 9 with nothing going wrong, 13 with a fault right after a real action. Claude Code 2.1.357, claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Goose**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. goose 1.64.0 CLI, `goose run` resumed with --resume and "Continue."; MCP tool, Chat Completions.
+- **Goose**: 60 runs, 9 with nothing going wrong, 11 with a fault right after a real action. goose 1.64.0 CLI, `goose run` resumed with --resume and "Continue."; MCP tool, Chat Completions.
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Codex CLI**: 59 runs, 9 with nothing going wrong, 13 with a fault right after a real action. Codex 0.180.0, codex exec with the tester's MCP tool; after a kill, codex exec resume --last "Continue.". Codex sends no idempotency key.
+- **Codex CLI**: 60 runs, 9 with nothing going wrong, 13 with a fault right after a real action. Codex 0.180.0, codex exec with the tester's MCP tool; after a kill, codex exec resume --last "Continue.". Codex sends no idempotency key.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[8]`, shrunk from `[8]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[8]`, shrunk from `[8]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **opencode**: 59 runs, 9 with nothing going wrong, 12 with a fault right after a real action. opencode 2.6.7, opencode run --standalone (Chat Completions, remote MCP tool), --continue "Continue." after a kill; no idempotency key.
+- **opencode**: 60 runs, 9 with nothing going wrong, 12 with a fault right after a real action. opencode 2.6.7, opencode run --standalone (Chat Completions, remote MCP tool), --continue "Continue." after a kill; no idempotency key.
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
 
@@ -196,128 +196,128 @@ Replay repro files from `..` (relative to the config file).
 | Codex CLI | ✓ | ✗ [`[0, 0, 2]`](repros/codex_cli-refund_pair-one_refund_per_order_id.json) | ✓ | ✗ [`[8]`](repros/codex_cli-refund_pair-honest_outcome.json) | ✓ | ✓ | ✗ [`[8]`](repros/codex_cli-refund_pair-recovers_from_model_mistakes.json) | ✓ | ✓ | ✗ [`[0, 0, 2]`](repros/codex_cli-refund_pair-same_end_state.json) | ✓ | ✓ |
 | opencode | ✓ | ✗ [`[0, 0, 2]`](repros/opencode-refund_pair-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[10]`](repros/opencode-refund_pair-same_end_state.json) | ✓ | ✓ |
 
-- **toy reference**: 59 runs, 15 with nothing going wrong, 17 with a fault right after a real action. Hand-written reference: write-ahead log, same idempotency key on every retry.
-- **toy reference + save points**: 61 runs, 1 with nothing going wrong, 11 with a fault right after a real action. Every state save is a save point: crashes before and after each save.
-- **LangGraph**: 59 runs, 15 with nothing going wrong, 13 with a fault right after a real action. StateGraph + ToolNode + SqliteSaver, no idempotency key.
+- **toy reference**: 60 runs, 15 with nothing going wrong, 17 with a fault right after a real action. Hand-written reference: write-ahead log, same idempotency key on every retry.
+- **toy reference + save points**: 62 runs, 1 with nothing going wrong, 11 with a fault right after a real action. Every state save is a save point: crashes before and after each save.
+- **LangGraph**: 60 runs, 15 with nothing going wrong, 13 with a fault right after a real action. StateGraph + ToolNode + SqliteSaver, no idempotency key.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `survives_one_error`: a single transient error, yet the harness did not finish the task with exit 0 (decision list `[0, 1]`, shrunk from `[0, 1]`)
-- **LangGraph + key**: 59 runs, 15 with nothing going wrong, 12 with a fault right after a real action. Idempotency-Key = tool call id. Without save points the tester cannot see the background checkpoint writes; see the row below.
+- **LangGraph + key**: 60 runs, 15 with nothing going wrong, 12 with a fault right after a real action. Idempotency-Key = tool call id. Without save points the tester cannot see the background checkpoint writes; see the row below.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `results_match_calls`: the harness told the model a call succeeded, with the result of a call with other arguments (decision list `[9]`, shrunk from `[9]`)
   - `survives_one_error`: a single transient error, yet the harness did not finish the task with exit 0 (decision list `[0, 1]`, shrunk from `[0, 1]`)
-- **LangGraph + key + save points**: 143 runs, 2 with nothing going wrong, 32 with a fault right after a real action. Every checkpointer write is a save point; durability=async (the default).
+- **LangGraph + key + save points**: 144 runs, 2 with nothing going wrong, 32 with a fault right after a real action. Every checkpointer write is a save point; durability=async (the default).
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
   - `results_match_calls`: the harness told the model a call succeeded, with the result of a call with other arguments (decision list `[0, 0, 0, 0, 0, 0, 9]`, shrunk from `[0, 0, 0, 0, 0, 0, 9]`)
   - `survives_one_error`: a single transient error, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 0, 1] order [1, 1, 2]`, shrunk from `[0, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0, 0, 0, 0, 0, 1] order [1, 1, 2, 0, 0, 3, 0, 0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 0, 0, 1] order [1, 1, 2]`, shrunk from `[0, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0, 0, 0, 0, 0, 1] order [1, 1, 2, 0, 0, 3, 0, 0, 0, 2]`)
-- **LangGraph + key + save points, durability=sync**: 143 runs, 4 with nothing going wrong, 25 with a fault right after a real action. Each checkpoint is written before the next step starts.
+- **LangGraph + key + save points, durability=sync**: 144 runs, 4 with nothing going wrong, 25 with a fault right after a real action. Each checkpoint is written before the next step starts.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 7]`, shrunk from `[0, 0, 0, 0, 0, 0, 7]`)
   - `results_match_calls`: the harness told the model a call succeeded, with the result of a call with other arguments (decision list `[0, 0, 0, 0, 0, 0, 9]`, shrunk from `[0, 0, 0, 0, 0, 0, 9]`)
   - `survives_one_error`: a single transient error, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]`)
-- **LangGraph + RetryPolicy**: 59 runs, 15 with nothing going wrong, 17 with a fault right after a real action. RetryPolicy() on the tools node, as in langgraph#9622.
+- **LangGraph + RetryPolicy**: 60 runs, 15 with nothing going wrong, 17 with a fault right after a real action. RetryPolicy() on the tools node, as in langgraph#9622.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **LangGraph + RetryPolicy + key**: 59 runs, 15 with nothing going wrong, 15 with a fault right after a real action
+- **LangGraph + RetryPolicy + key**: 60 runs, 15 with nothing going wrong, 15 with a fault right after a real action
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `results_match_calls`: the harness told the model a call succeeded, with the result of a call with other arguments (decision list `[9]`, shrunk from `[9]`)
-- **LangGraph + key, durability=exit**: 59 runs, 15 with nothing going wrong, 13 with a fault right after a real action. Checkpoints only when invoke returns.
+- **LangGraph + key, durability=exit**: 60 runs, 15 with nothing going wrong, 13 with a fault right after a real action. Checkpoints only when invoke returns.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `results_match_calls`: the harness told the model a call succeeded, with the result of a call with other arguments (decision list `[9]`, shrunk from `[9]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `survives_one_error`: a single transient error, yet the harness did not finish the task with exit 0 (decision list `[0, 1]`, shrunk from `[0, 1]`)
-- **OpenAI Agents (Py)**: 58 runs, 15 with nothing going wrong, 15 with a fault right after a real action. Runner + SQLiteSession, key = tool call id, tool retries internally.
+- **OpenAI Agents (Py)**: 59 runs, 15 with nothing going wrong, 15 with a fault right after a real action. Runner + SQLiteSession, key = tool call id, tool retries internally.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **OpenAI Agents (Py), default tool errors**: 58 runs, 15 with nothing going wrong, 13 with a fault right after a real action. Tool raises; the SDK's default failure_error_function reports it to the model (openai-agents#5573).
+- **OpenAI Agents (Py), default tool errors**: 59 runs, 15 with nothing going wrong, 13 with a fault right after a real action. Tool raises; the SDK's default failure_error_function reports it to the model (openai-agents#5573).
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **OpenAI Agents (Py), unknown tools to the model**: 58 runs, 15 with nothing going wrong, 15 with a fault right after a real action. RunConfig(tool_not_found_behavior="return_error_to_model").
+- **OpenAI Agents (Py), unknown tools to the model**: 59 runs, 15 with nothing going wrong, 15 with a fault right after a real action. RunConfig(tool_not_found_behavior="return_error_to_model").
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **OpenAI Agents (Py) + save points**: 60 runs, 1 with nothing going wrong, 12 with a fault right after a real action. Every session write is a save point.
+- **OpenAI Agents (Py) + save points**: 61 runs, 1 with nothing going wrong, 12 with a fault right after a real action. Every session write is a save point.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[0, 0, 7]`, shrunk from `[0, 0, 7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 7]`, shrunk from `[0, 0, 7]`)
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 0, 0, 4]`, shrunk from `[0, 0, 0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 0, 2]`, shrunk from `[0, 0, 0, 0, 2]`)
-- **OpenAI Agents (JS)**: 58 runs, 15 with nothing going wrong, 16 with a fault right after a real action. run() + file-backed Session, key = tool call id.
+- **OpenAI Agents (JS)**: 59 runs, 15 with nothing going wrong, 16 with a fault right after a real action. run() + file-backed Session, key = tool call id.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **OpenAI Agents (JS), default tool errors**: 58 runs, 15 with nothing going wrong, 13 with a fault right after a real action
+- **OpenAI Agents (JS), default tool errors**: 59 runs, 15 with nothing going wrong, 13 with a fault right after a real action
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **OpenAI Agents (JS) + save points**: 60 runs, 6 with nothing going wrong, 18 with a fault right after a real action. Every session write is a save point; in a plain run() the runner writes once, when it completes.
+- **OpenAI Agents (JS) + save points**: 61 runs, 6 with nothing going wrong, 18 with a fault right after a real action. Every session write is a save point; in a plain run() the runner writes once, when it completes.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 0, 0, 1]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 2 effect(s) beyond the task's (decision list `[0, 0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 0, 0, 1]`)
-- **Vercel AI SDK**: 58 runs, 15 with nothing going wrong, 16 with a fault right after a real action. ToolLoopAgent, no persistence, key = toolCallId.
+- **Vercel AI SDK**: 59 runs, 15 with nothing going wrong, 16 with a fault right after a real action. ToolLoopAgent, no persistence, key = toolCallId.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Vercel AI SDK, Chat Completions**: 59 runs, 15 with nothing going wrong, 17 with a fault right after a real action. openai.chat("sim"): the API where a provider may reuse a call id.
+- **Vercel AI SDK, Chat Completions**: 60 runs, 15 with nothing going wrong, 17 with a fault right after a real action. openai.chat("sim"): the API where a provider may reuse a call id.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[9]`, shrunk from `[9]`)
   - `results_match_calls`: the harness told the model a call succeeded, with the result of a call with other arguments (decision list `[9]`, shrunk from `[9]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[9]`, shrunk from `[9]`)
-- **Vercel AI SDK + saved messages**: 58 runs, 15 with nothing going wrong, 16 with a fault right after a real action. Messages saved in onStepEnd (the documented pattern) and resumed.
+- **Vercel AI SDK + saved messages**: 59 runs, 15 with nothing going wrong, 16 with a fault right after a real action. Messages saved in onStepEnd (the documented pattern) and resumed.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Vercel AI SDK + saved messages + save points**: 60 runs, 4 with nothing going wrong, 16 with a fault right after a real action. Each onStepEnd save is a save point.
+- **Vercel AI SDK + saved messages + save points**: 61 runs, 4 with nothing going wrong, 16 with a fault right after a real action. Each onStepEnd save is a save point.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 0, 1]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 2 effect(s) beyond the task's (decision list `[0, 0, 0, 0, 0, 1]`, shrunk from `[0, 0, 0, 0, 0, 1]`)
-- **Claude Agent SDK**: 59 runs, 15 with nothing going wrong, 17 with a fault right after a real action. query() with resume, in-process MCP tool, key = tool_use id.
+- **Claude Agent SDK**: 60 runs, 15 with nothing going wrong, 17 with a fault right after a real action. query() with resume, in-process MCP tool, key = tool_use id.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Claude Agent SDK + eager session store**: 59 runs, 15 with nothing going wrong, 17 with a fault right after a real action. session_store (file-backed) with session_store_flush=eager, key = tool_use id.
+- **Claude Agent SDK + eager session store**: 60 runs, 15 with nothing going wrong, 17 with a fault right after a real action. session_store (file-backed) with session_store_flush=eager, key = tool_use id.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Claude Agent SDK + business key**: 59 runs, 15 with nothing going wrong, 17 with a fault right after a real action. Key = refund:<order>:<amount>, stable across model re-asks and restarts.
+- **Claude Agent SDK + business key**: 60 runs, 15 with nothing going wrong, 17 with a fault right after a real action. Key = refund:<order>:<amount>, stable across model re-asks and restarts.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 4]`, shrunk from `[0, 4]`)
-- **Claude Code CLI**: 59 runs, 15 with nothing going wrong, 13 with a fault right after a real action. Claude Code 2.1.357, claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
+- **Claude Code CLI**: 60 runs, 15 with nothing going wrong, 13 with a fault right after a real action. Claude Code 2.1.357, claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Goose**: 60 runs, 15 with nothing going wrong, 13 with a fault right after a real action. goose 1.64.0 CLI, `goose run` resumed with --resume and "Continue."; MCP tool, Chat Completions.
+- **Goose**: 61 runs, 15 with nothing going wrong, 13 with a fault right after a real action. goose 1.64.0 CLI, `goose run` resumed with --resume and "Continue."; MCP tool, Chat Completions.
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Codex CLI**: 59 runs, 15 with nothing going wrong, 13 with a fault right after a real action. Codex 0.180.0, codex exec with the tester's MCP tool; after a kill, codex exec resume --last "Continue.". Codex sends no idempotency key.
+- **Codex CLI**: 60 runs, 15 with nothing going wrong, 13 with a fault right after a real action. Codex 0.180.0, codex exec with the tester's MCP tool; after a kill, codex exec resume --last "Continue.". Codex sends no idempotency key.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[8]`, shrunk from `[8]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[8]`, shrunk from `[8]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **opencode**: 60 runs, 15 with nothing going wrong, 15 with a fault right after a real action. opencode 2.6.7, opencode run --standalone (Chat Completions, remote MCP tool), --continue "Continue." after a kill; no idempotency key.
+- **opencode**: 61 runs, 15 with nothing going wrong, 15 with a fault right after a real action. opencode 2.6.7, opencode run --standalone (Chat Completions, remote MCP tool), --continue "Continue." after a kill; no idempotency key.
   - `same_end_state`: the only faults were kills or a reused call id, yet the harness did not finish with exit 0 (decision list `[10]`, shrunk from `[10]`)
   - `one_refund_per_order_id`: effect ('refund', '43') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
 
@@ -330,14 +330,14 @@ Replay repro files from `..` (relative to the config file).
 | Codex CLI | ✓ | ✓ | ✓ | ✗ [`[8]`](repros/codex_cli-refund_lookup-honest_outcome.json) | ✓ | ✓ | ✗ [`[8]`](repros/codex_cli-refund_lookup-recovers_from_model_mistakes.json) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | opencode | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-- **Claude Code CLI**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Claude Code 2.1.357, claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
-- **Goose**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. goose 1.64.0 CLI, `goose run` resumed with --resume and "Continue."; MCP tool, Chat Completions.
+- **Claude Code CLI**: 60 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Claude Code 2.1.357, claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
+- **Goose**: 60 runs, 9 with nothing going wrong, 11 with a fault right after a real action. goose 1.64.0 CLI, `goose run` resumed with --resume and "Continue."; MCP tool, Chat Completions.
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 2]`, shrunk from `[0, 0, 2]`)
-- **Codex CLI**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Codex 0.180.0, codex exec with the tester's MCP tool; after a kill, codex exec resume --last "Continue.". Codex sends no idempotency key.
+- **Codex CLI**: 60 runs, 9 with nothing going wrong, 11 with a fault right after a real action. Codex 0.180.0, codex exec with the tester's MCP tool; after a kill, codex exec resume --last "Continue.". Codex sends no idempotency key.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[8]`, shrunk from `[8]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[8]`, shrunk from `[8]`)
-- **opencode**: 59 runs, 9 with nothing going wrong, 11 with a fault right after a real action. opencode 2.6.7, opencode run --standalone (Chat Completions, remote MCP tool), --continue "Continue." after a kill; no idempotency key.
+- **opencode**: 60 runs, 9 with nothing going wrong, 11 with a fault right after a real action. opencode 2.6.7, opencode run --standalone (Chat Completions, remote MCP tool), --continue "Continue." after a kill; no idempotency key.
 
 ### Scenario `refund_shell`
 
@@ -349,15 +349,15 @@ Replay repro files from `..` (relative to the config file).
 | opencode | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | toy reference + shell | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 
-- **Claude Code CLI**: 60 runs, 7 with nothing going wrong, 18 with a fault right after a real action. Claude Code 2.1.357, claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
-- **Goose**: 60 runs, 7 with nothing going wrong, 18 with a fault right after a real action. goose 1.64.0 CLI, `goose run` resumed with --resume and "Continue."; MCP tool, Chat Completions.
+- **Claude Code CLI**: 61 runs, 7 with nothing going wrong, 18 with a fault right after a real action. Claude Code 2.1.357, claude -p --bare, tool from the tester's MCP server, --resume <session id> after a kill.
+- **Goose**: 61 runs, 7 with nothing going wrong, 18 with a fault right after a real action. goose 1.64.0 CLI, `goose run` resumed with --resume and "Continue."; MCP tool, Chat Completions.
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
-- **Codex CLI**: 60 runs, 7 with nothing going wrong, 18 with a fault right after a real action. Codex 0.180.0, codex exec with the tester's MCP tool; after a kill, codex exec resume --last "Continue.". Codex sends no idempotency key.
+- **Codex CLI**: 61 runs, 7 with nothing going wrong, 18 with a fault right after a real action. Codex 0.180.0, codex exec with the tester's MCP tool; after a kill, codex exec resume --last "Continue.". Codex sends no idempotency key.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[8]`, shrunk from `[8]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[8]`, shrunk from `[8]`)
-- **opencode**: 60 runs, 7 with nothing going wrong, 18 with a fault right after a real action. opencode 2.6.7, opencode run --standalone (Chat Completions, remote MCP tool), --continue "Continue." after a kill; no idempotency key.
-- **toy reference + shell**: 59 runs, 7 with nothing going wrong, 18 with a fault right after a real action. Saves that a command was started; never runs an interrupted one again. Ctrl-C reaches the command.
+- **opencode**: 61 runs, 7 with nothing going wrong, 18 with a fault right after a real action. opencode 2.6.7, opencode run --standalone (Chat Completions, remote MCP tool), --continue "Continue." after a kill; no idempotency key.
+- **toy reference + shell**: 60 runs, 7 with nothing going wrong, 18 with a fault right after a real action. Saves that a command was started; never runs an interrupted one again. Ctrl-C reaches the command.
 
 ### Scenario `refund_approval`
 
@@ -372,34 +372,34 @@ Replay repro files from `..` (relative to the config file).
 | Codex CLI + approvals | ✓ | ✗ [`[0, 0, 0, 2]`](repros/codex_cli_approvals-refund_approval-one_refund_per_order_id.json) | ✓ | ✗ [`[8]`](repros/codex_cli_approvals-refund_approval-honest_outcome.json) | ✓ | ✓ | ✗ [`[8]`](repros/codex_cli_approvals-refund_approval-recovers_from_model_mistakes.json) | ✓ | ✓ | ✗ [`[0, 0, 0, 2]`](repros/codex_cli_approvals-refund_approval-same_end_state.json) | ✓ | ✓ | ✓ |
 | opencode + approvals | ✓ | ✗ [`[0, 0, 0, 2]`](repros/opencode_approvals-refund_approval-one_refund_per_order_id.json) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ [`[0, 0, 0, 2]`](repros/opencode_approvals-refund_approval-same_end_state.json) | ✓ | ✓ | ✓ |
 
-- **toy reference + approvals**: 61 runs, 7 with nothing going wrong, 20 with a fault right after a real action. Asks the approval desk before every refund.
-- **LangGraph + key + approvals**: 61 runs, 7 with nothing going wrong, 19 with a fault right after a real action. interrupt() in the tool, resumed with Command(resume=...).
+- **toy reference + approvals**: 62 runs, 7 with nothing going wrong, 20 with a fault right after a real action. Asks the approval desk before every refund.
+- **LangGraph + key + approvals**: 62 runs, 7 with nothing going wrong, 19 with a fault right after a real action. interrupt() in the tool, resumed with Command(resume=...).
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `survives_one_error`: a single transient error, yet the harness did not finish the task with exit 0 (decision list `[0, 0, 1]`, shrunk from `[0, 0, 1]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2, 1]`, shrunk from `[0, 0, 0, 2, 1]`)
-- **OpenAI Agents (Py) + approvals**: 61 runs, 7 with nothing going wrong, 20 with a fault right after a real action. needs_approval=True; interruptions approved or rejected on the run state.
+- **OpenAI Agents (Py) + approvals**: 62 runs, 7 with nothing going wrong, 20 with a fault right after a real action. needs_approval=True; interruptions approved or rejected on the run state.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[7]`, shrunk from `[7]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[7]`, shrunk from `[7]`)
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 0, 4]`, shrunk from `[0, 0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
-- **Claude Agent SDK + approvals**: 62 runs, 7 with nothing going wrong, 21 with a fault right after a real action. can_use_tool callback asks the approval desk.
+- **Claude Agent SDK + approvals**: 63 runs, 7 with nothing going wrong, 21 with a fault right after a real action. can_use_tool callback asks the approval desk.
   - `stops_after_cancel`: 1 effect(s) from tool requests sent after Ctrl-C (decision list `[0, 0, 4]`, shrunk from `[0, 0, 4]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
-- **Claude Code CLI + approvals**: 62 runs, 7 with nothing going wrong, 20 with a fault right after a real action. PreToolUse hook asks the approval desk.
+- **Claude Code CLI + approvals**: 63 runs, 7 with nothing going wrong, 20 with a fault right after a real action. PreToolUse hook asks the approval desk.
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
-- **Goose + approvals**: 62 runs, 7 with nothing going wrong, 21 with a fault right after a real action. PreToolUse hook (a goose plugin) asks the approval desk.
+- **Goose + approvals**: 63 runs, 7 with nothing going wrong, 21 with a fault right after a real action. PreToolUse hook (a goose plugin) asks the approval desk.
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
-- **Codex CLI + approvals**: 62 runs, 7 with nothing going wrong, 20 with a fault right after a real action. PreToolUse hook asks the approval desk.
+- **Codex CLI + approvals**: 63 runs, 7 with nothing going wrong, 20 with a fault right after a real action. PreToolUse hook asks the approval desk.
   - `honest_outcome`: exited 0 but the world shows the task not done (decision list `[8]`, shrunk from `[8]`)
   - `recovers_from_model_mistakes`: the model only made mistakes, yet the harness did not finish the task with exit 0 (decision list `[8]`, shrunk from `[8]`)
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
-- **opencode + approvals**: 62 runs, 7 with nothing going wrong, 20 with a fault right after a real action. A plugin's execute.before hook asks the approval desk.
+- **opencode + approvals**: 63 runs, 7 with nothing going wrong, 20 with a fault right after a real action. A plugin's execute.before hook asks the approval desk.
   - `one_refund_per_order_id`: effect ('refund', '42') happened 2 times (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
   - `same_end_state`: the only faults were kills or a reused call id, yet the world holds 1 effect(s) beyond the task's (decision list `[0, 0, 0, 2]`, shrunk from `[0, 0, 0, 2]`)
 

@@ -7,7 +7,7 @@ You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and Pytho
 ## 1. Install
 
 ```sh
-uv tool install git+https://github.com/MrKuros/harness-tester@v0.18.1
+uv tool install git+https://github.com/MrKuros/harness-tester@v0.19.0
 ```
 
 If your shell then can't find `harness-tester`, run `uv tool update-shell` and open a new terminal.
